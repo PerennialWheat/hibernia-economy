@@ -2,9 +2,8 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
 // NEOFORGE PORT of Treasury: Java 21 mod compiled against NeoForge 21.1.x.
 // Paper-only files (Vault, PlaceholderAPI, Tasklie, ChestShop market impl,
-// LuckPerms salary impl, sales command, and the salary/account-audit Bukkit
-// tasks) remain in the tree but are excluded from the NeoForge compilation
-// until they get their own port.
+// sales command, and the Vault calling-plugin detector) remain in the tree but
+// are excluded from the NeoForge compilation until they get their own port.
 plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.147"
@@ -47,6 +46,8 @@ dependencies {
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
     compileOnly(libs.jetbrains.annotations)
+    // Optional runtime soft-dependency: the LuckPerms NeoForge mod provides the API.
+    compileOnly(libs.luckperms.api)
 }
 
 // ModDev pins the Minecraft 1.21.1 dependency set (slf4j/log4j etc.) strictly on
@@ -84,15 +85,13 @@ sourceSets {
         java {
             exclude(
                 "io/paradaux/treasury/adapters/**",
-                "io/paradaux/treasury/integration/**",
+                "io/paradaux/treasury/integration/TreasuryPlaceholderExpansion.java",
+                "io/paradaux/treasury/integration/TreasuryPlaceholderHook.java",
                 "io/paradaux/treasury/deployment/**",
-                "io/paradaux/treasury/tasks/SalaryTask.java",
-                "io/paradaux/treasury/tasks/AccountResolutionAuditTask.java",
                 "io/paradaux/treasury/guice/VaultModule.java",
                 "io/paradaux/treasury/commands/SalesCommand.java",
                 "io/paradaux/treasury/internal/api/MarketApiImpl.java",
                 "io/paradaux/treasury/internal/utils/CallingPluginDetector.java",
-                "io/paradaux/treasury/services/impl/SalaryServiceImpl.java",
             )
         }
         resources {

@@ -26,13 +26,20 @@ import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.DatabaseConfiguration;
 import io.paradaux.treasury.internal.model.config.GovernmentConfiguration;
 import io.paradaux.treasury.internal.model.config.LoggingConfiguration;
+import io.paradaux.treasury.internal.model.config.SalaryConfiguration;
 import io.paradaux.treasury.internal.model.config.TaxCycleConfiguration;
 import io.paradaux.treasury.internal.utils.LoggingConfigurer;
-import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.internal.utils.TreasuryPermissions;
+import io.paradaux.treasury.services.AccountResolutionAuditService;
+import io.paradaux.treasury.services.GroupResolver;
 import io.paradaux.treasury.services.LedgerService;
+import io.paradaux.treasury.services.SalaryService;
 import io.paradaux.treasury.services.TaxCycleRegistry;
 import io.paradaux.treasury.services.TaxWebhookService;
+import io.paradaux.treasury.services.impl.GroupResolvers;
 import io.paradaux.treasury.startup.SchemaMigrator;
+import io.paradaux.treasury.tasks.AccountResolutionAuditTask;
+import io.paradaux.treasury.tasks.SalaryTask;
 import io.paradaux.treasury.tasks.TaxCycleTask;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +55,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -63,6 +71,15 @@ public class Treasury {
 
     public static final String MOD_ID = "treasury";
     public static final String VERSION = "1.0.0-neoforge";
+
+    private static final Set<String> DEFAULT_PERMISSIONS = Set.of(
+            "treasury.command",
+            "treasury.pay",
+            "treasury.balance",
+            "treasury.baltop",
+            "treasury.economy",
+            "treasury.transactions",
+            "treasury.transactions.export");
 
     private static volatile Treasury instance;
 
@@ -136,6 +153,7 @@ public class Treasury {
     }
 
     private void enableEconomy() {
+        GroupResolver groupResolver = GroupResolvers.create(logger);
         hiberniaModule = HiberniaModule.forMod(frameworkMod)
                 .configurationComponents(
                         io.paradaux.treasury.internal.model.config.DatabaseConfiguration.class,
@@ -160,14 +178,7 @@ public class Treasury {
                         TaxCommand.class)
                 .resolvers(PayTargetResolver.class)
                 .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
-                .defaultPermissions(
-                        "treasury.command",
-                        "treasury.pay",
-                        "treasury.balance",
-                        "treasury.baltop",
-                        "treasury.economy",
-                        "treasury.transactions",
-                        "treasury.transactions.export")
+                .permissions(TreasuryPermissions.create(DEFAULT_PERMISSIONS, groupResolver))
                 .build();
 
         LoggingConfiguration logCfg = hiberniaModule.configuration(LoggingConfiguration.class);
@@ -207,7 +218,7 @@ public class Treasury {
 
         List<Module> modules = new ArrayList<>();
         modules.add(hiberniaModule);
-        modules.add(new TreasuryModule(this));
+        modules.add(new TreasuryModule(this, groupResolver));
         modules.add(new DatabaseModule(dataSource));
         this.injector = Guice.createInjector(modules);
 
@@ -235,7 +246,26 @@ public class Treasury {
 
         enabled = true;
         scheduleTaxCycles();
+        scheduleSalaries();
+        scheduleAccountResolutionAudit();
         logger.info("Treasury enabled (NeoForge port " + VERSION + ").");
+    }
+
+    private void scheduleSalaries() {
+        SalaryConfiguration salaryCfg = injector.getInstance(SalaryConfiguration.class);
+        if (!salaryCfg.isEnabled()) {
+            return;
+        }
+        SalaryService salaryService = injector.getInstance(SalaryService.class);
+        new SalaryTask(injector.getInstance(HiberniaScheduler.class), salaryService)
+                .schedule(salaryCfg.getIntervalSeconds());
+        logger.info("Government salaries enabled (every " + salaryCfg.getIntervalSeconds() + "s, "
+                + salaryCfg.getAmounts().size() + " group(s), from " + salaryCfg.getGovernmentAccount() + ")");
+    }
+
+    private void scheduleAccountResolutionAudit() {
+        new AccountResolutionAuditTask(injector.getInstance(AccountResolutionAuditService.class))
+                .schedule(injector.getInstance(HiberniaScheduler.class));
     }
 
     private void scheduleTaxCycles() {

@@ -8,27 +8,24 @@ import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.EconomyNotifier;
+import io.paradaux.treasury.services.GroupResolver;
 import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.SalaryService;
 import io.paradaux.treasury.utils.Idempotency;
+import lombok.extern.slf4j.Slf4j;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
+
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.context.ContextManager;
-import net.luckperms.api.context.ImmutableContextSet;
-import net.luckperms.api.model.group.Group;
-import net.luckperms.api.model.user.User;
-import org.bukkit.Server;
-import org.bukkit.entity.Player;
 
 /**
  * Pays online players a salary from a government account based on their highest
- * LuckPerms-group salary, on a fixed interval. See {@link SalaryConfiguration}.
+ * permission-group salary, on a fixed interval. See {@link SalaryConfiguration}.
  */
 @Slf4j
 public class SalaryServiceImpl implements SalaryService {
@@ -36,21 +33,18 @@ public class SalaryServiceImpl implements SalaryService {
     private final SalaryConfiguration config;
     private final AccountService accountService;
     private final LedgerService ledgerService;
-    private final Server server;
     private final EconomyNotifier notifier;
+    private final GroupResolver groupResolver;
     private final Clock clock;
-
-    /** Optional soft-dependency; injected only when LuckPerms is present. */
-    private LuckPerms luckPerms;
 
     @Inject
     public SalaryServiceImpl(
             SalaryConfiguration config,
             AccountService accountService,
             LedgerService ledgerService,
-            Server server,
-            EconomyNotifier notifier) {
-        this(config, accountService, ledgerService, server, notifier, Clock.systemUTC());
+            EconomyNotifier notifier,
+            GroupResolver groupResolver) {
+        this(config, accountService, ledgerService, notifier, groupResolver, Clock.systemUTC());
     }
 
     /** Test seam: lets a test pin the clock so the per-run dedup key is deterministic. */
@@ -58,21 +52,15 @@ public class SalaryServiceImpl implements SalaryService {
             SalaryConfiguration config,
             AccountService accountService,
             LedgerService ledgerService,
-            Server server,
             EconomyNotifier notifier,
+            GroupResolver groupResolver,
             Clock clock) {
         this.config = config;
         this.accountService = accountService;
         this.ledgerService = ledgerService;
-        this.server = server;
         this.notifier = notifier;
+        this.groupResolver = groupResolver;
         this.clock = clock;
-    }
-
-    @Inject(optional = true)
-    public void setLuckPerms(LuckPerms luckPerms) {
-        this.luckPerms = luckPerms;
-        log.info("LuckPerms integration active — government salaries enabled.");
     }
 
     @Override
@@ -90,17 +78,21 @@ public class SalaryServiceImpl implements SalaryService {
         if (!config.isEnabled() || config.getAmounts().isEmpty()) {
             return List.of();
         }
-        if (luckPerms == null) {
-            log.warn("Salaries are enabled but LuckPerms is unavailable — no payroll computed.");
+        if (!groupResolver.isAvailable()) {
+            log.warn("Salaries are enabled but no supported permissions backend is available — no payroll computed.");
+            return List.of();
+        }
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) {
             return List.of();
         }
 
         List<SalaryPayment> plan = new ArrayList<>();
-        for (Player player : server.getOnlinePlayers()) {
-            if (config.isSkipAfk() && isAfk(player, config)) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
+            if (config.isSkipAfk() && isAfk(uuid, config)) {
                 continue; // don't pay UBI/salary to AFK-idling players (PAR-139)
             }
-            UUID uuid = player.getUniqueId();
             config.highestSalary(groupsOf(uuid))
                     .ifPresent(best -> plan.add(new SalaryPayment(uuid, best.getKey(), best.getValue())));
         }
@@ -108,18 +100,13 @@ public class SalaryServiceImpl implements SalaryService {
     }
 
     /**
-     * Whether a player is AFK, per the configured LuckPerms context (default
-     * {@code afk=true}). Servers expose AFK as a LuckPerms context via Essentials
-     * or a calculator; this reads it generically so no Essentials build
-     * dependency is needed. Returns false if LuckPerms can't supply a context.
+     * Whether a player is AFK, per the configured permissions context (default
+     * {@code afk=true}). Servers expose AFK as a permissions context via Essentials
+     * or a calculator; this reads it generically so no Essentials build dependency
+     * is needed. Returns false if the backend can't supply a context.
      */
-    private boolean isAfk(Player player, SalaryConfiguration.Snapshot config) {
-        ContextManager contextManager = luckPerms.getContextManager();
-        if (contextManager == null) {
-            return false;
-        }
-        ImmutableContextSet contexts = contextManager.getContext(player);
-        return contexts != null && contexts.contains(config.getAfkContextKey(), config.getAfkContextValue());
+    private boolean isAfk(UUID uuid, SalaryConfiguration.Snapshot config) {
+        return groupResolver.isAfk(uuid, config.getAfkContextKey(), config.getAfkContextValue());
     }
 
     @Override
@@ -212,14 +199,8 @@ public class SalaryServiceImpl implements SalaryService {
         return now - Math.floorMod(now, interval);
     }
 
-    /** LuckPerms inherited group names for a player (empty if unknown/offline). */
+    /** Effective permission-group names for a player (empty if unknown/offline). */
     private Set<String> groupsOf(UUID uuid) {
-        User user = luckPerms.getUserManager().getUser(uuid);
-        if (user == null) {
-            return Set.of();
-        }
-        return user.getInheritedGroups(user.getQueryOptions()).stream()
-                .map(Group::getName)
-                .collect(Collectors.toSet());
+        return groupResolver.getGroups(uuid);
     }
 }

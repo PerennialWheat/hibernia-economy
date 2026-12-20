@@ -25,20 +25,22 @@ import io.paradaux.treasury.services.impl.*;
  * and all {@code @ConfigurationComponent} singletons are bound by
  * {@link io.paradaux.hibernia.framework.guice.HiberniaModule HiberniaModule}.
  *
- * <p>Deferred for the base port: Vault, PlaceholderAPI, LuckPerms salary/group lookups,
- * ChestShop market tracking, and scheduled tax-cycle/salary tasks.</p>
+ * <p>Deferred for the base port: Vault, PlaceholderAPI, and ChestShop market tracking.</p>
  */
 public class TreasuryModule extends AbstractModule {
 
     private final Treasury treasury;
+    private final GroupResolver groupResolver;
 
-    public TreasuryModule(Treasury treasury) {
+    public TreasuryModule(Treasury treasury, GroupResolver groupResolver) {
         this.treasury = treasury;
+        this.groupResolver = groupResolver;
     }
 
     @Override
     protected void configure() {
         bind(Treasury.class).toInstance(treasury);
+        bind(GroupResolver.class).toInstance(groupResolver);
 
         // Caches
         bind(PluginSystemAccountCache.class).in(Singleton.class);
@@ -56,6 +58,7 @@ public class TreasuryModule extends AbstractModule {
         bind(FineWebhookService.class).to(FineWebhookServiceImpl.class).in(Singleton.class);
         bind(PlayerDirectoryService.class).to(PlayerDirectoryServiceImpl.class).in(Singleton.class);
         bind(AuditService.class).to(AuditServiceImpl.class).in(Singleton.class);
+        bind(AccountResolutionAuditService.class).in(Singleton.class);
         bind(ConfigReloadService.class).to(ConfigReloadServiceImpl.class).in(Singleton.class);
         bind(ConfigPublishService.class).to(ConfigPublishServiceImpl.class).in(Singleton.class);
         bind(EconomyNotifier.class).to(EconomyNotifierImpl.class).in(Singleton.class);
@@ -72,8 +75,9 @@ public class TreasuryModule extends AbstractModule {
         bind(TreasuryApiImpl.class).in(Singleton.class);
         bind(TreasuryApi.class).to(TreasuryApiImpl.class).in(Singleton.class);
 
-        // Configuration POJO (kept for reload support; salary payouts themselves are deferred)
+        // Government salaries — permission-group-based payouts on a timer.
         bind(SalaryConfiguration.class).in(Singleton.class);
+        bind(SalaryService.class).to(SalaryServiceImpl.class).in(Singleton.class);
 
         // NeoForge listeners
         bind(FirstPlayerJoinEvent.class).in(Singleton.class);

@@ -4,18 +4,16 @@ import com.google.inject.Inject;
 import io.paradaux.treasury.mappers.GroupMembershipMapper;
 import io.paradaux.treasury.mappers.MembershipMapper;
 import io.paradaux.treasury.model.economy.AccountMember;
+import io.paradaux.treasury.services.GroupResolver;
 import io.paradaux.treasury.services.MembershipService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import org.jetbrains.annotations.Nullable;
 import org.mybatis.guice.transactional.Transactional;
 
 @Slf4j
@@ -23,6 +21,7 @@ public class MembershipServiceImpl implements MembershipService {
 
     private final MembershipMapper membershipMapper;
     private final GroupMembershipMapper groupMembershipMapper;
+    private GroupResolver groupResolver = new NoopGroupResolver();
 
     @Inject
     public MembershipServiceImpl(MembershipMapper membershipMapper, GroupMembershipMapper groupMembershipMapper) {
@@ -30,6 +29,10 @@ public class MembershipServiceImpl implements MembershipService {
         this.groupMembershipMapper = groupMembershipMapper;
     }
 
+    @Inject(optional = true)
+    public void setGroupResolver(GroupResolver groupResolver) {
+        this.groupResolver = java.util.Objects.requireNonNull(groupResolver, "groupResolver");
+    }
 
     // â”€â”€ Checks â”€â”€
 
@@ -146,9 +149,7 @@ public class MembershipServiceImpl implements MembershipService {
 
     @Override
     public boolean isKnownGroup(String lpGroup) {
-        // NEOFORGE PORT: no LuckPerms group registry in the base port; accept the
-        // configured group token as-is.
-        return lpGroup == null || !lpGroup.isBlank();
+        return groupResolver.isKnownGroup(lpGroup);
     }
 
     @Override
@@ -238,8 +239,6 @@ public class MembershipServiceImpl implements MembershipService {
     // â”€â”€ Private helpers â”€â”€
 
     private Set<String> getGroupsForUuid(UUID uuid) {
-        // NEOFORGE PORT: no LuckPerms integration in the base port; group-based
-        // membership grants are deferred until a NeoForge permissions integration lands.
-        return Set.of();
+        return groupResolver.getGroups(uuid);
     }
 }

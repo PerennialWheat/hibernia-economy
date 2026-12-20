@@ -1,24 +1,25 @@
 package io.paradaux.treasury.tasks;
 
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.services.AccountResolutionAuditService;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 /** Startup + daily warning also surfaces collisions introduced by player renames. */
 @Slf4j
-public class AccountResolutionAuditTask extends BukkitRunnable {
+public class AccountResolutionAuditTask {
+
+    private static final long PERIOD_TICKS = 24L * 60L * 60L * 20L;
+
     private final AccountResolutionAuditService audit;
 
     public AccountResolutionAuditTask(AccountResolutionAuditService audit) {
         this.audit = audit;
     }
 
-    public void schedule(Plugin plugin) {
-        runTaskTimerAsynchronously(plugin, 1L, 24L * 60 * 60 * 20);
+    public void schedule(HiberniaScheduler scheduler) {
+        scheduler.runTimer(1L, PERIOD_TICKS, this::run);
     }
 
-    @Override
     public void run() {
         try {
             var collisions = audit.findCollisions();
