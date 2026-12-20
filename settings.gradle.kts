@@ -19,6 +19,19 @@ pluginManagement {
     includeBuild("build-logic")
 }
 
+// -----------------------------------------------------------------------------
+// NEOFORGE PORT — build hibernia-framework from the submodule checkout (the
+// PerennialWheat fork, branch neoforge) instead of resolving the published
+// io.paradaux:hibernia-framework artifact from repo.paradaux.io. Substitution
+// is by coordinates only, so upstream version bumps in gradle/libs.versions.toml
+// merge cleanly and keep resolving the ported source.
+// -----------------------------------------------------------------------------
+includeBuild("hibernia-framework") {
+    dependencySubstitution {
+        substitute(module("io.paradaux:hibernia-framework")).using(project(":"))
+    }
+}
+
 rootProject.name = "hibernia-economy"
 
 include(":common")
@@ -41,4 +54,6 @@ include(":economy-flyway")
 // old per-server-version adapter modules, the assemble module, and the former
 // `:chestshop:plugin` nesting were folded into this one module when the core
 // moved to a single modern (26.3) baseline.
-include(":chestshop")
+// NEOFORGE PORT: ChestShop is replaced by an existing NeoForge shop mod, so the
+// port build ignores upstream updates to this module.
+// include(":chestshop")
