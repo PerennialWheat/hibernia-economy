@@ -1,6 +1,8 @@
 [submodule "hibernia-framework"]
 	path = hibernia-framework
-	url = https://github.com/ParadauxIO/hibernia-framework.git
+	url = git@github.com:PerennialWheat/hibernia-framework.git
+	branch = neoforge
 [submodule "realty"]
 	path = realty
-	url = https://github.com/MCCitiesNetwork/realty.git
+	url = git@github.com:PerennialWheat/realty.git
+	branch = neoforge
