@@ -29,14 +29,10 @@ tasks.withType<Javadoc> {
 
 repositories {
     mavenCentral()
-    maven {
-        name = "papermc"
-        url = uri("https://repo.papermc.io/repository/maven-public/")
-    }
 }
 
 dependencies {
-    compileOnly(libs.paper.api)
+    // NEOFORGE PORT: the public API is platform-neutral (no Paper/Bukkit types).
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
     compileOnly(libs.jetbrains.annotations)

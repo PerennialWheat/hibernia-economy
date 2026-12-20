@@ -11,12 +11,11 @@ import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.PlayerDirectoryService;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
 
 @Command({"pay"})
 @Permission("treasury.pay")
@@ -41,20 +40,20 @@ public class PayCommand implements CommandHandler {
 
     @Route("")
     @Description("Show /pay help")
-    public void root(@Sender Player sender) {
+    public void root(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.pay");
     }
 
     @Route("help")
     @Description("Show /pay help")
-    public void help(@Sender Player sender) {
+    public void help(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.pay");
     }
 
     @Route("<target> <amount>")
     @Async
     @Description("Pay another player or government account")
-    public void pay(@Sender Player sender, @Arg("target") PayTarget target, @Arg("amount") BigDecimal amount) {
+    public void pay(@Sender ServerPlayer sender, @Arg("target") PayTarget target, @Arg("amount") BigDecimal amount) {
         doPay(sender, target.name(), amount, null);
     }
 
@@ -62,47 +61,29 @@ public class PayCommand implements CommandHandler {
     @Async
     @Description("Pay another player or government account with a memo")
     public void payMemo(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("target") PayTarget target,
             @Arg("amount") BigDecimal amount,
             @GreedyArg("memo") String memo) {
         doPay(sender, target.name(), amount, memo);
     }
 
-    private void doPay(Player sender, String targetName, BigDecimal amount, String memo) {
-        // Sub-cent, non-positive and out-of-ledger-range amounts are rejected
-        // (not rounded) — see AmountInput.
+    private void doPay(ServerPlayer sender, String targetName, BigDecimal amount, String memo) {
         BigDecimal normalized = AmountInput.positive(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.general.invalid-amount");
             return;
         }
 
-        // Resolve the target to a real player UUID independently of usercache
-        // state: the live cache first, then the DB-backed player directory so an
-        // uncached or Bedrock player who types a valid name can still be paid
-        // (PAR-150) — matching how /eco, /fine and /gov payout resolve targets —
-        // instead of being rejected as "unknown player".
         UUID targetUuid = null;
         String resolvedName = targetName;
-        OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(targetName);
-        if (cached != null && (cached.hasPlayedBefore() || cached.isOnline())) {
-            targetUuid = cached.getUniqueId();
-            if (cached.getName() != null) resolvedName = cached.getName();
-        } else {
-            Optional<UUID> resolved = playerDirectory.resolveUuidByName(targetName);
-            if (resolved.isPresent()) {
-                targetUuid = resolved.get();
-                resolvedName = playerDirectory.resolveNameByUuid(targetUuid).orElse(targetName);
-            }
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isPresent()) {
+            targetUuid = found.get().uuid();
+            resolvedName = found.get().name();
         }
         boolean knownPlayer = targetUuid != null;
 
-        // A name that is BOTH a known player and a non-archived GOVERNMENT account
-        // (DemocracyCraft runs governments as player alts of the same name) is
-        // ambiguous. Routing must not depend on usercache state, so refuse and
-        // require explicit typing via /pay-account rather than silently paying the
-        // personal account (PAR-142).
         if (knownPlayer && accountService.governmentAccountExists(targetName)) {
             message.send(sender, "treasury.pay.ambiguous", "target", targetName);
             return;
@@ -111,9 +92,6 @@ public class PayCommand implements CommandHandler {
         if (knownPlayer) {
             payPlayer(sender, targetUuid, resolvedName, normalized, memo);
         } else {
-            // Fall back to government account by display name. For anything
-            // ambiguous (a player and a business/government sharing a name) use
-            // /pay-account <type> <name> <amount> to disambiguate explicitly.
             Account govAccount = accountService.getGovernmentAccountByName(targetName);
             if (govAccount == null || govAccount.isArchived()) {
                 message.send(sender, "treasury.general.unknown-player");
@@ -123,14 +101,15 @@ public class PayCommand implements CommandHandler {
         }
     }
 
-    private void payPlayer(Player sender, UUID targetUuid, String targetName, BigDecimal normalized, String memo) {
-        if (sender.getUniqueId().equals(targetUuid)) {
+    private void payPlayer(ServerPlayer sender, UUID targetUuid, String targetName, BigDecimal normalized, String memo) {
+        if (sender.getUUID().equals(targetUuid)) {
             message.send(sender, "treasury.pay.self");
             return;
         }
 
-        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
-        String memoLine = "Payment from " + sender.getName() + " to " + targetName + (memo != null ? ": " + memo : "");
+        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
+        String senderName = sender.getGameProfile().getName();
+        String memoLine = "Payment from " + senderName + " to " + targetName + (memo != null ? ": " + memo : "");
 
         boolean paid = PersonalAccountPayment.pay(
                 sender,
@@ -145,7 +124,7 @@ public class PayCommand implements CommandHandler {
                 message);
         if (!paid) return;
 
-        Player onlineTarget = Bukkit.getPlayer(targetUuid);
+        ServerPlayer onlineTarget = PlayerLookup.online(targetUuid);
         if (onlineTarget != null) {
             message.send(
                     onlineTarget,
@@ -153,13 +132,14 @@ public class PayCommand implements CommandHandler {
                     "amount",
                     accountService.formatAmount(normalized),
                     "sender",
-                    sender.getName());
+                    senderName);
         }
     }
 
-    private void payGovernmentAccount(Player sender, Account govAccount, BigDecimal normalized, String memo) {
-        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
-        String memoLine = "Payment from " + sender.getName() + " to " + govAccount.getDisplayName()
+    private void payGovernmentAccount(ServerPlayer sender, Account govAccount, BigDecimal normalized, String memo) {
+        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
+        String senderName = sender.getGameProfile().getName();
+        String memoLine = "Payment from " + senderName + " to " + govAccount.getDisplayName()
                 + (memo != null ? ": " + memo : "");
 
         PersonalAccountPayment.pay(

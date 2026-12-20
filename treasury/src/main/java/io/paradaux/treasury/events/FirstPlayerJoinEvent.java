@@ -1,40 +1,29 @@
 package io.paradaux.treasury.events;
 
 import com.google.inject.Inject;
-import io.paradaux.treasury.Treasury;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.services.LedgerService;
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
-import java.util.UUID;
+/** NeoForge port: funds a player's personal account on first join. */
+public class FirstPlayerJoinEvent {
 
-public class FirstPlayerJoinEvent implements Listener {
-
-    private final Treasury plugin;
     private final LedgerService ledgerService;
+    private final HiberniaScheduler scheduler;
 
     @Inject
-    public FirstPlayerJoinEvent(Treasury plugin, LedgerService ledgerService) {
-        this.plugin = plugin;
+    public FirstPlayerJoinEvent(LedgerService ledgerService, HiberniaScheduler scheduler) {
         this.ledgerService = ledgerService;
+        this.scheduler = scheduler;
     }
 
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        // Skip Citizens / fake-player NPCs. They carry player UUIDs and fire join
-        // events, but they aren't real players — funding them mints starting balances
-        // into phantom accounts and pollutes the ledger + /baltop.
-        if (player.hasMetadata("NPC")) {
+    @SubscribeEvent
+    public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        UUID uuid = player.getUniqueId();
-        // Creates PERSONAL account if missing and funds it with the configured starting balance.
-        // Dispatched async to avoid blocking the main thread with DB operations on join.
-        Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                () -> ledgerService.resolveOrCreatePersonal(uuid));
+        scheduler.runAsync(() -> ledgerService.resolveOrCreatePersonal(player.getUUID()));
     }
 }

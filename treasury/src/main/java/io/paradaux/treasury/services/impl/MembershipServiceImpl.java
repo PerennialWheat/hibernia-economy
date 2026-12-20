@@ -15,9 +15,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.model.group.Group;
-import net.luckperms.api.model.user.User;
 import org.jetbrains.annotations.Nullable;
 import org.mybatis.guice.transactional.Transactional;
 
@@ -27,22 +24,14 @@ public class MembershipServiceImpl implements MembershipService {
     private final MembershipMapper membershipMapper;
     private final GroupMembershipMapper groupMembershipMapper;
 
-    @Nullable
-    private LuckPerms luckPerms;
-
     @Inject
     public MembershipServiceImpl(MembershipMapper membershipMapper, GroupMembershipMapper groupMembershipMapper) {
         this.membershipMapper = membershipMapper;
         this.groupMembershipMapper = groupMembershipMapper;
     }
 
-    @Inject(optional = true)
-    public void setLuckPerms(LuckPerms luckPerms) {
-        this.luckPerms = luckPerms;
-        log.info("LuckPerms integration active — group-based membership checks enabled.");
-    }
 
-    // ── Checks ──
+    // â”€â”€ Checks â”€â”€
 
     @Override
     @Transactional
@@ -88,7 +77,7 @@ public class MembershipServiceImpl implements MembershipService {
         return isMember(accountId, uuid) || isAuthorizer(accountId, uuid);
     }
 
-    // ── Individual UUID CRUD ──
+    // â”€â”€ Individual UUID CRUD â”€â”€
 
     @Override
     @Transactional
@@ -100,7 +89,7 @@ public class MembershipServiceImpl implements MembershipService {
     @Transactional
     public void removeMember(int accountId, UUID memberUuid) {
         // One row per subject (PAR-249): removing member access (level >= MEMBER)
-        // covers an authorizer too — there's no separate authorizer row to cascade.
+        // covers an authorizer too â€” there's no separate authorizer row to cascade.
         membershipMapper.removeMember(accountId, memberUuid);
     }
 
@@ -153,13 +142,13 @@ public class MembershipServiceImpl implements MembershipService {
         return byId;
     }
 
-    // ── LP Group CRUD ──
+    // â”€â”€ LP Group CRUD â”€â”€
 
     @Override
     public boolean isKnownGroup(String lpGroup) {
-        if (luckPerms == null || lpGroup == null) return true;
-        // LuckPerms group names are always lower-case; every group is loaded.
-        return luckPerms.getGroupManager().getGroup(lpGroup.toLowerCase(Locale.ROOT)) != null;
+        // NEOFORGE PORT: no LuckPerms group registry in the base port; accept the
+        // configured group token as-is.
+        return lpGroup == null || !lpGroup.isBlank();
     }
 
     @Override
@@ -205,7 +194,7 @@ public class MembershipServiceImpl implements MembershipService {
         return groupMembershipMapper.getGroupAuthorizers(accountId);
     }
 
-    // ── Read-only viewer tier (PAR-237) ──
+    // â”€â”€ Read-only viewer tier (PAR-237) â”€â”€
     //
     // A viewer is standalone (unlike an authorizer, which must be a member first),
     // so add/remove are direct with no cascade.
@@ -246,14 +235,11 @@ public class MembershipServiceImpl implements MembershipService {
         return groupMembershipMapper.getGroupViewers(accountId);
     }
 
-    // ── Private helpers ──
+    // â”€â”€ Private helpers â”€â”€
 
     private Set<String> getGroupsForUuid(UUID uuid) {
-        if (luckPerms == null) return Set.of();
-        User user = luckPerms.getUserManager().getUser(uuid);
-        if (user == null) return Set.of();
-        return user.getInheritedGroups(user.getQueryOptions()).stream()
-                .map(Group::getName)
-                .collect(Collectors.toSet());
+        // NEOFORGE PORT: no LuckPerms integration in the base port; group-based
+        // membership grants are deferred until a NeoForge permissions integration lands.
+        return Set.of();
     }
 }

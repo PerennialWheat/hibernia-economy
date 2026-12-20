@@ -1,14 +1,13 @@
 package io.paradaux.treasury.internal.model.config;
 
 import com.google.inject.Inject;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 
 /**
  * Configuration for the source income tax feature.
@@ -85,7 +84,7 @@ public class SourceIncomeTaxConfiguration {
     }
 
     /** Parse completely before publishing; exceptions leave the live snapshot untouched. */
-    public Snapshot prepareReload(FileConfiguration cfg) {
+    public Snapshot prepareReload(YamlConfig cfg) {
         ReloadValidation.section(cfg, "tax.source-income-tax");
         ReloadValidation.scalar(cfg, "tax.source-income-tax.enabled", Boolean.class);
         ReloadValidation.scalar(cfg, "tax.source-income-tax.government-account", String.class);
@@ -99,7 +98,7 @@ public class SourceIncomeTaxConfiguration {
         snapshot = java.util.Objects.requireNonNull(replacement);
     }
 
-    private Snapshot read(FileConfiguration cfg) {
+    private Snapshot read(YamlConfig cfg) {
 
         boolean enabled = cfg.getBoolean("tax.source-income-tax.enabled", false);
         // Parse from the string form (not getDouble) so no IEEE-754 error reaches
@@ -111,7 +110,7 @@ public class SourceIncomeTaxConfiguration {
         String govAccount = cfg.getString("tax.source-income-tax.government-account", "DCGovernment");
         String governmentAccount = (govAccount == null || govAccount.isBlank()) ? "DCGovernment" : govAccount;
 
-        ConfigurationSection ratesSection = cfg.getConfigurationSection("tax.source-income-tax.plugin-rates");
+        YamlConfig ratesSection = cfg.getConfigurationSection("tax.source-income-tax.plugin-rates");
         Map<String, BigDecimal> rates = new HashMap<>();
         if (ratesSection != null) {
             for (String key : ratesSection.getKeys(false)) {

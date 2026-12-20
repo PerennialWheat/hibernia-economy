@@ -4,7 +4,6 @@ import com.google.inject.Inject;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
-import lombok.extern.slf4j.Slf4j;
 import io.paradaux.treasury.model.Page;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.TransactionEntry;
@@ -12,8 +11,11 @@ import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.AuditService;
 import io.paradaux.treasury.services.DataExportService;
 import io.paradaux.treasury.services.LedgerService;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
+import io.paradaux.treasury.services.PlayerDirectoryService;
+import lombok.extern.slf4j.Slf4j;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.Optional;
 
 @Slf4j
 @Command({"transactions", "txns"})
@@ -21,11 +23,13 @@ import org.bukkit.entity.Player;
 public class TransactionsCommand implements CommandHandler {
 
     private static final int PAGE_SIZE = 10;
+    private static final int MAX_PAGE = 10_000;
 
     private final AccountService accountService;
     private final LedgerService ledgerService;
     private final DataExportService dataExportService;
     private final AuditService auditService;
+    private final PlayerDirectoryService playerDirectory;
     private final Message message;
 
     @Inject
@@ -33,31 +37,33 @@ public class TransactionsCommand implements CommandHandler {
                                LedgerService ledgerService,
                                DataExportService dataExportService,
                                AuditService auditService,
+                               PlayerDirectoryService playerDirectory,
                                Message message) {
         this.accountService = accountService;
         this.ledgerService = ledgerService;
         this.dataExportService = dataExportService;
         this.auditService = auditService;
+        this.playerDirectory = playerDirectory;
         this.message = message;
     }
 
     @Route("help")
     @Description("Show /transactions help")
-    public void help(@Sender Player sender) {
+    public void help(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.transactions");
     }
 
     @Route("")
     @Async
     @Description("View your transaction history")
-    public void transactions(@Sender Player sender) {
+    public void transactions(@Sender ServerPlayer sender) {
         showTransactions(sender, 1);
     }
 
     @Route("<page>")
     @Async
     @Description("View your transaction history")
-    public void transactionsPage(@Sender Player sender,
+    public void transactionsPage(@Sender ServerPlayer sender,
                                  @Arg("page") int page) {
         showTransactions(sender, page);
     }
@@ -66,7 +72,7 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View another player's transaction history (staff/DOC)")
-    public void auditPlayer(@Sender Player sender, @Arg("target") OfflinePlayer target) {
+    public void auditPlayer(@Sender ServerPlayer sender, @Arg("target") String target) {
         showPlayerAudit(sender, target, 1);
     }
 
@@ -74,8 +80,8 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View another player's transaction history (staff/DOC)")
-    public void auditPlayerPage(@Sender Player sender,
-                                @Arg("target") OfflinePlayer target,
+    public void auditPlayerPage(@Sender ServerPlayer sender,
+                                @Arg("target") String target,
                                 @Arg("page") int page) {
         showPlayerAudit(sender, target, page);
     }
@@ -84,7 +90,7 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View any account's transaction history by id (staff/DOC)")
-    public void auditAccount(@Sender Player sender, @Arg("accountId") int accountId) {
+    public void auditAccount(@Sender ServerPlayer sender, @Arg("accountId") int accountId) {
         showAccountAudit(sender, accountId, 1);
     }
 
@@ -92,7 +98,7 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View any account's transaction history by id (staff/DOC)")
-    public void auditAccountPage(@Sender Player sender,
+    public void auditAccountPage(@Sender ServerPlayer sender,
                                  @Arg("accountId") int accountId,
                                  @Arg("page") int page) {
         showAccountAudit(sender, accountId, page);
@@ -102,8 +108,8 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.export")
     @Async
     @Description("Export your transaction history as CSV")
-    public void exportTransactions(@Sender Player sender) {
-        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
+    public void exportTransactions(@Sender ServerPlayer sender) {
+        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
         String url = dataExportService.exportTransactionsFor(accountId);
         message.send(sender, "treasury.transactions.export.success", "url", url);
     }
@@ -112,13 +118,13 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.export")
     @Async
     @Description("Export transaction history for an account you are a member of")
-    public void exportTransactionsForAccount(@Sender Player sender,
+    public void exportTransactionsForAccount(@Sender ServerPlayer sender,
                                              @Arg("accountId") int accountId) {
         if (!accountService.hasAccountByAccountId(accountId)) {
             message.send(sender, "treasury.transactions.export.not-found");
             return;
         }
-        if (!accountService.canAccessAccount(sender.getUniqueId(), accountId)) {
+        if (!accountService.canAccessAccount(sender.getUUID(), accountId)) {
             message.send(sender, "treasury.transactions.export.no-access");
             return;
         }
@@ -126,19 +132,16 @@ public class TransactionsCommand implements CommandHandler {
         message.send(sender, "treasury.transactions.export.success", "url", url);
     }
 
-    /** Hard cap so a malicious /transactions <huge> can't push MariaDB into a giant OFFSET scan. */
-    private static final int MAX_PAGE = 10_000;
-
     private static int clampPage(int page) {
         if (page < 1) return 1;
         return Math.min(page, MAX_PAGE);
     }
 
-    private void showTransactions(Player sender, int page) {
+    private void showTransactions(ServerPlayer sender, int page) {
         page = clampPage(page);
         int offset = (page - 1) * PAGE_SIZE;
 
-        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
+        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
         Page<TransactionEntry> result = ledgerService.getTransactionHistory(accountId, offset, PAGE_SIZE);
 
         if (result.items().isEmpty()) {
@@ -158,42 +161,22 @@ public class TransactionsCommand implements CommandHandler {
         }
     }
 
-    /**
-     * Renders another player's history for an auditor. Requires the target to
-     * have actually played (the framework resolver returns a synthetic
-     * OfflinePlayer for unknown names) and to own a PERSONAL account — never
-     * creates one.
-     *
-     * <p>Like the rest of this audit surface, access is governed solely by the
-     * {@code treasury.transactions.audit} node and intentionally <em>bypasses</em>
-     * {@code account_access}: it is the in-game government's audit tool for
-     * viewing any account, not an account-membership feature (ADT-18). Every
-     * audit is logged in {@link #renderAudit} for accountability.
-     */
-    private void showPlayerAudit(Player viewer, OfflinePlayer target, int page) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    private void showPlayerAudit(ServerPlayer viewer, String targetName, int page) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(viewer, "treasury.general.unknown-player");
             return;
         }
-        Integer accountId = accountService.findPersonalAccountId(target.getUniqueId());
+        PlayerLookup.Known target = found.get();
+        Integer accountId = accountService.findPersonalAccountId(target.uuid());
         if (accountId == null) {
-            message.send(viewer, "treasury.transactions.audit.no-account", "target", target.getName());
+            message.send(viewer, "treasury.transactions.audit.no-account", "target", target.name());
             return;
         }
-        renderAudit(viewer, accountId, page, target.getName(), "/transactions audit " + target.getName());
+        renderAudit(viewer, accountId, page, target.name(), "/transactions audit " + target.name());
     }
 
-    /**
-     * Renders any account's history by id for an auditor (covers business/government accounts).
-     *
-     * <p>Intentionally gated only by {@code treasury.transactions.audit} (op by
-     * default; granted to the in-game government), with no {@code canAccessAccount}
-     * check — viewing accounts the auditor is not a member of is the whole point.
-     * The asymmetry with the export route ({@code canAccessAccount}-gated) is
-     * deliberate: export is a player-facing {@code default:true} node, this is a
-     * government audit override (ADT-18).
-     */
-    private void showAccountAudit(Player viewer, int accountId, int page) {
+    private void showAccountAudit(ServerPlayer viewer, int accountId, int page) {
         if (!accountService.hasAccountByAccountId(accountId)) {
             message.send(viewer, "treasury.transactions.audit.not-found");
             return;
@@ -204,17 +187,16 @@ public class TransactionsCommand implements CommandHandler {
         renderAudit(viewer, accountId, page, label, "/transactions auditaccount " + accountId);
     }
 
-    private void renderAudit(Player viewer, int accountId, int page, String subjectLabel, String navBase) {
+    private void renderAudit(ServerPlayer viewer, int accountId, int page, String subjectLabel, String navBase) {
         page = clampPage(page);
         int offset = (page - 1) * PAGE_SIZE;
 
         Page<TransactionEntry> result = ledgerService.getTransactionHistory(accountId, offset, PAGE_SIZE);
 
-        // Leave a server-log trail of who audited whom, mirroring the explorer's auditView.
+        String viewerName = viewer.getGameProfile().getName();
         log.info("{} audited transactions of {} (account #{}, page {})",
-                viewer.getName(), subjectLabel, accountId, page);
-        // Durable trail in the shared explorer_audit access log (fail-open).
-        auditService.recordTransactionAudit(viewer.getUniqueId(), viewer.getName(), accountId, navBase, page);
+                viewerName, subjectLabel, accountId, page);
+        auditService.recordTransactionAudit(viewer.getUUID(), viewerName, accountId, navBase, page);
 
         if (result.items().isEmpty()) {
             message.send(viewer, "treasury.transactions.audit.empty", "target", subjectLabel);
@@ -234,7 +216,7 @@ public class TransactionsCommand implements CommandHandler {
         }
     }
 
-    private void sendEntries(Player viewer, Page<TransactionEntry> result) {
+    private void sendEntries(ServerPlayer viewer, Page<TransactionEntry> result) {
         for (TransactionEntry entry : result.items()) {
             TransactionEntryRenderer.send(viewer, message, accountService, entry);
         }

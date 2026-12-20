@@ -3,32 +3,30 @@ package io.paradaux.treasury.guice;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 import io.paradaux.treasury.Treasury;
-import io.paradaux.treasury.api.MarketApi;
-import io.paradaux.treasury.api.SalesQueryApi;
-import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
+import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.events.FirstPlayerJoinEvent;
+import io.paradaux.treasury.events.OnlinePlayerRosterListener;
 import io.paradaux.treasury.events.PlayerLoginListener;
-import io.paradaux.treasury.internal.api.MarketApiImpl;
-import io.paradaux.treasury.internal.api.SalesQueryApiImpl;
-import io.paradaux.treasury.internal.api.ShopQueryApiImpl;
 import io.paradaux.treasury.internal.api.TaxApiImpl;
+import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.BalanceTaxConfiguration;
 import io.paradaux.treasury.internal.model.config.SalaryConfiguration;
 import io.paradaux.treasury.internal.model.config.SourceIncomeTaxConfiguration;
 import io.paradaux.treasury.services.*;
 import io.paradaux.treasury.services.cache.AccountRedirectCache;
+import io.paradaux.treasury.services.cache.OnlinePlayerRoster;
 import io.paradaux.treasury.services.cache.PersonalAccountCache;
 import io.paradaux.treasury.services.cache.PluginSystemAccountCache;
 import io.paradaux.treasury.services.impl.*;
-import net.luckperms.api.LuckPerms;
-import org.bukkit.Server;
 
 /**
- * Treasury's domain-service bindings. Plugin/ConfigurationLoader/Message and all
- * {@code @ConfigurationComponent} singletons are bound by {@link
- * io.paradaux.hibernia.framework.guice.HiberniaModule HiberniaModule}; this module
- * must not re-bind any of them.
+ * Treasury's domain-service bindings for the NeoForge port. Plugin/ConfigurationLoader/Message
+ * and all {@code @ConfigurationComponent} singletons are bound by
+ * {@link io.paradaux.hibernia.framework.guice.HiberniaModule HiberniaModule}.
+ *
+ * <p>Deferred for the base port: Vault, PlaceholderAPI, LuckPerms salary/group lookups,
+ * ChestShop market tracking, and scheduled tax-cycle/salary tasks.</p>
  */
 public class TreasuryModule extends AbstractModule {
 
@@ -40,14 +38,13 @@ public class TreasuryModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        // Concrete plugin type (HiberniaModule binds only JavaPlugin/Plugin; several
-        // Treasury injectees depend on the concrete Treasury type).
         bind(Treasury.class).toInstance(treasury);
 
-        // Utilities
+        // Caches
         bind(PluginSystemAccountCache.class).in(Singleton.class);
         bind(AccountRedirectCache.class).in(Singleton.class);
         bind(PersonalAccountCache.class).in(Singleton.class);
+        bind(OnlinePlayerRoster.class).in(Singleton.class);
 
         // Domain services
         bind(AccountService.class).to(AccountServiceImpl.class).in(Singleton.class);
@@ -61,8 +58,6 @@ public class TreasuryModule extends AbstractModule {
         bind(AuditService.class).to(AuditServiceImpl.class).in(Singleton.class);
         bind(ConfigReloadService.class).to(ConfigReloadServiceImpl.class).in(Singleton.class);
         bind(ConfigPublishService.class).to(ConfigPublishServiceImpl.class).in(Singleton.class);
-
-        // Player-facing notifications for automated money movement (tax, salaries).
         bind(EconomyNotifier.class).to(EconomyNotifierImpl.class).in(Singleton.class);
 
         // Tax API
@@ -74,46 +69,15 @@ public class TreasuryModule extends AbstractModule {
         bind(TaxApi.class).to(TaxApiImpl.class).in(Singleton.class);
         bind(TaxWebhookService.class).to(TaxWebhookServiceImpl.class).in(Singleton.class);
 
-        // ChestShop market data (sales tracker + live shop registry)
-        bind(MarketApiImpl.class).in(Singleton.class);
-        bind(MarketApi.class).to(MarketApiImpl.class).in(Singleton.class);
-        bind(SalesQueryApiImpl.class).in(Singleton.class);
-        bind(SalesQueryApi.class).to(SalesQueryApiImpl.class).in(Singleton.class);
-        bind(ShopQueryApiImpl.class).in(Singleton.class);
-        bind(ShopQueryApi.class).to(ShopQueryApiImpl.class).in(Singleton.class);
+        bind(TreasuryApiImpl.class).in(Singleton.class);
+        bind(TreasuryApi.class).to(TreasuryApiImpl.class).in(Singleton.class);
 
-        // Government salaries — LuckPerms-group-based payouts on a timer.
-        bind(Server.class).toInstance(treasury.getServer());
+        // Configuration POJO (kept for reload support; salary payouts themselves are deferred)
         bind(SalaryConfiguration.class).in(Singleton.class);
-        bind(SalaryService.class).to(SalaryServiceImpl.class).in(Singleton.class);
 
-        // Bukkit listeners. HiberniaModule's .listeners(...) adds these to the
-        // Set<Listener> multibinder (unscoped); bind them as singletons here so
-        // a single instance is created and registered at enable.
+        // NeoForge listeners
         bind(FirstPlayerJoinEvent.class).in(Singleton.class);
         bind(PlayerLoginListener.class).in(Singleton.class);
-
-        // LuckPerms (optional softdepend). Guard the class reference behind a
-        // Class.forName check — like the Vault adapter — so the JVM never has to
-        // resolve net.luckperms.api.LuckPerms when the plugin isn't installed.
-        // Without this guard the bare LuckPerms.class literal below throws
-        // NoClassDefFoundError at enable when LuckPerms is absent, disabling
-        // Treasury (and every plugin that depends on it). MembershipService and
-        // SalaryService already inject LuckPerms via @Inject(optional = true).
-        if (isClassPresent("net.luckperms.api.LuckPerms")) {
-            LuckPerms lp = treasury.getServer().getServicesManager().load(LuckPerms.class);
-            if (lp != null) {
-                bind(LuckPerms.class).toInstance(lp);
-            }
-        }
-    }
-
-    private static boolean isClassPresent(String className) {
-        try {
-            Class.forName(className);
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
+        bind(OnlinePlayerRosterListener.class).in(Singleton.class);
     }
 }

@@ -4,36 +4,17 @@ import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.math.BigDecimal;
 import java.util.function.IntSupplier;
 
-/**
- * The shared "pay from the sender's own personal account" orchestration behind
- * {@code /pay} and {@code /pay-account}: balance pre-check, the ledger transfer,
- * uniform insufficient-funds handling, and the success message. The differing
- * bits (target resolution, memo text, plugin-system tag, any recipient
- * notification) stay with each caller.
- */
+/** Shared "pay from the sender's own personal account" orchestration behind {@code /pay} and {@code /pay-account}. */
 final class PersonalAccountPayment {
 
-    private PersonalAccountPayment() {
-    }
+    private PersonalAccountPayment() {}
 
-    /**
-     * Moves {@code amount} from {@code sender}'s personal account to
-     * {@code targetAccountId}, messaging the sender on insufficient funds and, on
-     * success, sending {@code treasury.pay.success} with {@code targetLabel}.
-     *
-     * <p>{@code targetAccountId} is resolved lazily, only after the balance
-     * pre-check passes, so a rejected pay never mints the target's account as a
-     * side effect.
-     *
-     * @return {@code true} if the transfer settled, {@code false} if it was
-     *         rejected for insufficient funds (the sender has already been messaged).
-     */
-    static boolean pay(Player sender, int senderAccountId, IntSupplier targetAccountId, String targetLabel,
+    static boolean pay(ServerPlayer sender, int senderAccountId, IntSupplier targetAccountId, String targetLabel,
                        BigDecimal amount, String memoLine, String pluginSystem,
                        AccountService accountService, LedgerService ledgerService, Message message) {
         BigDecimal senderBalance = accountService.getBalanceReadOnly(senderAccountId);
@@ -49,7 +30,7 @@ final class PersonalAccountPayment {
                     targetAccountId.getAsInt(),
                     amount,
                     memoLine,
-                    sender.getUniqueId(),
+                    sender.getUUID(),
                     null,
                     pluginSystem,
                     null));

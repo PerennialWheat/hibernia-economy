@@ -2,23 +2,12 @@ package io.paradaux.treasury.events;
 
 import com.google.inject.Inject;
 import io.paradaux.treasury.services.cache.OnlinePlayerRoster;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
-/**
- * Keeps {@link OnlinePlayerRoster} in step with who is actually online, so the
- * {@code /pay} tab-completer can read the roster off the (non-main) suggestion
- * thread without ever touching live Bukkit state.
- *
- * <p>Both handlers run on the main thread (Bukkit dispatches events there), which is
- * the only thread that writes the roster — reads on the suggestion thread stay
- * lock-free.
- */
-public class OnlinePlayerRosterListener implements Listener {
+/** NeoForge port: keeps {@link OnlinePlayerRoster} in step with who is actually online. */
+public class OnlinePlayerRosterListener {
 
     private final OnlinePlayerRoster roster;
 
@@ -27,14 +16,17 @@ public class OnlinePlayerRosterListener implements Listener {
         this.roster = roster;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        roster.add(player.getUniqueId(), player.getName());
+    @SubscribeEvent
+    public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            roster.add(player.getUUID(), player.getGameProfile().getName());
+        }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onQuit(PlayerQuitEvent event) {
-        roster.remove(event.getPlayer().getUniqueId());
+    @SubscribeEvent
+    public void onQuit(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            roster.remove(player.getUUID());
+        }
     }
 }

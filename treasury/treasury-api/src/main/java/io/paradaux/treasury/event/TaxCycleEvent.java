@@ -2,28 +2,25 @@ package io.paradaux.treasury.event;
 
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.model.tax.TaxCycleType;
-import org.bukkit.event.Event;
-import org.bukkit.event.HandlerList;
 
 import java.time.Instant;
 
 /**
- * Fired by Treasury on its Bukkit scheduler when a recurring tax cycle begins.
+ * Fired by Treasury on its scheduler when a recurring tax cycle begins.
  *
  * <p>Consuming plugins (e.g. Realty, Business) listen for this event and call
  * {@link TaxApi#collectTax} or {@link TaxApi#collectBatch} for each account they
  * need to tax during that cycle. Treasury drives the schedule; plugins own their
  * own tax logic and amounts.
  *
- * <p><b>Threading:</b> this event is dispatched off the main thread (on a Bukkit
- * async task), so handlers run asynchronously. Handlers MUST NOT touch the Bukkit
- * API (worlds, entities, inventories, online-player state) directly — doing so off
+ * <p><b>Threading:</b> this event is dispatched off the main thread (on an async task), so handlers run asynchronously. Handlers MUST NOT touch the Bukkit
+ * API (worlds, entities, inventories, online-player state) directly â€” doing so off
  * the main thread risks corrupting server state. The intended work,
  * {@link TaxApi#collectTax} / {@link TaxApi#collectBatch}, is pure database I/O and
  * is safe here; for anything Bukkit-touching, hop back to the main thread first
  * (ADT taxcycle-event-fired-async).
  *
- * <p>Example — collecting weekly property taxes in Realty:
+ * <p>Example â€” collecting weekly property taxes in Realty:
  * <pre>{@code
  * @EventHandler
  * public void onTaxCycle(TaxCycleEvent event) {
@@ -47,10 +44,7 @@ import java.time.Instant;
  * Do not call Bukkit API methods that are not thread-safe from inside this handler.
  * Database and Treasury API calls are safe.
  */
-public class TaxCycleEvent extends Event {
-
-    private static final HandlerList HANDLERS = new HandlerList();
-
+public class TaxCycleEvent {
     private final TaxCycleType cycleType;
     private final Instant periodStart;
     private final TaxApi taxApi;
@@ -60,9 +54,7 @@ public class TaxCycleEvent extends Event {
      * @param periodStart The start instant of this cycle period (use as dedup key component).
      * @param taxApi      Live reference to the tax API for collecting charges inside this handler.
      */
-    public TaxCycleEvent(TaxCycleType cycleType, Instant periodStart, TaxApi taxApi) {
-        super(true /* async */);
-        this.cycleType = cycleType;
+    public TaxCycleEvent(TaxCycleType cycleType, Instant periodStart, TaxApi taxApi) {        this.cycleType = cycleType;
         this.periodStart = periodStart;
         this.taxApi = taxApi;
     }
@@ -87,16 +79,5 @@ public class TaxCycleEvent extends Event {
      */
     public TaxApi getTaxApi() {
         return taxApi;
-    }
-
-    // ---- Bukkit event boilerplate ----
-
-    @Override
-    public HandlerList getHandlers() {
-        return HANDLERS;
-    }
-
-    public static HandlerList getHandlerList() {
-        return HANDLERS;
     }
 }

@@ -7,24 +7,21 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.math.BigDecimal;
-import org.bukkit.entity.Player;
 
 /**
  * Explicitly-typed payment from the sender's own personal account into a chosen
- * account, so a player and a same-named business/government account are never
- * confused (the ambiguity {@code /pay} can hit):
- *
- *   /pay-account <player|business|government|account> <name|id> <amount> [memo]
- *   e.g. /pay-account business Acme 500 invoice 42
- *        /pay-account player Steve 100
- *
- * Same source (the sender), same permission ({@code treasury.pay}) and same
- * "pay into" semantics as {@code /pay} — only the recipient resolution differs.
+ * account: {@code /pay-account <player|business|government|account> <name|id> <amount> [memo]}.
  */
 @Command({"pay-account", "paya"})
 @Permission("treasury.pay")
 public class PayAccountCommand implements CommandHandler {
+
+    private static final String USAGE =
+            "Usage: /pay-account <player|business|government|account> <name|id> <amount> [memo]";
 
     private final AccountService accountService;
     private final LedgerService ledgerService;
@@ -45,15 +42,15 @@ public class PayAccountCommand implements CommandHandler {
 
     @Route("")
     @Description("Pay a specific account by type")
-    public void root(@Sender Player sender) {
-        sender.sendMessage("§eUsage: §f/pay-account <player|business|government|account> <name|id> <amount> [memo]");
+    public void root(@Sender ServerPlayer sender) {
+        sender.sendSystemMessage(Component.literal(USAGE).withColor(0xFFFF55));
     }
 
     @Route("<type> <account> <amount>")
     @Async
     @Description("Pay an explicitly-typed account from your own account")
     public void payAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("type") String type,
             @Arg("account") String account,
             @Arg("amount") BigDecimal amount) {
@@ -64,7 +61,7 @@ public class PayAccountCommand implements CommandHandler {
     @Async
     @Description("Pay an explicitly-typed account from your own account with a memo")
     public void payAccountMemo(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("type") String type,
             @Arg("account") String account,
             @Arg("amount") BigDecimal amount,
@@ -72,9 +69,7 @@ public class PayAccountCommand implements CommandHandler {
         doPay(sender, type, account, amount, memo);
     }
 
-    private void doPay(Player sender, String type, String account, BigDecimal amount, String memo) {
-        // Sub-cent, non-positive and out-of-ledger-range amounts are rejected
-        // (not rounded) — see AmountInput.
+    private void doPay(ServerPlayer sender, String type, String account, BigDecimal amount, String memo) {
         BigDecimal normalized = AmountInput.positive(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.general.invalid-amount");
@@ -89,15 +84,16 @@ public class PayAccountCommand implements CommandHandler {
             return;
         }
 
-        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
+        int senderAccountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
         if (senderAccountId == target.accountId()) {
             message.send(sender, "treasury.pay.self");
             return;
         }
 
+        String senderName = sender.getGameProfile().getName();
         String memoLine = memo != null
-                ? "Payment from " + sender.getName() + " to " + target.label() + ": " + memo
-                : "Payment from " + sender.getName() + " to " + target.label();
+                ? "Payment from " + senderName + " to " + target.label() + ": " + memo
+                : "Payment from " + senderName + " to " + target.label();
 
         PersonalAccountPayment.pay(
                 sender,

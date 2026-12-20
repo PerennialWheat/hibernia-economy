@@ -1,21 +1,22 @@
 package io.paradaux.treasury.internal.model.config;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
+
 import java.math.BigDecimal;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
+import java.util.Map;
 
 /** Reload is strict; startup retains the existing defaults and warning-based recovery. */
 final class ReloadValidation {
     private ReloadValidation() {}
 
-    static void section(FileConfiguration config, String path) {
+    static void section(YamlConfig config, String path) {
         Object value = config.get(path);
-        if (value != null && !(value instanceof ConfigurationSection)) {
+        if (value != null && !(value instanceof Map<?, ?>)) {
             throw new IllegalArgumentException(path + " must be a section");
         }
     }
 
-    static void scalar(FileConfiguration config, String path, Class<?> type) {
+    static void scalar(YamlConfig config, String path, Class<?> type) {
         Object value = config.get(path);
         if (value != null && !type.isInstance(value)) {
             throw new IllegalArgumentException(path + " must be a " + type.getSimpleName());
@@ -34,9 +35,9 @@ final class ReloadValidation {
                 path + (rate ? " must be a number in [0,1]" : " must be a non-negative number"));
     }
 
-    static void entries(FileConfiguration config, String path, boolean rate, boolean thresholds) {
+    static void entries(YamlConfig config, String path, boolean rate, boolean thresholds) {
         section(config, path);
-        ConfigurationSection section = config.getConfigurationSection(path);
+        YamlConfig section = config.getConfigurationSection(path);
         if (section == null) return;
         for (String key : section.getKeys(false)) {
             if (thresholds) decimal(key, path + "." + key, false);

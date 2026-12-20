@@ -36,17 +36,17 @@ rootProject.name = "hibernia-economy"
 
 include(":common")
 
-// Shared test-kit: startup + message-key assertions consumed by the Paper plugins
-// as testImplementation(project(":test-support")). Not shaded, never a runtime dep.
-include(":test-support")
+// NEOFORGE PORT: the Paper test-kit (MockBukkit) is not ported yet.
+// include(":test-support")
 
 include(":treasury")
 include(":treasury:treasury-api")
 
-include(":business")
-include(":business:business-api")
+// NEOFORGE PORT: Business and the Paper API-loader plugin are not ported yet.
+// include(":business")
+// include(":business:business-api")
 
-include(":treasury-api-plugin")
+// include(":treasury-api-plugin")
 include(":treasury-rest-api")
 include(":economy-flyway")
 

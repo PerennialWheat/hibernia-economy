@@ -3,14 +3,12 @@ package io.paradaux.treasury.commands;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import io.paradaux.common.AmountInput;
-import io.paradaux.hibernia.framework.commander.CommandManager;
 import io.paradaux.hibernia.framework.commander.HelpGenerator;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
+import io.paradaux.hibernia.framework.platform.MinecraftText;
 import io.paradaux.treasury.Treasury;
-import io.paradaux.treasury.api.ingest.IngestApi;
-import io.paradaux.treasury.api.ingest.IngestReport;
 import io.paradaux.treasury.internal.utils.TreasuryConstants;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.TransferRequest;
@@ -18,13 +16,11 @@ import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.ConfigReloadService;
 import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.MembershipService;
-import java.math.BigDecimal;
-import java.util.Locale;
-import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-import org.bukkit.plugin.RegisteredServiceProvider;
+import net.minecraft.commands.CommandSourceStack;
+
+import java.math.BigDecimal;
+import java.util.UUID;
 
 @Slf4j
 @Command({"treasury", "tr"})
@@ -39,9 +35,9 @@ public class TreasuryCommand implements CommandHandler {
     private final AccountResolver accountResolver;
     private final ConfigReloadService configReloadService;
     // Provider breaks the construction cycle: CommandManager injects Set<CommandHandler>
-    // (which includes this handler), so this handler must defer resolving it until help
-    // is rendered, after the injector is fully built.
-    private final Provider<CommandManager> commandManager;
+    // (which includes this handler), so HelpGenerator (which injects CommandManager) must
+    // be resolved lazily when /treasury help runs.
+    private final Provider<HelpGenerator> helpGenerator;
 
     @Inject
     public TreasuryCommand(
@@ -52,7 +48,7 @@ public class TreasuryCommand implements CommandHandler {
             MembershipService membershipService,
             AccountResolver accountResolver,
             ConfigReloadService configReloadService,
-            Provider<CommandManager> commandManager) {
+            Provider<HelpGenerator> helpGenerator) {
         this.plugin = plugin;
         this.message = message;
         this.accountService = accountService;
@@ -60,19 +56,13 @@ public class TreasuryCommand implements CommandHandler {
         this.membershipService = membershipService;
         this.accountResolver = accountResolver;
         this.configReloadService = configReloadService;
-        this.commandManager = commandManager;
+        this.helpGenerator = helpGenerator;
     }
 
-    /**
-     * {@code /treasury reload} — re-read config.yml + messages.properties and
-     * refresh the live config objects (salary amounts, tax brackets/rates,
-     * government account names, log level). DB pool, schedules and the currency
-     * formatter still need a restart.
-     */
     @Route("reload")
     @Permission("treasury.admin.reload")
     @Description("Admin: reload config.yml and messages.properties at runtime")
-    public void reload(@Sender CommandSender sender) {
+    public void reload(@Sender CommandSourceStack sender) {
         try {
             configReloadService.reloadAll();
         } catch (RuntimeException e) {
@@ -85,90 +75,28 @@ public class TreasuryCommand implements CommandHandler {
 
     @Route("")
     @Description("Show Treasury plugin information")
-    public void info(@Sender CommandSender sender) {
-        message.send(sender, "treasury.info", "version", plugin.getDescription().getVersion());
+    public void info(@Sender CommandSourceStack sender) {
+        message.send(sender, "treasury.info", "version", plugin.version());
     }
 
     @Route("help")
     @Description("Show Treasury help index")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         helpPage(sender, 1);
     }
 
     @Route("help <page>")
     @Description("Show a page of the Treasury help index")
-    public void helpPage(@Sender CommandSender sender, @Arg("page") int page) {
-        HelpGenerator help = new HelpGenerator(commandManager.get());
-        sender.sendMessage(help.render(sender, "treasury", page));
+    public void helpPage(@Sender CommandSourceStack sender, @Arg("page") int page) {
+        MinecraftText.sendNow(sender, helpGenerator.get().render(sender, "treasury", page));
     }
-
-    @Route("admin ingest <source>")
-    @Permission("treasury.admin.ingest")
-    @Async
-    @Description("Ingest player + balance data from a legacy economy backend")
-    public void adminIngest(@Sender CommandSender sender, @Arg("source") String source) {
-        String wanted = source.toLowerCase(Locale.ROOT);
-        IngestApi target = null;
-        for (RegisteredServiceProvider<IngestApi> rsp :
-                Bukkit.getServicesManager().getRegistrations(IngestApi.class)) {
-            if (rsp.getProvider().supportedSources().contains(wanted)) {
-                target = rsp.getProvider();
-                break;
-            }
-        }
-        if (target == null) {
-            message.send(sender, "treasury.admin.ingest.no-provider", "source", source);
-            return;
-        }
-        message.send(sender, "treasury.admin.ingest.starting", "source", wanted);
-        try {
-            IngestReport report = target.ingest(wanted, sender);
-            message.send(
-                    sender,
-                    "treasury.admin.ingest.complete",
-                    "created",
-                    report.playersCreated(),
-                    "skipped",
-                    report.playersSkipped(),
-                    "failed",
-                    report.playersFailed(),
-                    "scanned",
-                    report.filesScanned(),
-                    "total",
-                    report.totalIngestedAmount(),
-                    "millis",
-                    report.durationMillis());
-        } catch (Throwable t) {
-            log.error("Ingest from source '{}' failed", wanted, t);
-            message.send(
-                    sender,
-                    "treasury.admin.ingest.failed",
-                    "error",
-                    "Import could not be completed. Check the server logs before retrying.");
-        }
-    }
-
-    // =====================================================================
-    // ADMIN TRANSFER
-    //
-    // Explicitly-typed, console-capable transfer between ANY two accounts.
-    // Each side names its own kind — player / government / business / account
-    // (the last being a raw account id) — so a player and a business that share
-    // a display name are never confused. Bypasses requires_authorization (the
-    // treasury.admin.transfer permission IS the authority); overdraft rules and
-    // the source's funds still apply.
-    //
-    //   /treasury admin transfer <fromType> <from> <toType> <to> <amount> [reason]
-    //   e.g. /tr admin transfer business Acme government DCGovernment 5000 grant
-    //        /tr admin transfer account 42 player Steve 100
-    // =====================================================================
 
     @Route("admin transfer <fromType> <from> <toType> <to> <amount>")
     @Permission("treasury.admin.transfer")
     @Async
     @Description("Admin transfer between any two accounts (player/government/business/account)")
     public void adminTransfer(
-            @Sender CommandSender sender,
+            @Sender CommandSourceStack sender,
             @Arg("fromType") String fromType,
             @Arg("from") String from,
             @Arg("toType") String toType,
@@ -182,7 +110,7 @@ public class TreasuryCommand implements CommandHandler {
     @Async
     @Description("Admin transfer between any two accounts with a reason")
     public void adminTransferReason(
-            @Sender CommandSender sender,
+            @Sender CommandSourceStack sender,
             @Arg("fromType") String fromType,
             @Arg("from") String from,
             @Arg("toType") String toType,
@@ -194,9 +122,9 @@ public class TreasuryCommand implements CommandHandler {
 
     @Route("admin balance <type> <id>")
     @Permission("treasury.admin.inspect")
-    @Async // resolves + reads balance off the main thread, like every sibling route (ADT-18).
+    @Async
     @Description("Show the balance of any account (player/government/business/account)")
-    public void adminBalance(@Sender CommandSender sender, @Arg("type") String type, @Arg("id") String id) {
+    public void adminBalance(@Sender CommandSourceStack sender, @Arg("type") String type, @Arg("id") String id) {
         AccountResolver.Resolved r = accountResolver.resolve(sender, "target", type, id, false);
         if (r == null) return;
         BigDecimal balance = accountService.getBalanceReadOnly(r.accountId());
@@ -206,9 +134,9 @@ public class TreasuryCommand implements CommandHandler {
 
     @Route("admin info <type> <id>")
     @Permission("treasury.admin.inspect")
-    @Async // ~5 sequential DB round-trips — must not run on the Bukkit main thread (ADT-18).
+    @Async
     @Description("Dump account details (id, type, balance, flags, members) for debugging")
-    public void adminInfo(@Sender CommandSender sender, @Arg("type") String type, @Arg("id") String id) {
+    public void adminInfo(@Sender CommandSourceStack sender, @Arg("type") String type, @Arg("id") String id) {
         AccountResolver.Resolved r = accountResolver.resolve(sender, "target", type, id, false);
         if (r == null) return;
         Account a = accountService.getAccountById(r.accountId());
@@ -250,15 +178,9 @@ public class TreasuryCommand implements CommandHandler {
     }
 
     private void doAdminTransfer(
-            CommandSender sender,
-            String fromType,
-            String fromToken,
-            String toType,
-            String toToken,
-            BigDecimal amount,
-            String reason) {
-        // Sub-cent, non-positive and out-of-ledger-range amounts are rejected
-        // (not rounded) — see AmountInput.
+            CommandSourceStack sender,
+            String fromType, String fromToken, String toType, String toToken,
+            BigDecimal amount, String reason) {
         BigDecimal normalized = AmountInput.positive(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.admin.transfer.invalid-amount");
@@ -276,9 +198,9 @@ public class TreasuryCommand implements CommandHandler {
         }
 
         UUID initiator = CommandSenders.actorOf(sender);
-        String memo =
-                reason != null ? "Admin transfer: " + reason : "Admin transfer " + from.label() + " -> " + to.label();
-        // No dedup key: identical admin transfers are separate operations (PAR-570).
+        String memo = reason != null
+                ? "Admin transfer: " + reason
+                : "Admin transfer " + from.label() + " -> " + to.label();
         try {
             ledgerService.adminTransfer(new TransferRequest(
                     from.accountId(),
@@ -294,10 +216,8 @@ public class TreasuryCommand implements CommandHandler {
             message.send(
                     sender,
                     "treasury.admin.transfer.insufficient",
-                    "from",
-                    from.label(),
-                    "balance",
-                    accountService.formatAmount(balance));
+                    "from", from.label(),
+                    "balance", accountService.formatAmount(balance));
             return;
         } catch (RuntimeException e) {
             log.warn("Admin transfer failed ({} -> {}, {})", from.label(), to.label(), normalized, e);
@@ -312,11 +232,8 @@ public class TreasuryCommand implements CommandHandler {
         message.send(
                 sender,
                 "treasury.admin.transfer.success",
-                "amount",
-                accountService.formatAmount(normalized),
-                "from",
-                from.label(),
-                "to",
-                to.label());
+                "amount", accountService.formatAmount(normalized),
+                "from", from.label(),
+                "to", to.label());
     }
 }

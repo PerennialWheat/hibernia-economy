@@ -7,9 +7,8 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.NavigableMap;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 
 /**
  * Configuration for the personal balance tax feature.
@@ -87,7 +86,7 @@ public class BalanceTaxConfiguration {
     }
 
     /** Parse completely before publishing; exceptions leave the live snapshot untouched. */
-    public Snapshot prepareReload(FileConfiguration cfg) {
+    public Snapshot prepareReload(YamlConfig cfg) {
         ReloadValidation.section(cfg, "tax.balance");
         ReloadValidation.scalar(cfg, "tax.balance.enabled", Boolean.class);
         ReloadValidation.scalar(cfg, "tax.balance.government-account", String.class);
@@ -99,7 +98,7 @@ public class BalanceTaxConfiguration {
         snapshot = java.util.Objects.requireNonNull(replacement);
     }
 
-    private Snapshot read(FileConfiguration cfg) {
+    private Snapshot read(YamlConfig cfg) {
 
         boolean enabled = cfg.getBoolean("tax.balance.enabled", false);
 
@@ -107,7 +106,7 @@ public class BalanceTaxConfiguration {
         String governmentAccount = (gov == null || gov.isBlank()) ? "DCGovernment" : gov;
 
         Map<String, String> raw = new LinkedHashMap<>();
-        ConfigurationSection sec = cfg.getConfigurationSection("tax.balance.brackets");
+        YamlConfig sec = cfg.getConfigurationSection("tax.balance.brackets");
         if (sec != null) {
             for (String key : sec.getKeys(false)) {
                 raw.put(key, sec.getString(key, "0"));

@@ -6,13 +6,11 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.PlayerDirectoryService;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.math.BigDecimal;
 import java.util.Optional;
-import java.util.UUID;
 
 @Command({"bal", "balance", "money"})
 @Permission("treasury.balance")
@@ -33,15 +31,15 @@ public class BalanceCommand implements CommandHandler {
 
     @Route("help")
     @Description("Show /balance help")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.balance");
     }
 
     @Route("")
     @Async
     @Description("Check your balance")
-    public void balance(@Sender Player sender) {
-        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUniqueId());
+    public void balance(@Sender ServerPlayer sender) {
+        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
         BigDecimal balance = accountService.getBalanceReadOnly(accountId);
         message.send(sender, "treasury.balance.self",
                 "balance", accountService.formatAmount(balance));
@@ -51,32 +49,17 @@ public class BalanceCommand implements CommandHandler {
     @Permission("treasury.balance.others")
     @Async
     @Description("Check another player's balance")
-    public void balanceOther(@Sender CommandSender sender,
-                             @Arg("target") OfflinePlayer target) {
-        UUID targetUuid;
-        String targetName;
-        if (target.hasPlayedBefore() || target.isOnline()) {
-            targetUuid = target.getUniqueId();
-            targetName = target.getName();
-        } else {
-            // Usercache miss — the name isn't loaded (aged out, or a Bedrock player
-            // not currently cached). Resolve it deterministically through the player
-            // directory instead of giving up (PAR-150). The synthetic OfflinePlayer
-            // still carries the typed name.
-            Optional<UUID> resolved = playerDirectory.resolveUuidByName(target.getName());
-            if (resolved.isEmpty()) {
-                message.send(sender, "treasury.general.unknown-player");
-                return;
-            }
-            targetUuid = resolved.get();
-            targetName = playerDirectory.resolveNameByUuid(targetUuid).orElse(target.getName());
+    public void balanceOther(@Sender CommandSourceStack sender,
+                             @Arg("target") String targetName) {
+        Optional<PlayerLookup.Known> resolved = PlayerLookup.resolve(targetName, playerDirectory);
+        if (resolved.isEmpty()) {
+            message.send(sender, "treasury.general.unknown-player");
+            return;
         }
-        // Use the read-only path: don't auto-create an account just because someone
-        // queried this UUID. Bukkit returns a phantom UUID for unknown name lookups,
-        // and minting a starting-balance for that phantom would be a faucet exploit.
-        BigDecimal balance = accountService.getBalanceByOwnerUuid(targetUuid);
+        PlayerLookup.Known target = resolved.get();
+        BigDecimal balance = accountService.getBalanceByOwnerUuid(target.uuid());
         message.send(sender, "treasury.balance.other",
-                "player", targetName,
+                "player", target.name(),
                 "balance", accountService.formatAmount(balance));
     }
 }

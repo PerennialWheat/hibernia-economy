@@ -6,13 +6,9 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.model.economy.EconomySummary;
 import io.paradaux.treasury.services.AccountService;
-import org.bukkit.command.CommandSender;
+import net.minecraft.commands.CommandSourceStack;
 
-/**
- * {@code /economy} — top-level money-supply snapshot: total balances held by
- * players, businesses and governments plus the grand total, mirroring the
- * explorer's total-supply view. Public, read-only.
- */
+/** {@code /economy} — top-level money-supply snapshot: personal, business, government and total. */
 @Command({"economy"})
 @Permission("treasury.economy")
 public class EconomyCommand implements CommandHandler {
@@ -28,14 +24,14 @@ public class EconomyCommand implements CommandHandler {
 
     @Route("help")
     @Description("Show /economy help")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.economy");
     }
 
     @Route("")
     @Async
     @Description("Show top-level economy statistics")
-    public void economy(@Sender CommandSender sender) {
+    public void economy(@Sender CommandSourceStack sender) {
         EconomySummary summary = accountService.getEconomySummary();
 
         message.send(sender, "treasury.economy.header");

@@ -1,6 +1,7 @@
 package io.paradaux.treasury.internal.model.config;
 
 import com.google.inject.Inject;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.math.BigDecimal;
 import java.util.Collection;
@@ -10,8 +11,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 
 /**
  * Government salary configuration.
@@ -130,7 +129,7 @@ public class SalaryConfiguration {
     }
 
     /** Parse completely before publishing; exceptions leave the live snapshot untouched. */
-    public Snapshot prepareReload(FileConfiguration cfg) {
+    public Snapshot prepareReload(YamlConfig cfg) {
         ReloadValidation.section(cfg, "salaries");
         ReloadValidation.scalar(cfg, "salaries.enabled", Boolean.class);
         ReloadValidation.scalar(cfg, "salaries.government-account", String.class);
@@ -145,7 +144,7 @@ public class SalaryConfiguration {
         snapshot = java.util.Objects.requireNonNull(replacement);
     }
 
-    private Snapshot read(FileConfiguration cfg, boolean startup) {
+    private Snapshot read(YamlConfig cfg, boolean startup) {
 
         boolean enabled = cfg.getBoolean("salaries.enabled", false);
 
@@ -164,7 +163,7 @@ public class SalaryConfiguration {
         }
 
         Map<String, BigDecimal> parsed = new HashMap<>();
-        ConfigurationSection sec = cfg.getConfigurationSection("salaries.amount");
+        YamlConfig sec = cfg.getConfigurationSection("salaries.amount");
         if (sec != null) {
             for (String key : sec.getKeys(false)) {
                 // Parse from the string form (not getDouble) so salary amounts

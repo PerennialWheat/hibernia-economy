@@ -9,11 +9,13 @@ import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
 import io.paradaux.treasury.internal.utils.Money;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
+import io.paradaux.treasury.services.PlayerDirectoryService;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
 @Command({"eco"})
 @Permission("treasury.eco")
@@ -21,6 +23,7 @@ public class EcoCommand implements CommandHandler {
 
     private final AccountService accountService;
     private final LedgerService ledgerService;
+    private final PlayerDirectoryService playerDirectory;
     private final Message message;
     private final EconomyConfiguration economyConfig;
 
@@ -28,23 +31,25 @@ public class EcoCommand implements CommandHandler {
     public EcoCommand(
             AccountService accountService,
             LedgerService ledgerService,
+            PlayerDirectoryService playerDirectory,
             Message message,
             EconomyConfiguration economyConfig) {
         this.accountService = accountService;
         this.ledgerService = ledgerService;
+        this.playerDirectory = playerDirectory;
         this.message = message;
         this.economyConfig = economyConfig;
     }
 
     @Route("")
     @Description("Show /eco help")
-    public void root(@Sender CommandSender sender) {
+    public void root(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.eco");
     }
 
     @Route("help")
     @Description("Show /eco help")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.eco");
     }
 
@@ -52,34 +57,29 @@ public class EcoCommand implements CommandHandler {
     @Permission("treasury.eco.give")
     @Async
     @Description("Give money to a player")
-    public void give(
-            @Sender CommandSender sender, @Arg("target") OfflinePlayer target, @Arg("amount") BigDecimal amount) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    public void give(@Sender CommandSourceStack sender, @Arg("target") String targetName, @Arg("amount") BigDecimal amount) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        // Sub-cent, non-positive and out-of-ledger-range amounts are rejected
-        // (not rounded) — see AmountInput.
+        PlayerLookup.Known target = found.get();
         BigDecimal normalized = AmountInput.positive(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.general.invalid-amount");
             return;
         }
-
         UUID adminUuid = CommandSenders.actorOf(sender);
+        String actorName = sender.getTextName();
         try {
-            ledgerService.adminGive(target.getUniqueId(), normalized, "Admin give by " + sender.getName(), adminUuid);
+            ledgerService.adminGive(target.uuid(), normalized, "Admin give by " + actorName, adminUuid);
         } catch (IllegalStateException | IllegalArgumentException e) {
-            // Mirror /eco take's defensive handling: surface a clean message instead
-            // of leaking a raw ledger exception if the give can't be applied (ADT-55).
             message.send(sender, "treasury.general.invalid-amount");
             return;
         }
-
         String formattedAmount = accountService.formatAmount(normalized);
-        message.send(sender, "treasury.eco.give.success", "amount", formattedAmount, "target", target.getName());
-
-        Player onlineTarget = target.getPlayer();
+        message.send(sender, "treasury.eco.give.success", "amount", formattedAmount, "target", target.name());
+        ServerPlayer onlineTarget = PlayerLookup.online(target.uuid());
         if (onlineTarget != null) {
             message.send(onlineTarget, "treasury.eco.give.notify", "amount", formattedAmount);
         }
@@ -89,52 +89,40 @@ public class EcoCommand implements CommandHandler {
     @Permission("treasury.eco.take")
     @Async
     @Description("Take money from a player")
-    public void take(
-            @Sender CommandSender sender, @Arg("target") OfflinePlayer target, @Arg("amount") BigDecimal amount) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    public void take(@Sender CommandSourceStack sender, @Arg("target") String targetName, @Arg("amount") BigDecimal amount) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        // Sub-cent, non-positive and out-of-ledger-range amounts are rejected
-        // (not rounded) — see AmountInput.
+        PlayerLookup.Known target = found.get();
         BigDecimal normalized = AmountInput.positive(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.general.invalid-amount");
             return;
         }
-
-        int targetAccountId = accountService.getOrCreatePersonalAccountId(target.getUniqueId());
+        int targetAccountId = accountService.getOrCreatePersonalAccountId(target.uuid());
         BigDecimal targetBalance = accountService.getBalanceReadOnly(targetAccountId);
         if (targetBalance.compareTo(normalized) < 0) {
-            message.send(
-                    sender,
-                    "treasury.eco.take.insufficient",
-                    "target",
-                    target.getName(),
-                    "balance",
-                    accountService.formatAmount(targetBalance));
+            message.send(sender, "treasury.eco.take.insufficient",
+                    "target", target.name(),
+                    "balance", accountService.formatAmount(targetBalance));
             return;
         }
-
         UUID adminUuid = CommandSenders.actorOf(sender);
+        String actorName = sender.getTextName();
         try {
-            ledgerService.adminTake(target.getUniqueId(), normalized, "Admin take by " + sender.getName(), adminUuid);
+            ledgerService.adminTake(target.uuid(), normalized, "Admin take by " + actorName, adminUuid);
         } catch (IllegalStateException e) {
             BigDecimal currentBalance = accountService.getBalanceReadOnly(targetAccountId);
-            message.send(
-                    sender,
-                    "treasury.eco.take.insufficient",
-                    "target",
-                    target.getName(),
-                    "balance",
-                    accountService.formatAmount(currentBalance));
+            message.send(sender, "treasury.eco.take.insufficient",
+                    "target", target.name(),
+                    "balance", accountService.formatAmount(currentBalance));
             return;
         }
-
         String formattedAmount = accountService.formatAmount(normalized);
-        message.send(sender, "treasury.eco.take.success", "amount", formattedAmount, "target", target.getName());
-
-        Player onlineTarget = target.getPlayer();
+        message.send(sender, "treasury.eco.take.success", "amount", formattedAmount, "target", target.name());
+        ServerPlayer onlineTarget = PlayerLookup.online(target.uuid());
         if (onlineTarget != null) {
             message.send(onlineTarget, "treasury.eco.take.notify", "amount", formattedAmount);
         }
@@ -144,30 +132,24 @@ public class EcoCommand implements CommandHandler {
     @Permission("treasury.eco.set")
     @Async
     @Description("Set a player's balance")
-    public void set(
-            @Sender CommandSender sender, @Arg("target") OfflinePlayer target, @Arg("amount") BigDecimal amount) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    public void set(@Sender CommandSourceStack sender, @Arg("target") String targetName, @Arg("amount") BigDecimal amount) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        // Sub-cent precision is rejected rather than rounded, so 100.001 doesn't
-        // silently become 100.00; so are negatives and out-of-ledger-range values.
-        // Asymmetric with give/take on purpose: setting a balance to exactly
-        // 0 is a valid admin action (e.g., zeroing out a banned player's
-        // funds), while giving/taking 0 is a no-op — hence nonNegative.
+        PlayerLookup.Known target = found.get();
         BigDecimal normalized = AmountInput.nonNegative(amount).orElse(null);
         if (normalized == null) {
             message.send(sender, "treasury.general.invalid-amount");
             return;
         }
-
         UUID adminUuid = CommandSenders.actorOf(sender);
-        ledgerService.adminSet(target.getUniqueId(), normalized, "Admin set balance by " + sender.getName(), adminUuid);
-
+        String actorName = sender.getTextName();
+        ledgerService.adminSet(target.uuid(), normalized, "Admin set balance by " + actorName, adminUuid);
         String formattedAmount = accountService.formatAmount(normalized);
-        message.send(sender, "treasury.eco.set.success", "target", target.getName(), "amount", formattedAmount);
-
-        Player onlineTarget = target.getPlayer();
+        message.send(sender, "treasury.eco.set.success", "target", target.name(), "amount", formattedAmount);
+        ServerPlayer onlineTarget = PlayerLookup.online(target.uuid());
         if (onlineTarget != null) {
             message.send(onlineTarget, "treasury.eco.set.notify", "amount", formattedAmount);
         }
@@ -177,20 +159,19 @@ public class EcoCommand implements CommandHandler {
     @Permission("treasury.eco.reset")
     @Async
     @Description("Reset a player's balance to the starting amount")
-    public void reset(@Sender CommandSender sender, @Arg("target") OfflinePlayer target) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    public void reset(@Sender CommandSourceStack sender, @Arg("target") String targetName) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-
+        PlayerLookup.Known target = found.get();
         UUID adminUuid = CommandSenders.actorOf(sender);
-        ledgerService.adminReset(target.getUniqueId(), adminUuid);
-
+        ledgerService.adminReset(target.uuid(), adminUuid);
         BigDecimal startingBalance = Money.normalize(economyConfig.getStartingBalance());
         String formattedAmount = accountService.formatAmount(startingBalance);
-        message.send(sender, "treasury.eco.reset.success", "target", target.getName(), "amount", formattedAmount);
-
-        Player onlineTarget = target.getPlayer();
+        message.send(sender, "treasury.eco.reset.success", "target", target.name(), "amount", formattedAmount);
+        ServerPlayer onlineTarget = PlayerLookup.online(target.uuid());
         if (onlineTarget != null) {
             message.send(onlineTarget, "treasury.eco.reset.notify", "amount", formattedAmount);
         }

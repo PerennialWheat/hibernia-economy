@@ -1,19 +1,17 @@
 package io.paradaux.treasury;
 
-import com.google.inject.*;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
 import com.google.inject.Module;
 import com.zaxxer.hikari.HikariDataSource;
 import io.paradaux.common.DataSourceProvider;
 import io.paradaux.common.flags.FeatureFlagRuntime;
 import io.paradaux.hibernia.framework.commander.CommandManager;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.hibernia.framework.events.ListenerManager;
 import io.paradaux.hibernia.framework.guice.HiberniaModule;
-import io.paradaux.treasury.adapters.VaultEconomyRegistrar;
-import io.paradaux.treasury.api.BalanceDisplayApi;
-import io.paradaux.treasury.api.FeatureFlagApi;
-import io.paradaux.treasury.api.MarketApi;
-import io.paradaux.treasury.api.SalesQueryApi;
-import io.paradaux.treasury.api.ShopQueryApi;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.commands.*;
@@ -21,86 +19,129 @@ import io.paradaux.treasury.commands.resolvers.PayTargetResolver;
 import io.paradaux.treasury.events.FirstPlayerJoinEvent;
 import io.paradaux.treasury.events.OnlinePlayerRosterListener;
 import io.paradaux.treasury.events.PlayerLoginListener;
-import io.paradaux.treasury.guice.*;
-import io.paradaux.treasury.integration.TreasuryPlaceholderHook;
-import io.paradaux.treasury.internal.api.MarketApiImpl;
-import io.paradaux.treasury.internal.api.SalesQueryApiImpl;
-import io.paradaux.treasury.internal.api.ShopQueryApiImpl;
+import io.paradaux.treasury.guice.DatabaseModule;
+import io.paradaux.treasury.guice.TreasuryModule;
 import io.paradaux.treasury.internal.api.TaxApiImpl;
 import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.DatabaseConfiguration;
 import io.paradaux.treasury.internal.model.config.GovernmentConfiguration;
 import io.paradaux.treasury.internal.model.config.LoggingConfiguration;
-import io.paradaux.treasury.internal.model.config.SalaryConfiguration;
-import io.paradaux.treasury.internal.model.config.TaxCycleConfiguration;
 import io.paradaux.treasury.internal.utils.LoggingConfigurer;
-import io.paradaux.treasury.services.AccountResolutionAuditService;
 import io.paradaux.treasury.services.AccountService;
-import io.paradaux.treasury.services.ConfigPublishService;
 import io.paradaux.treasury.services.LedgerService;
-import io.paradaux.treasury.services.SalaryService;
-import io.paradaux.treasury.services.TaxCycleRegistry;
-import io.paradaux.treasury.services.TaxWebhookService;
-import io.paradaux.treasury.services.cache.BalanceDisplayCache;
-import io.paradaux.treasury.tasks.AccountResolutionAuditTask;
-import io.paradaux.treasury.tasks.SalaryTask;
-import io.paradaux.treasury.tasks.TaxCycleTask;
-import java.util.ArrayList;
-import java.util.List;
-import javax.sql.DataSource;
+import io.paradaux.treasury.startup.SchemaMigrator;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.ServicePriority;
-import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitTask;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * NeoForge entry point for Treasury. Replaces the Paper {@code JavaPlugin}
+ * lifecycle: the mod constructor builds the framework module, migrates the
+ * schema, creates the Guice injector, exposes the APIs and hooks commands /
+ * listeners onto the NeoForge event bus.
+ */
 @Slf4j
-// Non-final so the startup test can load it under MockBukkit (which subclasses the
-// plugin main to intercept lifecycle) and drive the real injector (treasury/testing/0001).
-// The class is never extended in production; this only unblocks the wiring test.
-public class Treasury extends JavaPlugin {
+@Mod(Treasury.MOD_ID)
+public class Treasury {
 
+    public static final String MOD_ID = "treasury";
+    public static final String VERSION = "1.0.0-neoforge";
+
+    private static volatile Treasury instance;
+
+    private final Logger logger;
+    private final HiberniaMod frameworkMod;
+    private HiberniaModule hiberniaModule;
     @Getter
     private Injector injector;
-
     private DataSource dataSource;
     private FeatureFlagRuntime featureFlags;
-    private BalanceDisplayCache displayBalances;
-    private BukkitTask displayBalanceTask;
-    private Runnable unregisterPlaceholders = () -> {};
+    private boolean enabled;
 
-    @Override
-    public void onEnable() {
+    public Treasury(IEventBus modEventBus) {
+        instance = this;
+        this.logger = Logger.getLogger("Treasury");
+        Path configDir = FMLPaths.CONFIGDIR.get().resolve(MOD_ID);
+        try {
+            Files.createDirectories(configDir);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create config directory " + configDir, e);
+        }
+        this.frameworkMod = new HiberniaMod(MOD_ID, VERSION, configDir, logger);
+
         try {
             enableEconomy();
         } catch (RuntimeException | LinkageError failure) {
-            getLogger()
-                    .log(
-                            java.util.logging.Level.SEVERE,
-                            "Economy startup failed; stopping the server. Resolve the release/schema failure before restarting.",
-                            failure);
-            try {
-                getServer().getPluginManager().disablePlugin(this);
-            } finally {
-                getServer().shutdown();
-            }
+            logger.log(Level.SEVERE,
+                    "Economy startup failed; resolve the release/schema failure before restarting.", failure);
             throw failure;
         }
+
+        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown());
+    }
+
+    public static Treasury getInstance() {
+        return instance;
+    }
+
+    /** Returns the live TreasuryApi for in-process mod integration (Realty, Business, …). */
+    public static TreasuryApi api() {
+        return requireInstance().injector.getInstance(TreasuryApi.class);
+    }
+
+    public static TaxApi taxApi() {
+        return requireInstance().injector.getInstance(TaxApi.class);
+    }
+
+    public static <T> T service(Class<T> type) {
+        return requireInstance().injector.getInstance(type);
+    }
+
+    private static Treasury requireInstance() {
+        Treasury current = instance;
+        if (current == null || !current.enabled) {
+            throw new IllegalStateException("Treasury is not enabled");
+        }
+        return current;
+    }
+
+    public Logger logger() {
+        return logger;
+    }
+
+    public String version() {
+        return VERSION;
+    }
+
+    /** Current config snapshot; the config POJOs read reloadable values through this. */
+    public YamlConfig getConfig() {
+        return hiberniaModule.configurationLoader().config();
     }
 
     private void enableEconomy() {
-        io.paradaux.treasury.startup.ReleaseCohort.verify(getDescription().getVersion(), name -> {
-            var member = getServer().getPluginManager().getPlugin(name);
-            return member == null ? null : member.getDescription().getVersion();
-        });
-        // 1) Build the framework module. HiberniaModule scans the config package and
-        //    binds the plugin, ConfigurationLoader, every @ConfigurationComponent,
-        //    Message, the command/resolver/listener multibinders, PapiSupport and the
-        //    dialog renderer. We fetch the configs needed for early bootstrap (log
-        //    level, DataSource) off the module before the injector exists.
-        HiberniaModule hiberniaModule = HiberniaModule.forPlugin(this)
-                .scanConfiguration("io.paradaux.treasury.internal.model.config")
+        hiberniaModule = HiberniaModule.forMod(frameworkMod)
+                .configurationComponents(
+                        io.paradaux.treasury.internal.model.config.DatabaseConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.EconomyConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.GovernmentConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.LoggingConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.BytebinConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.DiscordWebhookConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.FineWebhookConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.TaxCycleConfiguration.class)
                 .handlers(
                         TreasuryCommand.class,
                         PayCommand.class,
@@ -108,33 +149,28 @@ public class Treasury extends JavaPlugin {
                         BalanceCommand.class,
                         BaltopCommand.class,
                         EconomyCommand.class,
-                        SalesCommand.class,
                         TransactionsCommand.class,
-                        EcoCommand.class,
-                        GovCommand.class,
-                        FineCommand.class,
-                        TaxCommand.class)
+                        EcoCommand.class)
                 .resolvers(PayTargetResolver.class)
                 .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
+                .defaultPermissions(
+                        "treasury.command",
+                        "treasury.pay",
+                        "treasury.balance",
+                        "treasury.baltop",
+                        "treasury.economy",
+                        "treasury.transactions",
+                        "treasury.transactions.export")
                 .build();
 
-        // Apply the configured log level before anything else spams the console.
         LoggingConfiguration logCfg = hiberniaModule.configuration(LoggingConfiguration.class);
         if (logCfg != null) {
             LoggingConfigurer.apply(logCfg.getLevel());
         }
 
-        log.info("Loading Treasury…");
+        log.info("Loading Treasury...");
 
         DatabaseConfiguration dbCfg = hiberniaModule.configuration(DatabaseConfiguration.class);
-        if (dbCfg == null) {
-            throw new IllegalStateException(
-                    "DatabaseConfiguration not found. Check @ConfigurationComponent and package scan.");
-        }
-
-        // Fail fast instead of silently booting against the shared money DB with the
-        // documented default password — the guard treasury-api-plugin already has,
-        // back-ported here so all writers to the shared DB behave the same (ADT-187).
         String dbPass = dbCfg.getPassword();
         if ("password".equals(dbPass) || "CHANGE_ME".equals(dbPass)) {
             throw new IllegalStateException(
@@ -142,14 +178,9 @@ public class Treasury extends JavaPlugin {
                             + "Set database.password in config.yml.");
         }
 
-        // Migrate before creating the application pool, injector, accounts or public services.
-        var migration = io.paradaux.treasury.startup.SchemaMigrator.configure(dbCfg)
-                .load()
-                .migrate();
-        getLogger().info("Economy schema ready: " + migration.migrationsExecuted + " migration(s) applied.");
+        var migration = SchemaMigrator.configure(dbCfg).load().migrate();
+        logger.info("Economy schema ready: " + migration.migrationsExecuted + " migration(s) applied.");
 
-        // 2) Build the Guice injector. VaultModule is only installed when Vault
-        //    is on the classpath, so VaultEconomyAdapter is bound conditionally.
         dataSource = DataSourceProvider.builder(
                         dbCfg.getHost(),
                         Integer.parseInt(dbCfg.getPort()),
@@ -171,162 +202,55 @@ public class Treasury extends JavaPlugin {
         modules.add(hiberniaModule);
         modules.add(new TreasuryModule(this));
         modules.add(new DatabaseModule(dataSource));
-        if (isVaultAvailable()) {
-            modules.add(new VaultModule());
-        }
         this.injector = Guice.createInjector(modules);
 
-        // 3) Bootstrap primitive GOVERNMENT accounts (starting-balances, tax-income, fines).
         GovernmentConfiguration govCfg = injector.getInstance(GovernmentConfiguration.class);
-        log.info(
-                "Government accounts: starting-balances='{}', tax-income='{}', fines='{}'",
-                govCfg.getStartingBalancesAccount(),
-                govCfg.getTaxIncomeAccount(),
-                govCfg.getFinesAccount());
+        logger.info("Government accounts: starting-balances='" + govCfg.getStartingBalancesAccount()
+                + "', tax-income='" + govCfg.getTaxIncomeAccount()
+                + "', fines='" + govCfg.getFinesAccount() + "'");
         injector.getInstance(LedgerService.class).bootstrapGovernmentAccounts();
 
-        // Publish the live tax rates for the explorer docs and REST API (PAR-80).
-        // Informational only, so a failure must not stop the economy loading.
         try {
-            injector.getInstance(ConfigPublishService.class).publish();
+            injector.getInstance(io.paradaux.treasury.services.ConfigPublishService.class).publish();
         } catch (RuntimeException e) {
-            log.warn("Could not publish config to economy_config (is economy-flyway V32 applied?): {}", e.toString());
+            logger.warning("Could not publish config to economy_config: " + e);
         }
-
-        featureFlags = new FeatureFlagRuntime(dataSource, message -> log.warn(message));
-        Bukkit.getServicesManager()
-                .register(FeatureFlagApi.class, featureFlags::isEnabled, this, ServicePriority.Highest);
+        featureFlags = new FeatureFlagRuntime(dataSource, message -> logger.warning(message));
         featureFlags.start();
 
-        // 4) Register commands.
+        // Commands register on the NeoForge RegisterCommandsEvent; listeners register on the game bus.
         injector.getInstance(CommandManager.class).registerAll();
-
-        // 5) Register listeners (Set<Listener> bound via HiberniaModule.listeners(...)).
         injector.getInstance(ListenerManager.class).registerAll();
 
-        // 6) Register Vault economy if available.
-        if (isVaultAvailable()) {
-            VaultEconomyRegistrar.register(this, injector);
-        } else {
-            log.info("Vault not found. Vault economy provider will not be registered.");
-        }
+        // Keep the API eager so a bad API wiring surfaces at startup, not on first use.
+        injector.getInstance(TreasuryApiImpl.class);
+        injector.getInstance(TaxApiImpl.class);
 
-        // 7) Register Treasury and Tax APIs as Bukkit services.
-        registerTreasuryApi();
-        registerTaxApi();
-        registerMarketApi();
-        registerSalesQueryApi();
-        registerShopQueryApi();
-        displayBalances =
-                new BalanceDisplayCache(injector.getInstance(AccountService.class)::getDisplayBalances, getLogger());
-        Bukkit.getServicesManager().register(BalanceDisplayApi.class, displayBalances, this, ServicePriority.Highest);
-        displayBalanceTask = Bukkit.getScheduler().runTaskTimerAsynchronously(this, displayBalances, 20L, 20L);
-        unregisterPlaceholders = TreasuryPlaceholderHook.register(this, displayBalances);
-        scheduleSalaries();
-        new AccountResolutionAuditTask(injector.getInstance(AccountResolutionAuditService.class)).schedule(this);
-
-        log.info("Treasury enabled.");
-        io.paradaux.treasury.deployment.TasklieDeploymentListener.register(this);
+        enabled = true;
+        logger.info("Treasury enabled (NeoForge port " + VERSION + ").");
     }
 
-    private void scheduleSalaries() {
-        SalaryConfiguration salaryCfg = injector.getInstance(SalaryConfiguration.class);
-        if (!salaryCfg.isEnabled()) {
+    private void shutdown() {
+        if (!enabled && injector == null) {
             return;
         }
-        SalaryService salaryService = injector.getInstance(SalaryService.class);
-        new SalaryTask(this, salaryService).schedule(salaryCfg.getIntervalSeconds());
-        log.info(
-                "Government salaries enabled (every {}s, {} group(s), from {})",
-                salaryCfg.getIntervalSeconds(),
-                salaryCfg.getAmounts().size(),
-                salaryCfg.getGovernmentAccount());
-    }
-
-    @Override
-    public void onDisable() {
-        unregisterPlaceholders.run();
-        unregisterPlaceholders = () -> {};
-        if (displayBalanceTask != null) displayBalanceTask.cancel();
-        if (displayBalances != null) displayBalances.close();
-        Bukkit.getServicesManager().unregisterAll(this);
-        if (featureFlags != null) featureFlags.close();
+        enabled = false;
+        try {
+            if (injector != null) {
+                injector.getInstance(HiberniaScheduler.class).shutdown();
+            }
+        } catch (RuntimeException ignored) {
+            // best-effort shutdown
+        }
+        if (featureFlags != null) {
+            featureFlags.close();
+            featureFlags = null;
+        }
         if (dataSource instanceof HikariDataSource hds) {
             hds.close();
         }
         dataSource = null;
         injector = null;
-        log.info("Treasury disabled.");
-    }
-
-    // ---- Helpers ----
-
-    private void registerTreasuryApi() {
-        TreasuryApi api = injector.getInstance(TreasuryApiImpl.class);
-        var existing = Bukkit.getServicesManager().getRegistration(TreasuryApi.class);
-        if (existing != null) {
-            log.info(
-                    "Replacing existing TreasuryApi provider: {}",
-                    existing.getPlugin().getName());
-            Bukkit.getServicesManager().unregister(existing.getProvider());
-        }
-        Bukkit.getServicesManager().register(TreasuryApi.class, api, this, ServicePriority.Highest);
-    }
-
-    private void registerTaxApi() {
-        TaxApi taxApi = injector.getInstance(TaxApiImpl.class);
-        Bukkit.getServicesManager().register(TaxApi.class, taxApi, this, ServicePriority.Highest);
-
-        TaxCycleConfiguration cycleCfg = injector.getInstance(TaxCycleConfiguration.class);
-        TaxCycleRegistry registry = injector.getInstance(TaxCycleRegistry.class);
-        TaxWebhookService webhook = injector.getInstance(TaxWebhookService.class);
-
-        if (cycleCfg.isDailyEnabled()) {
-            TaxCycleTask.daily(this, taxApi, registry, webhook, cycleCfg.getDailyHour())
-                    .scheduleNext();
-            log.info("Daily tax cycle enabled (hour={})", cycleCfg.getDailyHour());
-        }
-        if (cycleCfg.isWeeklyEnabled()) {
-            TaxCycleTask.weekly(
-                            this, taxApi, registry, webhook, cycleCfg.getWeeklyHour(), cycleCfg.getWeeklyDayOfWeek())
-                    .scheduleNext();
-            log.info(
-                    "Weekly tax cycle enabled (day={}, hour={})",
-                    cycleCfg.getWeeklyDayOfWeek(),
-                    cycleCfg.getWeeklyHour());
-        }
-        if (cycleCfg.isMonthlyEnabled()) {
-            TaxCycleTask.monthly(
-                            this, taxApi, registry, webhook, cycleCfg.getMonthlyHour(), cycleCfg.getMonthlyDayOfMonth())
-                    .scheduleNext();
-            log.info(
-                    "Monthly tax cycle enabled (day-of-month={}, hour={})",
-                    cycleCfg.getMonthlyDayOfMonth(),
-                    cycleCfg.getMonthlyHour());
-        }
-    }
-
-    private void registerMarketApi() {
-        MarketApi marketApi = injector.getInstance(MarketApiImpl.class);
-        Bukkit.getServicesManager().register(MarketApi.class, marketApi, this, ServicePriority.Highest);
-    }
-
-    private void registerSalesQueryApi() {
-        SalesQueryApi salesQueryApi = injector.getInstance(SalesQueryApiImpl.class);
-        Bukkit.getServicesManager().register(SalesQueryApi.class, salesQueryApi, this, ServicePriority.Highest);
-    }
-
-    private void registerShopQueryApi() {
-        ShopQueryApi shopQueryApi = injector.getInstance(ShopQueryApiImpl.class);
-        Bukkit.getServicesManager().register(ShopQueryApi.class, shopQueryApi, this, ServicePriority.Highest);
-    }
-
-    private boolean isVaultAvailable() {
-        try {
-            Class.forName("net.milkbowl.vault.economy.Economy");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
+        logger.info("Treasury disabled.");
     }
 }
