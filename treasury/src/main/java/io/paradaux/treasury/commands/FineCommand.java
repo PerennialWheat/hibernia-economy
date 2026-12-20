@@ -18,14 +18,14 @@ import io.paradaux.treasury.services.exceptions.FineAlreadyRevokedException;
 import io.paradaux.treasury.services.exceptions.FineNotFoundException;
 import io.paradaux.treasury.services.exceptions.GovAccountNotFoundException;
 import io.paradaux.treasury.services.exceptions.InsufficientFineFundsException;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
 
 @Command({"fine"})
 @Permission("treasury.gov.fine")
@@ -59,13 +59,13 @@ public class FineCommand implements CommandHandler {
 
     @Route("")
     @Description("Show /fine help")
-    public void root(@Sender Player sender) {
+    public void root(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.fine");
     }
 
     @Route("help")
     @Description("Show /fine help")
-    public void help(@Sender Player sender) {
+    public void help(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.fine");
     }
 
@@ -73,13 +73,11 @@ public class FineCommand implements CommandHandler {
     @Async
     @Description("Issue a fine paid into a government account")
     public void issue(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("account") String accountName,
-            @Arg("player") OfflinePlayer target,
+            @Arg("player") String targetName,
             @Arg("amount") BigDecimal amount,
             @GreedyArg("reason") String reason) {
-        // Access is decided per-account: a member or authorizer of the account
-        // (or an admin) may fine into it — the same gate as /government pay.
         Account account = resolveGovAccount(accountName, sender);
         if (account == null) return;
         if (!canFineFrom(sender, account)) {
@@ -87,29 +85,14 @@ public class FineCommand implements CommandHandler {
             return;
         }
 
-        UUID targetUuid;
-        String targetName;
-        if (target != null && (target.hasPlayedBefore() || target.isOnline())) {
-            targetUuid = target.getUniqueId();
-            targetName = target.getName();
-        } else if (target != null && target.getName() != null) {
-            // Usercache miss — resolve the typed name through the player directory
-            // so an uncached / Bedrock target can still be fined (PAR-150).
-            java.util.Optional<UUID> resolved = playerDirectory.resolveUuidByName(target.getName());
-            if (resolved.isEmpty()) {
-                message.send(sender, "treasury.general.unknown-player");
-                return;
-            }
-            targetUuid = resolved.get();
-            targetName = playerDirectory.resolveNameByUuid(targetUuid).orElse(target.getName());
-        } else {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        // Pre-validate against the service's full amount rules (positive, ≤ 2
-        // decimal places, ≥ $0.01) so a malformed amount surfaces as
-        // "invalid-amount" instead of leaking through the service's IAE path
-        // below — which was previously mis-routed to "unknown-player".
+        UUID targetUuid = found.get().uuid();
+        String resolvedName = found.get().name();
+
         try {
             Money.requirePositive(amount, "fine amount > 0");
         } catch (IllegalArgumentException e) {
@@ -119,26 +102,22 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.issueFine(targetUuid, account.getAccountId(), amount, reason, sender.getUniqueId());
+            fine = govService.issueFine(targetUuid, account.getAccountId(), amount, reason, sender.getUUID());
         } catch (InsufficientFineFundsException e) {
-            message.send(sender, "treasury.fine.insufficient", "player", targetName);
+            message.send(sender, "treasury.fine.insufficient", "player", resolvedName);
             return;
         } catch (GovAccountNotFoundException e) {
             message.send(sender, "treasury.gov.not-found", "account", e.getIdentifier());
             return;
         } catch (IllegalArgumentException e) {
-            // Player has no PERSONAL account on file (rare; covered by the
-            // resolution preconditions above for normal flows).
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
 
         String formattedAmount = accountService.formatAmount(fine.getAmount());
-        message.send(sender, "treasury.fine.issued", "player", targetName, "amount", formattedAmount, "reason", reason);
+        message.send(sender, "treasury.fine.issued", "player", resolvedName, "amount", formattedAmount, "reason", reason);
 
-        // Notify the fined player before the webhook: the Discord POST is a blocking
-        // network call and must not delay (or, if it fails, lose) the in-game notice.
-        Player online = Bukkit.getPlayer(targetUuid);
+        ServerPlayer online = PlayerLookup.online(targetUuid);
         if (online != null) {
             message.send(online, "treasury.fine.issued.notify", "amount", formattedAmount, "reason", reason);
         }
@@ -149,7 +128,7 @@ public class FineCommand implements CommandHandler {
     @Async
     @Description("Fine a firm's business account, paid into a government account")
     public void fineFirm(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("account") String accountName,
             @Arg("firm") String firmAccountName,
             @Arg("amount") BigDecimal amount,
@@ -161,8 +140,6 @@ public class FineCommand implements CommandHandler {
             return;
         }
 
-        // Firm accounts are named "<firm> Corporate Account" (FirmServiceImpl), which a
-        // single-word argument can never spell out — resolve the bare firm name too.
         Account business = accountService.resolveBusinessAccountByToken(firmAccountName);
         if (business == null) {
             message.send(sender, "treasury.fine.firm.not-found", "firm", firmAccountName);
@@ -178,8 +155,7 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.issueFine(
-                    business.getAccountId(), govAccount.getAccountId(), amount, reason, sender.getUniqueId());
+            fine = govService.issueFine(business.getAccountId(), govAccount.getAccountId(), amount, reason, sender.getUUID());
         } catch (InsufficientFineFundsException e) {
             message.send(sender, "treasury.fine.firm.insufficient", "firm", business.getDisplayName());
             return;
@@ -189,15 +165,8 @@ public class FineCommand implements CommandHandler {
         }
 
         String formattedAmount = accountService.formatAmount(fine.getAmount());
-        message.send(
-                sender,
-                "treasury.fine.firm.issued",
-                "firm",
-                business.getDisplayName(),
-                "amount",
-                formattedAmount,
-                "reason",
-                reason);
+        message.send(sender, "treasury.fine.firm.issued",
+                "firm", business.getDisplayName(), "amount", formattedAmount, "reason", reason);
         fineWebhook.sendFineIssued(fine);
     }
 
@@ -205,7 +174,7 @@ public class FineCommand implements CommandHandler {
     @Async
     @Description("Fine an account by number, paid into a government account")
     public void fineAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("account") String accountName,
             @Arg("id") int debtorAccountId,
             @Arg("amount") BigDecimal amount,
@@ -227,9 +196,7 @@ public class FineCommand implements CommandHandler {
             message.send(sender, "treasury.account.target.not-found", "id", String.valueOf(debtorAccountId));
             return;
         }
-        // SYSTEM sources can mint money. Department membership must not grant
-        // the equivalent of /eco give through an involuntary fine.
-        if (debtor.getAccountType() == AccountType.SYSTEM && !sender.hasPermission("treasury.gov.admin")) {
+        if (debtor.getAccountType() == AccountType.SYSTEM && !sender.hasPermissions(2)) {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
@@ -240,8 +207,7 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.issueFine(
-                    debtorAccountId, government.getAccountId(), amount, reason, sender.getUniqueId());
+            fine = govService.issueFine(debtorAccountId, government.getAccountId(), amount, reason, sender.getUUID());
         } catch (InsufficientFineFundsException e) {
             message.send(sender, "treasury.fine.account.insufficient", "account", debtor.getDisplayName());
             return;
@@ -250,17 +216,10 @@ public class FineCommand implements CommandHandler {
             return;
         }
         String formattedAmount = accountService.formatAmount(fine.getAmount());
-        message.send(
-                sender,
-                "treasury.fine.account.issued",
-                "account",
-                debtor.getDisplayName(),
-                "amount",
-                formattedAmount,
-                "reason",
-                reason);
+        message.send(sender, "treasury.fine.account.issued",
+                "account", debtor.getDisplayName(), "amount", formattedAmount, "reason", reason);
         if (fine.getPlayerUuid() != null) {
-            Player online = Bukkit.getPlayer(fine.getPlayerUuid());
+            ServerPlayer online = PlayerLookup.online(fine.getPlayerUuid());
             if (online != null) {
                 message.send(online, "treasury.fine.issued.notify", "amount", formattedAmount, "reason", reason);
             }
@@ -271,9 +230,7 @@ public class FineCommand implements CommandHandler {
     @Route("revoke <id>")
     @Async
     @Description("Revoke a previously issued fine")
-    public void revoke(@Sender Player sender, @Arg("id") long fineId) {
-        // Only someone with access to the account the fine was paid into may
-        // revoke it (refunds come out of that account).
+    public void revoke(@Sender ServerPlayer sender, @Arg("id") long fineId) {
         GovernmentFine existing = govService.getFine(fineId);
         if (existing == null) {
             message.send(sender, "treasury.fine.not-found", "id", String.valueOf(fineId));
@@ -291,7 +248,7 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.revokeFine(fineId, sender.getUniqueId());
+            fine = govService.revokeFine(fineId, sender.getUUID());
         } catch (FineNotFoundException e) {
             message.send(sender, "treasury.fine.not-found", "id", String.valueOf(fineId));
             return;
@@ -305,23 +262,13 @@ public class FineCommand implements CommandHandler {
 
         String playerName = resolveDebtorLabel(fine);
         String formattedAmount = accountService.formatAmount(fine.getAmount());
-        message.send(
-                sender,
-                "treasury.fine.revoked",
-                "id",
-                String.valueOf(fineId),
-                "player",
-                playerName,
-                "amount",
-                formattedAmount);
+        message.send(sender, "treasury.fine.revoked",
+                "id", String.valueOf(fineId), "player", playerName, "amount", formattedAmount);
 
-        // Firm fines have no player to notify (null playerUuid — Bukkit.getPlayer
-        // rejects a null id, and by now the refund has already committed).
         if (fine.getPlayerUuid() != null) {
-            Player online = Bukkit.getPlayer(fine.getPlayerUuid());
+            ServerPlayer online = PlayerLookup.online(fine.getPlayerUuid());
             if (online != null) {
-                message.send(
-                        online, "treasury.fine.revoked.notify", "amount", formattedAmount, "reason", fine.getReason());
+                message.send(online, "treasury.fine.revoked.notify", "amount", formattedAmount, "reason", fine.getReason());
             }
         }
         fineWebhook.sendFineRevoked(fine);
@@ -331,27 +278,28 @@ public class FineCommand implements CommandHandler {
     @Permission("treasury.gov.fine.view")
     @Async
     @Description("List your own fines")
-    public void listSelf(@Sender Player sender) {
-        listFines(sender, sender);
+    public void listSelf(@Sender ServerPlayer sender) {
+        listFines(sender, sender.getUUID(), sender.getGameProfile().getName());
     }
 
     @Route("list <player>")
     @Permission("treasury.gov.fine.view")
     @Async
     @Description("List fines for a player")
-    public void listPlayer(@Sender Player sender, @Arg("player") OfflinePlayer target) {
-        if (target == null || (!target.hasPlayedBefore() && !target.isOnline())) {
+    public void listPlayer(@Sender ServerPlayer sender, @Arg("player") String targetName) {
+        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        if (found.isEmpty()) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        listFines(sender, target);
+        listFines(sender, found.get().uuid(), found.get().name());
     }
 
     @Route("info <id>")
     @Permission("treasury.gov.fine.view")
     @Async
     @Description("View details of a fine")
-    public void info(@Sender Player sender, @Arg("id") long fineId) {
+    public void info(@Sender ServerPlayer sender, @Arg("id") long fineId) {
         GovernmentFine fine = govService.getFine(fineId);
         if (fine == null) {
             message.send(sender, "treasury.fine.not-found", "id", String.valueOf(fineId));
@@ -363,24 +311,12 @@ public class FineCommand implements CommandHandler {
         String formattedAmount = accountService.formatAmount(fine.getAmount());
         String issuedDate = fine.getIssuedAt() != null ? DATE_FMT.format(fine.getIssuedAt()) : "—";
 
-        message.send(
-                sender,
-                "treasury.fine.info",
-                "id",
-                String.valueOf(fineId),
-                "player",
-                playerName,
-                "amount",
-                formattedAmount);
-        message.send(
-                sender,
-                "treasury.fine.info.detail",
-                "reason",
-                MiniMessageText.sanitize(fine.getReason()),
-                "issuer",
-                issuerName,
-                "date",
-                issuedDate);
+        message.send(sender, "treasury.fine.info",
+                "id", String.valueOf(fineId), "player", playerName, "amount", formattedAmount);
+        message.send(sender, "treasury.fine.info.detail",
+                "reason", MiniMessageText.sanitize(fine.getReason()),
+                "issuer", issuerName,
+                "date", issuedDate);
 
         if (fine.isRevoked()) {
             String revokerName = fine.getRevokedBy() != null ? resolvePlayerName(fine.getRevokedBy()) : "—";
@@ -389,10 +325,7 @@ public class FineCommand implements CommandHandler {
         }
     }
 
-    // ---- Private helpers ----
-
-    /** Resolve a non-archived GOVERNMENT account by name, messaging the sender on miss. */
-    private Account resolveGovAccount(String name, Player sender) {
+    private Account resolveGovAccount(String name, ServerPlayer sender) {
         Account account = accountService.getGovernmentAccountByName(name);
         if (account == null || account.isArchived()) {
             message.send(sender, "treasury.gov.not-found", "account", name);
@@ -401,26 +334,18 @@ public class FineCommand implements CommandHandler {
         return account;
     }
 
-    /**
-     * Who may fine into / revoke from a government account: members and authorizers
-     * of the account, or an admin. Mirrors {@code GovCommand.canTransferFrom} so the
-     * same people who can move a department's money can also manage its fines.
-     */
-    private boolean canFineFrom(Player player, Account account) {
-        // The per-account member/authorizer check now lives in the service
-        // (MembershipService.canSpend), matching GovCommand.canTransferFrom; the
-        // global admin node and the coarse @Permission gate stay at the command layer.
-        return player.hasPermission("treasury.gov.admin")
-                || membershipService.canSpend(account.getAccountId(), player.getUniqueId());
+    private boolean canFineFrom(ServerPlayer player, Account account) {
+        return player.hasPermissions(2)
+                || membershipService.canSpend(account.getAccountId(), player.getUUID());
     }
 
-    private void listFines(Player sender, OfflinePlayer target) {
-        List<GovernmentFine> fines = govService.getPlayerFines(target.getUniqueId());
+    private void listFines(ServerPlayer sender, UUID targetUuid, String targetName) {
+        List<GovernmentFine> fines = govService.getPlayerFines(targetUuid);
         if (fines.isEmpty()) {
             message.send(sender, "treasury.fine.list.empty");
             return;
         }
-        message.send(sender, "treasury.fine.list.header", "player", target.getName());
+        message.send(sender, "treasury.fine.list.header", "player", targetName);
         for (GovernmentFine fine : fines) {
             String formattedAmount = accountService.formatAmount(fine.getAmount());
             String date = fine.getIssuedAt() != null ? DATE_FMT.format(fine.getIssuedAt()) : "—";
@@ -428,27 +353,18 @@ public class FineCommand implements CommandHandler {
             message.send(
                     sender,
                     "treasury.fine.list.entry",
-                    "id",
-                    String.valueOf(fine.getFineId()),
-                    "amount",
-                    formattedAmount,
-                    "reason",
-                    MiniMessageText.sanitize(fine.getReason()),
-                    "date",
-                    date,
-                    "revoked_tag",
-                    revokedTag);
+                    "id", String.valueOf(fine.getFineId()),
+                    "amount", formattedAmount,
+                    "reason", MiniMessageText.sanitize(fine.getReason()),
+                    "date", date,
+                    "revoked_tag", revokedTag);
         }
     }
 
     private String resolvePlayerName(UUID uuid) {
-        return CommandSenders.resolvePlayerName(uuid);
+        return PlayerLookup.nameOf(uuid, playerDirectory, CommandSenders.resolvePlayerName(uuid));
     }
 
-    /**
-     * Display label for whoever a fine was levied against: the player's name for a
-     * player fine, or the debtor account's name for a firm fine.
-     */
     private String resolveDebtorLabel(GovernmentFine fine) {
         if (fine.getPlayerUuid() != null) {
             return resolvePlayerName(fine.getPlayerUuid());

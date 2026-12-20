@@ -4,13 +4,18 @@ import com.google.inject.Inject;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
+import io.paradaux.hibernia.framework.platform.MinecraftText;
 import io.paradaux.treasury.api.TaxApi;
-import io.paradaux.treasury.event.TaxCycleEvent;
+import io.paradaux.treasury.events.TaxCycleBusEvent;
 import io.paradaux.treasury.internal.model.config.TaxCycleConfiguration;
 import io.paradaux.treasury.internal.model.tax.TaxCycleReport;
 import io.paradaux.treasury.model.tax.TaxCycleType;
 import io.paradaux.treasury.services.TaxCycleRegistry;
 import io.paradaux.treasury.services.TaxWebhookService;
+import net.kyori.adventure.text.Component;
+import net.minecraft.commands.CommandSourceStack;
+import net.neoforged.neoforge.common.NeoForge;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -19,20 +24,10 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-import org.bukkit.plugin.RegisteredListener;
 
 /**
- * Admin command for inspecting tax cycle status and triggering cycles for testing.
- *
- * <pre>
- *   /tax status            — overview of cycles, integrations, next fire times
- *   /tax trigger &lt;cycle&gt;  — fire a TaxCycleEvent immediately (testing only)
- * </pre>
- *
- * Both subcommands require {@code treasury.admin.tax}.
+ * Admin command for inspecting tax cycle status and triggering cycles for testing:
+ * {@code /tax status}, {@code /tax trigger <cycle>}. Requires {@code treasury.admin.tax}.
  */
 @Command({"tax"})
 @Permission("treasury.admin.tax")
@@ -61,30 +56,25 @@ public class TaxCommand implements CommandHandler {
         this.message = message;
     }
 
-    // ---- help ----
-
     @Route("")
     @Description("Show /tax help")
-    public void root(@Sender CommandSender sender) {
+    public void root(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.tax");
     }
 
     @Route("help")
     @Description("Show /tax help")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.help.tax");
     }
-
-    // ---- /tax status ----
 
     @Route("status")
     @Async
     @Description("Show all tax cycle configuration and registered plugin integrations")
-    public void status(@Sender CommandSender sender) {
+    public void status(@Sender CommandSourceStack sender) {
         message.send(sender, "treasury.tax.status.header");
-        sender.sendMessage(Component.empty());
+        MinecraftText.sendNow(sender, Component.empty());
 
-        // Default tax account
         message.send(
                 sender,
                 "treasury.tax.status.default-account",
@@ -92,26 +82,21 @@ public class TaxCommand implements CommandHandler {
                 taxApi.getDefaultTaxAccountName(),
                 "id",
                 taxApi.getDefaultTaxAccountId());
-        sender.sendMessage(Component.empty());
+        MinecraftText.sendNow(sender, Component.empty());
 
-        // Collect all listeners and the explicitly registered ones
-        Set<String> allListeners = collectListenerPlugins();
         message.send(sender, "treasury.tax.status.cycles-header");
-
+        Set<String> allRegistered = new LinkedHashSet<>();
         for (TaxCycleType type : TaxCycleType.values()) {
             message.send(
                     sender,
                     "treasury.tax.status.cycle-row",
-                    "type",
-                    type.name(),
-                    "status",
-                    Message.rich(taxApi.isCycleEnabled(type) ? "<green>enabled</green>" : "<red>disabled</red>"),
-                    "schedule",
-                    formatScheduleHint(type),
-                    "next",
-                    Message.rich(formatNextFire(taxApi.getNextFireTime(type))));
+                    "type", type.name(),
+                    "status", Message.rich(taxApi.isCycleEnabled(type) ? "<green>enabled</green>" : "<red>disabled</red>"),
+                    "schedule", formatScheduleHint(type),
+                    "next", Message.rich(formatNextFire(taxApi.getNextFireTime(type))));
 
             Set<String> registered = taxApi.getCycleParticipants(type);
+            allRegistered.addAll(registered);
             if (!registered.isEmpty()) {
                 message.send(
                         sender,
@@ -123,31 +108,16 @@ public class TaxCommand implements CommandHandler {
             }
         }
 
-        // Show any listeners that haven't called registerCycleParticipant
-        Set<String> allRegistered = new LinkedHashSet<>();
-        for (TaxCycleType type : TaxCycleType.values()) {
-            allRegistered.addAll(taxApi.getCycleParticipants(type));
-        }
-        Set<String> unregistered = new LinkedHashSet<>(allListeners);
-        unregistered.removeAll(allRegistered);
-
-        sender.sendMessage(Component.empty());
-        if (!unregistered.isEmpty()) {
-            message.send(sender, "treasury.tax.status.unregistered-header");
-            for (String name : unregistered) {
-                message.send(sender, "treasury.tax.status.unregistered-entry", "name", name);
-            }
-        } else if (allListeners.isEmpty()) {
+        MinecraftText.sendNow(sender, Component.empty());
+        if (allRegistered.isEmpty()) {
             message.send(sender, "treasury.tax.status.no-listeners");
         }
     }
 
-    // ---- /tax trigger <cycle> ----
-
     @Route("trigger <cycle>")
     @Async
     @Description("Immediately fire a tax cycle event for testing (uses Instant.now() as period start)")
-    public void trigger(@Sender CommandSender sender, @Arg("cycle") String cycleArg) {
+    public void trigger(@Sender CommandSourceStack sender, @Arg("cycle") String cycleArg) {
         TaxCycleType cycleType;
         try {
             cycleType = TaxCycleType.valueOf(cycleArg.toUpperCase(Locale.ROOT));
@@ -157,22 +127,17 @@ public class TaxCommand implements CommandHandler {
         }
 
         Instant periodStart = Instant.now();
-        String triggeredBy = sender.getName();
+        String triggeredBy = sender.getTextName();
 
         message.send(
                 sender,
                 "treasury.tax.trigger.firing",
-                "cycle",
-                cycleType.name().toLowerCase(Locale.ROOT),
-                "start",
-                periodStart);
+                "cycle", cycleType.name().toLowerCase(Locale.ROOT),
+                "start", periodStart);
         message.send(sender, "treasury.tax.trigger.dedup-note");
 
         cycleRegistry.startSession(cycleType, periodStart, true, triggeredBy);
-
-        TaxCycleEvent event = new TaxCycleEvent(cycleType, periodStart, taxApi);
-        Bukkit.getPluginManager().callEvent(event);
-
+        NeoForge.EVENT_BUS.post(new TaxCycleBusEvent(cycleType, periodStart, taxApi));
         TaxCycleReport report = cycleRegistry.endSession();
         if (report != null) webhookService.sendCycleReport(report);
 
@@ -180,29 +145,12 @@ public class TaxCommand implements CommandHandler {
             message.send(
                     sender,
                     "treasury.tax.trigger.done-report",
-                    "collected",
-                    report.collectedCount(),
-                    "skipped",
-                    report.skippedCount(),
-                    "failed",
-                    report.failedCount());
+                    "collected", report.collectedCount(),
+                    "skipped", report.skippedCount(),
+                    "failed", report.failedCount());
         } else {
             message.send(sender, "treasury.tax.trigger.done");
         }
-    }
-
-    // ---- Helpers ----
-
-    /** Collects the names of all plugins that have registered a listener for TaxCycleEvent. */
-    private Set<String> collectListenerPlugins() {
-        Set<String> names = new LinkedHashSet<>();
-        for (RegisteredListener rl : TaxCycleEvent.getHandlerList().getRegisteredListeners()) {
-            String pluginName = rl.getPlugin().getName();
-            if (!pluginName.equalsIgnoreCase("Treasury")) {
-                names.add(pluginName);
-            }
-        }
-        return names;
     }
 
     private String formatNextFire(Optional<Instant> nextFire) {
@@ -217,7 +165,6 @@ public class TaxCommand implements CommandHandler {
         long days = totalSeconds / 86400;
         long hours = (totalSeconds % 86400) / 3600;
         long minutes = (totalSeconds % 3600) / 60;
-
         if (days > 0) return days + "d " + hours + "h";
         if (hours > 0) return hours + "h " + minutes + "m";
         return minutes + "m";

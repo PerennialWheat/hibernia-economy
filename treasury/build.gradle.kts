@@ -1,10 +1,10 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
 // NEOFORGE PORT of Treasury: Java 21 mod compiled against NeoForge 21.1.x.
-// Paper-only files (Vault, PlaceholderAPI, Tasklie, Bukkit events/tasks,
-// ChestShop market impl, LuckPerms salary impl, and the not-yet-ported
-// gov/fine/tax/sales commands) remain in the tree but are excluded from the
-// NeoForge compilation until they get their own port.
+// Paper-only files (Vault, PlaceholderAPI, Tasklie, ChestShop market impl,
+// LuckPerms salary impl, sales command, and the salary/account-audit Bukkit
+// tasks) remain in the tree but are excluded from the NeoForge compilation
+// until they get their own port.
 plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.147"
@@ -86,12 +86,10 @@ sourceSets {
                 "io/paradaux/treasury/adapters/**",
                 "io/paradaux/treasury/integration/**",
                 "io/paradaux/treasury/deployment/**",
-                "io/paradaux/treasury/tasks/**",
+                "io/paradaux/treasury/tasks/SalaryTask.java",
+                "io/paradaux/treasury/tasks/AccountResolutionAuditTask.java",
                 "io/paradaux/treasury/guice/VaultModule.java",
                 "io/paradaux/treasury/commands/SalesCommand.java",
-                "io/paradaux/treasury/commands/GovCommand.java",
-                "io/paradaux/treasury/commands/FineCommand.java",
-                "io/paradaux/treasury/commands/TaxCommand.java",
                 "io/paradaux/treasury/internal/api/MarketApiImpl.java",
                 "io/paradaux/treasury/internal/utils/CallingPluginDetector.java",
                 "io/paradaux/treasury/services/impl/SalaryServiceImpl.java",

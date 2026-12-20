@@ -26,10 +26,14 @@ import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.DatabaseConfiguration;
 import io.paradaux.treasury.internal.model.config.GovernmentConfiguration;
 import io.paradaux.treasury.internal.model.config.LoggingConfiguration;
+import io.paradaux.treasury.internal.model.config.TaxCycleConfiguration;
 import io.paradaux.treasury.internal.utils.LoggingConfigurer;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
+import io.paradaux.treasury.services.TaxCycleRegistry;
+import io.paradaux.treasury.services.TaxWebhookService;
 import io.paradaux.treasury.startup.SchemaMigrator;
+import io.paradaux.treasury.tasks.TaxCycleTask;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.neoforged.bus.api.IEventBus;
@@ -150,7 +154,10 @@ public class Treasury {
                         BaltopCommand.class,
                         EconomyCommand.class,
                         TransactionsCommand.class,
-                        EcoCommand.class)
+                        EcoCommand.class,
+                        GovCommand.class,
+                        FineCommand.class,
+                        TaxCommand.class)
                 .resolvers(PayTargetResolver.class)
                 .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
                 .defaultPermissions(
@@ -227,7 +234,46 @@ public class Treasury {
         injector.getInstance(TaxApiImpl.class);
 
         enabled = true;
+        scheduleTaxCycles();
         logger.info("Treasury enabled (NeoForge port " + VERSION + ").");
+    }
+
+    private void scheduleTaxCycles() {
+        TaxCycleConfiguration cycleCfg = injector.getInstance(TaxCycleConfiguration.class);
+        TaxApi taxApi = injector.getInstance(TaxApi.class);
+        TaxCycleRegistry registry = injector.getInstance(TaxCycleRegistry.class);
+        TaxWebhookService webhook = injector.getInstance(TaxWebhookService.class);
+        HiberniaScheduler scheduler = injector.getInstance(HiberniaScheduler.class);
+
+        if (cycleCfg.isDailyEnabled()) {
+            TaxCycleTask.daily(scheduler, taxApi, registry, webhook, cycleCfg.getDailyHour())
+                    .scheduleNext();
+            logger.info("Daily tax cycle enabled (hour=" + cycleCfg.getDailyHour() + ")");
+        }
+        if (cycleCfg.isWeeklyEnabled()) {
+            TaxCycleTask.weekly(
+                            scheduler,
+                            taxApi,
+                            registry,
+                            webhook,
+                            cycleCfg.getWeeklyHour(),
+                            cycleCfg.getWeeklyDayOfWeek())
+                    .scheduleNext();
+            logger.info("Weekly tax cycle enabled (day=" + cycleCfg.getWeeklyDayOfWeek()
+                    + ", hour=" + cycleCfg.getWeeklyHour() + ")");
+        }
+        if (cycleCfg.isMonthlyEnabled()) {
+            TaxCycleTask.monthly(
+                            scheduler,
+                            taxApi,
+                            registry,
+                            webhook,
+                            cycleCfg.getMonthlyHour(),
+                            cycleCfg.getMonthlyDayOfMonth())
+                    .scheduleNext();
+            logger.info("Monthly tax cycle enabled (day-of-month=" + cycleCfg.getMonthlyDayOfMonth()
+                    + ", hour=" + cycleCfg.getMonthlyHour() + ")");
+        }
     }
 
     private void shutdown() {

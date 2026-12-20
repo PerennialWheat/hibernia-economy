@@ -1,56 +1,44 @@
 package io.paradaux.treasury.tasks;
 
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.api.TaxApi;
-import io.paradaux.treasury.event.TaxCycleEvent;
+import io.paradaux.treasury.events.TaxCycleBusEvent;
 import io.paradaux.treasury.internal.model.tax.TaxCycleReport;
 import io.paradaux.treasury.internal.utils.TaxCycleSchedule;
 import io.paradaux.treasury.model.tax.TaxCycleType;
 import io.paradaux.treasury.services.TaxCycleRegistry;
 import io.paradaux.treasury.services.TaxWebhookService;
+import lombok.extern.slf4j.Slf4j;
+import net.neoforged.neoforge.common.NeoForge;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZonedDateTime;
-import lombok.extern.slf4j.Slf4j;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 /**
- * Schedules and fires {@link TaxCycleEvent} for a single {@link TaxCycleType}.
- *
- * <p>Treasury creates one instance per enabled cycle type on startup. Each task
- * waits until the next occurrence of its configured fire time, then fires the
- * Bukkit event and reschedules itself for the next period.
- *
- * <p>This class is only the Bukkit glue (scheduler, event bus, webhook). All the
- * calendar maths — next fire time, tick delay, period start — lives in
- * {@link TaxCycleSchedule}, where it is unit- and mutation-tested.
- *
- * <p>Consuming plugins listen for {@link TaxCycleEvent} and call
- * {@link TaxApi#collectTax} or {@link TaxApi#collectBatch} inside the handler.
- * Treasury only drives the schedule.
+ * NeoForge port of the tax-cycle scheduler: waits for the next configured fire
+ * time, posts a {@link TaxCycleBusEvent}, then reschedules itself.
  */
 @Slf4j
-public class TaxCycleTask extends BukkitRunnable {
+public class TaxCycleTask {
 
-    private final Plugin plugin;
+    private final HiberniaScheduler scheduler;
     private final TaxApi taxApi;
     private final TaxCycleRegistry cycleRegistry;
     private final TaxWebhookService webhookService;
     private final TaxCycleSchedule schedule;
     private final Clock clock;
 
-    /** The fire time this instance was scheduled for; the period it collects for. */
     private Instant scheduledFire;
 
     private TaxCycleTask(
-            Plugin plugin,
+            HiberniaScheduler scheduler,
             TaxApi taxApi,
             TaxCycleRegistry cycleRegistry,
             TaxWebhookService webhookService,
             TaxCycleSchedule schedule,
             Clock clock) {
-        this.plugin = plugin;
+        this.scheduler = scheduler;
         this.taxApi = taxApi;
         this.cycleRegistry = cycleRegistry;
         this.webhookService = webhookService;
@@ -58,47 +46,28 @@ public class TaxCycleTask extends BukkitRunnable {
         this.clock = clock;
     }
 
-    // ---- Factory methods ----
-
     public static TaxCycleTask daily(
-            Plugin plugin, TaxApi taxApi, TaxCycleRegistry registry, TaxWebhookService webhookService, int fireHour) {
+            HiberniaScheduler scheduler, TaxApi taxApi, TaxCycleRegistry registry,
+            TaxWebhookService webhookService, int fireHour) {
         return new TaxCycleTask(
-                plugin, taxApi, registry, webhookService, TaxCycleSchedule.daily(fireHour), Clock.systemDefaultZone());
+                scheduler, taxApi, registry, webhookService, TaxCycleSchedule.daily(fireHour), Clock.systemDefaultZone());
     }
 
     public static TaxCycleTask weekly(
-            Plugin plugin,
-            TaxApi taxApi,
-            TaxCycleRegistry registry,
-            TaxWebhookService webhookService,
-            int fireHour,
-            int fireDayOfWeek) {
+            HiberniaScheduler scheduler, TaxApi taxApi, TaxCycleRegistry registry,
+            TaxWebhookService webhookService, int fireHour, int fireDayOfWeek) {
         return new TaxCycleTask(
-                plugin,
-                taxApi,
-                registry,
-                webhookService,
-                TaxCycleSchedule.weekly(fireHour, fireDayOfWeek),
-                Clock.systemDefaultZone());
+                scheduler, taxApi, registry, webhookService,
+                TaxCycleSchedule.weekly(fireHour, fireDayOfWeek), Clock.systemDefaultZone());
     }
 
     public static TaxCycleTask monthly(
-            Plugin plugin,
-            TaxApi taxApi,
-            TaxCycleRegistry registry,
-            TaxWebhookService webhookService,
-            int fireHour,
-            int fireDayOfMonth) {
+            HiberniaScheduler scheduler, TaxApi taxApi, TaxCycleRegistry registry,
+            TaxWebhookService webhookService, int fireHour, int fireDayOfMonth) {
         return new TaxCycleTask(
-                plugin,
-                taxApi,
-                registry,
-                webhookService,
-                TaxCycleSchedule.monthly(fireHour, fireDayOfMonth),
-                Clock.systemDefaultZone());
+                scheduler, taxApi, registry, webhookService,
+                TaxCycleSchedule.monthly(fireHour, fireDayOfMonth), Clock.systemDefaultZone());
     }
-
-    // ---- Scheduling ----
 
     public void scheduleNext() {
         scheduleAfter(null);
@@ -110,40 +79,29 @@ public class TaxCycleTask extends BukkitRunnable {
         scheduledFire = next.toInstant();
         long delayTicks = TaxCycleSchedule.delayTicks(now, next);
 
-        log.info(
-                "{} cycle scheduled — next fire {} (~{}s from now)",
-                schedule.cycleType(),
-                scheduledFire,
-                delayTicks / 20);
+        log.info("{} cycle scheduled — next fire {} (~{}s from now)",
+                schedule.cycleType(), scheduledFire, delayTicks / 20);
 
         cycleRegistry.notifyNextFire(schedule.cycleType(), scheduledFire);
-        runTaskLaterAsynchronously(plugin, delayTicks);
+        scheduler.runLater(delayTicks, this::fire);
     }
 
-    @Override
-    public void run() {
+    private void fire() {
         TaxCycleType cycleType = schedule.cycleType();
         Instant periodStart = TaxCycleSchedule.periodStart(scheduledFire != null ? scheduledFire : clock.instant());
         log.info("Firing {} tax cycle (period start: {})", cycleType, periodStart);
 
         cycleRegistry.startSession(cycleType, periodStart, false, null);
-
-        TaxCycleEvent event = new TaxCycleEvent(cycleType, periodStart, taxApi);
-        Bukkit.getPluginManager().callEvent(event);
-
+        NeoForge.EVENT_BUS.post(new TaxCycleBusEvent(cycleType, periodStart, taxApi));
         TaxCycleReport report = cycleRegistry.endSession();
         if (report != null) {
-            log.info(
-                    "{} cycle complete: collected={} skipped={} failed={} total={}",
-                    cycleType,
-                    report.collectedCount(),
-                    report.skippedCount(),
-                    report.failedCount(),
-                    report.totalCollected());
+            log.info("{} cycle complete: collected={} skipped={} failed={} total={}",
+                    cycleType, report.collectedCount(), report.skippedCount(),
+                    report.failedCount(), report.totalCollected());
             webhookService.sendCycleReport(report);
         }
 
-        TaxCycleTask next = new TaxCycleTask(plugin, taxApi, cycleRegistry, webhookService, schedule, clock);
+        TaxCycleTask next = new TaxCycleTask(scheduler, taxApi, cycleRegistry, webhookService, schedule, clock);
         next.scheduleAfter(scheduledFire);
     }
 }
