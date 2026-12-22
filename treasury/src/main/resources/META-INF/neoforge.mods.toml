@@ -28,3 +28,10 @@ type = "optional"
 versionRange = "[5.4,)"
 ordering = "AFTER"
 side = "BOTH"
+
+[[dependencies.treasury]]
+modId = "elements_vault"
+type = "optional"
+versionRange = "[1.0,)"
+ordering = "AFTER"
+side = "BOTH"

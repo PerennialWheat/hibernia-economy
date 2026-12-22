@@ -3,11 +3,19 @@ package io.paradaux.treasury.guice;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 import io.paradaux.treasury.Treasury;
+import io.paradaux.treasury.api.MarketApi;
+import io.paradaux.treasury.api.SalesQueryApi;
+import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.elements.ElementsBridge;
+import io.paradaux.treasury.elements.ShopToggleService;
 import io.paradaux.treasury.events.FirstPlayerJoinEvent;
 import io.paradaux.treasury.events.OnlinePlayerRosterListener;
 import io.paradaux.treasury.events.PlayerLoginListener;
+import io.paradaux.treasury.internal.api.MarketApiImpl;
+import io.paradaux.treasury.internal.api.SalesQueryApiImpl;
+import io.paradaux.treasury.internal.api.ShopQueryApiImpl;
 import io.paradaux.treasury.internal.api.TaxApiImpl;
 import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.BalanceTaxConfiguration;
@@ -74,6 +82,16 @@ public class TreasuryModule extends AbstractModule {
 
         bind(TreasuryApiImpl.class).in(Singleton.class);
         bind(TreasuryApi.class).to(TreasuryApiImpl.class).in(Singleton.class);
+
+        // Elements: Economy integration + ChestShop-compatible market registry APIs.
+        bind(MarketApiImpl.class).in(Singleton.class);
+        bind(MarketApi.class).to(MarketApiImpl.class).in(Singleton.class);
+        bind(ShopQueryApiImpl.class).in(Singleton.class);
+        bind(ShopQueryApi.class).to(ShopQueryApiImpl.class).in(Singleton.class);
+        bind(SalesQueryApiImpl.class).in(Singleton.class);
+        bind(SalesQueryApi.class).to(SalesQueryApiImpl.class).in(Singleton.class);
+        bind(ElementsBridge.class).in(Singleton.class);
+        bind(ShopToggleService.class).in(Singleton.class);
 
         // Government salaries — permission-group-based payouts on a timer.
         bind(SalaryConfiguration.class).in(Singleton.class);

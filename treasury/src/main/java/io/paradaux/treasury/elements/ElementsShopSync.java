@@ -1,0 +1,134 @@
+package io.paradaux.treasury.elements;
+
+import com.tac5studios.elementsvault.EconomyAPI;
+import com.tac5studios.elementsvault.EconomyService;
+import com.tac5studios.elementsvault.shop.OfferStock;
+import com.tac5studios.elementsvault.shop.ShopInfo;
+import com.tac5studios.elementsvault.shop.ShopOffer;
+import com.tac5studios.elementsvault.shop.ShopPosition;
+import com.tac5studios.elementsvault.shop.ShopRegistry;
+import com.tac5studios.elementsvault.shop.ShopSource;
+import com.tac5studios.elementsvault.shop.StockSnapshot;
+import io.paradaux.treasury.api.MarketApi;
+import io.paradaux.treasury.api.ShopQueryApi;
+import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.api.market.ChestShopShopRecord;
+import io.paradaux.treasury.api.market.ShopResult;
+import io.paradaux.treasury.model.economy.Account;
+import io.paradaux.treasury.model.economy.AccountType;
+import net.minecraft.world.item.ItemStack;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/** Mirrors Elements shops into the chestshop_shop registry and keeps multi-offer rows in step. */
+public final class ElementsShopSync {
+
+    private final TreasuryApi api;
+    private final MarketApi market;
+    private final ShopQueryApi shopQuery;
+    private final ElementsSaleHandler saleHandler;
+
+    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ElementsSaleHandler saleHandler) {
+        this.api = api;
+        this.market = market;
+        this.shopQuery = shopQuery;
+        this.saleHandler = saleHandler;
+    }
+
+    public void syncAll() {
+        Optional<EconomyService> eco = EconomyAPI.get();
+        if (eco.isEmpty()) return;
+        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
+        if (registryOpt.isEmpty()) return;
+        ShopRegistry registry = registryOpt.get();
+        for (ShopInfo shop : registry.playerShops()) syncShop(shop, registry);
+        for (ShopInfo shop : registry.serverShops()) syncShop(shop, registry);
+    }
+
+    public void syncShopById(ShopSource source, String id) {
+        Optional<EconomyService> eco = EconomyAPI.get();
+        if (eco.isEmpty()) return;
+        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
+        if (registryOpt.isEmpty()) return;
+        ShopRegistry registry = registryOpt.get();
+        Optional<ShopInfo> shop = source == ShopSource.SERVER ? registry.serverShop(id) : registry.playerShop(id);
+        shop.ifPresent(s -> syncShop(s, registry));
+    }
+
+    public void syncShop(ShopInfo shop, ShopRegistry registry) {
+        if (shop.positions().isEmpty()) return;
+        ShopPosition main = shop.positions().get(0);
+        String world = ElementsIds.worldName(main.dimension());
+        int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
+        StockSnapshot stock = registry.stock(shop).orElse(null);
+        OwnerFields owner = ownerFields(shop);
+
+        Set<String> currentKeys = new HashSet<>();
+        for (ShopOffer offer : shop.offers()) {
+            ItemStack item = offer.item();
+            if (item.isEmpty()) continue;
+            ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
+            if (!currentKeys.add(id.itemKey())) continue;
+            BigDecimal price = null;
+            if (shop.open() && offer.enabled() && offer.priced() && offer.price() != null) {
+                price = ElementsIds.amount(offer.price().amount());
+            }
+            BigDecimal buyPrice = shop.type() == com.tac5studios.elementsvault.shop.ShopType.BUY ? price : null;
+            BigDecimal sellPrice = shop.type() == com.tac5studios.elementsvault.shop.ShopType.SELL ? price : null;
+            Integer currentStock = null;
+            Integer capacity = null;
+            if (!shop.server() && stock != null) {
+                OfferStock os = stock.offer(offer.key()).orElse(null);
+                if (os != null) {
+                    currentStock = os.inShop();
+                    capacity = os.capacity();
+                }
+            }
+            market.upsertShop(new ChestShopShopRecord(
+                    world, x, y, z, shop.server(),
+                    owner.accountId(), owner.accountType(), null, owner.ownerUuid(),
+                    id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
+                    buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, null));
+        }
+        market.setShopVisibility(world, x, y, z, shop.visible());
+        market.setShopHologram(world, x, y, z, shop.hologram());
+
+        // Deactivate offers that no longer exist on this shop.
+        try {
+            List<ShopResult> rows = shopQuery.shopsInChunk(world, x >> 4, z >> 4);
+            for (ShopResult row : rows) {
+                if (row.signX() == x && row.signY() == y && row.signZ() == z
+                        && world.equals(row.world()) && !currentKeys.contains(row.itemKey())) {
+                    market.deactivateShopOffer(world, x, y, z, row.itemKey());
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // best effort cleanup; the next full sync retries
+        }
+    }
+
+    public void deactivate(ShopInfo shop) {
+        if (shop.positions().isEmpty()) return;
+        ShopPosition main = shop.positions().get(0);
+        market.deactivateShop(ElementsIds.worldName(main.dimension()), main.pos().getX(), main.pos().getY(), main.pos().getZ());
+    }
+
+    private record OwnerFields(Integer accountId, String accountType, UUID ownerUuid) {}
+
+    private OwnerFields ownerFields(ShopInfo shop) {
+        if (shop.server() || shop.owner() == null) return new OwnerFields(null, null, null);
+        int accountId = saleHandler.ownerAccountId(shop.owner());
+        if (accountId < 0) return new OwnerFields(null, null, null);
+        Account acc = api.getAccountById(accountId);
+        if (acc == null) return new OwnerFields(accountId, null, null);
+        String type = acc.getAccountType() == null ? null : acc.getAccountType().name();
+        UUID ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
+        return new OwnerFields(accountId, type, ownerUuid);
+    }
+}

@@ -16,6 +16,8 @@ import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.commands.*;
 import io.paradaux.treasury.commands.resolvers.PayTargetResolver;
+import io.paradaux.treasury.elements.ElementsBridge;
+import io.paradaux.treasury.elements.ShopToggleService;
 import io.paradaux.treasury.events.FirstPlayerJoinEvent;
 import io.paradaux.treasury.events.OnlinePlayerRosterListener;
 import io.paradaux.treasury.events.PlayerLoginListener;
@@ -163,7 +165,8 @@ public class Treasury {
                         io.paradaux.treasury.internal.model.config.BytebinConfiguration.class,
                         io.paradaux.treasury.internal.model.config.DiscordWebhookConfiguration.class,
                         io.paradaux.treasury.internal.model.config.FineWebhookConfiguration.class,
-                        io.paradaux.treasury.internal.model.config.TaxCycleConfiguration.class)
+                        io.paradaux.treasury.internal.model.config.TaxCycleConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.ElementsConfiguration.class)
                 .handlers(
                         TreasuryCommand.class,
                         PayCommand.class,
@@ -175,7 +178,10 @@ public class Treasury {
                         EcoCommand.class,
                         GovCommand.class,
                         FineCommand.class,
-                        TaxCommand.class)
+                        TaxCommand.class,
+                        SalesCommand.class,
+                        FindCommand.class,
+                        ChestShopToggleCommand.class)
                 .resolvers(PayTargetResolver.class)
                 .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
                 .permissions(TreasuryPermissions.create(DEFAULT_PERMISSIONS, groupResolver))
@@ -243,6 +249,8 @@ public class Treasury {
         // Keep the API eager so a bad API wiring surfaces at startup, not on first use.
         injector.getInstance(TreasuryApiImpl.class);
         injector.getInstance(TaxApiImpl.class);
+        injector.getInstance(ElementsBridge.class);
+        injector.getInstance(ShopToggleService.class);
 
         enabled = true;
         scheduleTaxCycles();

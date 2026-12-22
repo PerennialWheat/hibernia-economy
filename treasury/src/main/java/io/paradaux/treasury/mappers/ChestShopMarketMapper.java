@@ -118,6 +118,34 @@ public interface ChestShopMarketMapper {
             @Param("capacity") Integer capacity);
 
     @Update("""
+            UPDATE chestshop_shop SET active = 0
+             WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z} AND item_key = #{itemKey}
+            """)
+    void deactivateShopOffer(
+            @Param("world") String world,
+            @Param("x") int x,
+            @Param("y") int y,
+            @Param("z") int z,
+            @Param("itemKey") String itemKey);
+
+    @Update("""
+            UPDATE chestshop_shop
+               SET current_stock = #{stock,jdbcType=INTEGER},
+                   estimated_capacity = #{capacity,jdbcType=INTEGER},
+                   stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END,
+                   last_seen = NOW()
+             WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z} AND item_key = #{itemKey}
+            """)
+    void updateShopOfferStock(
+            @Param("world") String world,
+            @Param("x") int x,
+            @Param("y") int y,
+            @Param("z") int z,
+            @Param("itemKey") String itemKey,
+            @Param("stock") Integer stock,
+            @Param("capacity") Integer capacity);
+
+    @Update("""
             UPDATE chestshop_shop SET visible = #{visible}
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
             """)

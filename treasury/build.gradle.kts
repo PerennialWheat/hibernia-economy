@@ -21,6 +21,7 @@ java {
 }
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
@@ -48,6 +49,8 @@ dependencies {
     compileOnly(libs.jetbrains.annotations)
     // Optional runtime soft-dependency: the LuckPerms NeoForge mod provides the API.
     compileOnly(libs.luckperms.api)
+    // Elements: Vault API (separate mod installed alongside Treasury). Published to Maven Local.
+    compileOnly("com.tac5studios:elements_vault:1.0.2")
 }
 
 // ModDev pins the Minecraft 1.21.1 dependency set (slf4j/log4j etc.) strictly on
@@ -89,8 +92,6 @@ sourceSets {
                 "io/paradaux/treasury/integration/TreasuryPlaceholderHook.java",
                 "io/paradaux/treasury/deployment/**",
                 "io/paradaux/treasury/guice/VaultModule.java",
-                "io/paradaux/treasury/commands/SalesCommand.java",
-                "io/paradaux/treasury/internal/api/MarketApiImpl.java",
                 "io/paradaux/treasury/internal/utils/CallingPluginDetector.java",
             )
         }

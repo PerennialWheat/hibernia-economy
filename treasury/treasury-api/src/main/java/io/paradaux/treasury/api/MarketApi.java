@@ -40,6 +40,13 @@ public interface MarketApi {
     /** Mark a shop inactive by sign location (destroyed / removed). */
     void deactivateShop(String world, int signX, int signY, int signZ);
 
+    /** Mark one offer of a multi-offer shop inactive (offer removed). */
+    default void deactivateShopOffer(String world, int signX, int signY, int signZ, String itemKey) {}
+
+    /** Update live stock and capacity for one offer of a multi-offer shop. */
+    default void updateShopOfferStock(
+            String world, int signX, int signY, int signZ, String itemKey, Integer currentStock, Integer estimatedCapacity) {}
+
     /**
      * Update the live stock and remaining capacity of a shop by sign location
      * (restock/sale). Either may be null (admin/infinite or unmeasured).

@@ -12,7 +12,7 @@ import io.paradaux.treasury.api.market.TopItem;
 import io.paradaux.treasury.services.AccountService;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * {@code /sales} — a player's own ChestShop sales (PAR-181), over Treasury's
@@ -47,45 +47,45 @@ public class SalesCommand implements CommandHandler {
 
     @Route("help")
     @Description("Show /sales help")
-    public void help(@Sender Player sender) {
+    public void help(@Sender ServerPlayer sender) {
         message.send(sender, "treasury.help.sales");
     }
 
     @Route("")
     @Async
     @Description("List your own ChestShop sales")
-    public void sales(@Sender Player sender) {
+    public void sales(@Sender ServerPlayer sender) {
         list(sender, 1);
     }
 
     @Route("<page>")
     @Async
     @Description("List your own ChestShop sales (page)")
-    public void salesPage(@Sender Player sender, @Arg("page") int page) {
+    public void salesPage(@Sender ServerPlayer sender, @Arg("page") int page) {
         list(sender, page);
     }
 
     @Route("summary")
     @Async
     @Description("Aggregate report of your own sales (default window)")
-    public void summary(@Sender Player sender) {
+    public void summary(@Sender ServerPlayer sender) {
         summary(sender, DEFAULT_SUMMARY_DAYS);
     }
 
     @Route("summary <days>")
     @Async
     @Description("Aggregate report of your own sales over N days")
-    public void summaryDays(@Sender Player sender, @Arg("days") int days) {
+    public void summaryDays(@Sender ServerPlayer sender, @Arg("days") int days) {
         summary(sender, days);
     }
 
-    private void list(Player sender, int page) {
+    private void list(ServerPlayer sender, int page) {
         // Clamp user input: an unbounded page overflows the offset into a negative
         // OFFSET (a SQL error rather than an empty page).
         page = Math.max(1, Math.min(page, MAX_PAGE));
         int offset = (page - 1) * PAGE_SIZE;
         SalesQuery query = SalesQuery.builder()
-                .ownerUuid(sender.getUniqueId())
+                .ownerUuid(sender.getUUID())
                 .limit(PAGE_SIZE)
                 .offset(offset)
                 .build();
@@ -125,11 +125,11 @@ public class SalesCommand implements CommandHandler {
         }
     }
 
-    private void summary(Player sender, int days) {
+    private void summary(ServerPlayer sender, int days) {
         if (days < 1) days = DEFAULT_SUMMARY_DAYS;
         days = Math.min(days, MAX_SUMMARY_DAYS);
         SalesQuery query = SalesQuery.builder()
-                .ownerUuid(sender.getUniqueId())
+                .ownerUuid(sender.getUUID())
                 .windowDays(days)
                 .build();
         SalesSummary s = sales.summarize(query, TOP_N);

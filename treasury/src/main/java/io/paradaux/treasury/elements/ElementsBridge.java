@@ -1,0 +1,180 @@
+package io.paradaux.treasury.elements;
+
+import com.google.inject.Inject;
+import com.tac5studios.elementsvault.event.RegisterCurrencyBackendsEvent;
+import com.tac5studios.elementsvault.event.RegisterShopSaleHandlersEvent;
+import com.tac5studios.elementsvault.event.ShopCreatedEvent;
+import com.tac5studios.elementsvault.event.ShopRemovedEvent;
+import com.tac5studios.elementsvault.event.ShopSaleEvent;
+import com.tac5studios.elementsvault.event.ShopUpdatedEvent;
+import com.tac5studios.elementsvault.shop.ShopInfo;
+import com.tac5studios.elementsvault.shop.ShopPosition;
+import com.tac5studios.elementsvault.shop.ShopSale;
+import com.tac5studios.elementsvault.shop.ShopSaleReceipt;
+import io.paradaux.treasury.api.MarketApi;
+import io.paradaux.treasury.api.ShopQueryApi;
+import io.paradaux.treasury.api.TaxApi;
+import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.api.market.ChestShopSaleRecord;
+import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
+import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
+import io.paradaux.treasury.model.economy.Account;
+import io.paradaux.treasury.model.economy.AccountType;
+import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.services.GroupResolver;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.UUID;
+
+/** Connects Treasury's ledger to Elements: the Vault backend, sale settlement and the chestshop_* registry mirror. */
+public final class ElementsBridge {
+
+    private final TreasuryApi api;
+    private final ElementsConfiguration config;
+    private final ElementsCurrency currency;
+    private final ElementsCurrencyBackend backend;
+    private final ElementsSaleHandler saleHandler;
+    private final ElementsShopSync sync;
+    private final MarketApi market;
+    private int ticks;
+
+    @Inject
+    public ElementsBridge(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
+                          MarketApi market, ShopQueryApi shopQuery, ElementsConfiguration config,
+                          EconomyConfiguration economyConfig) {
+        this.api = api;
+        this.config = config;
+        this.market = market;
+        this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
+        this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
+        this.saleHandler = new ElementsSaleHandler(api, accounts, taxApi, groups, config, currency, backend);
+        this.sync = new ElementsShopSync(api, market, shopQuery, saleHandler);
+
+        NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
+        NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
+        NeoForge.EVENT_BUS.addListener(this::onSalePost);
+        NeoForge.EVENT_BUS.addListener(this::onShopCreated);
+        NeoForge.EVENT_BUS.addListener(this::onShopRemoved);
+        NeoForge.EVENT_BUS.addListener(this::onShopUpdated);
+        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(this::onServerTick);
+    }
+
+    public ElementsCurrency currency() {
+        return currency;
+    }
+
+    public ElementsCurrencyBackend backend() {
+        return backend;
+    }
+
+    public ElementsSaleHandler saleHandler() {
+        return saleHandler;
+    }
+
+    public ElementsShopSync sync() {
+        return sync;
+    }
+
+    public ElementsConfiguration config() {
+        return config;
+    }
+
+    // ---------- registration ----------
+
+    private void onRegisterBackends(RegisterCurrencyBackendsEvent event) {
+        event.register(backend);
+    }
+
+    private void onRegisterSaleHandlers(RegisterShopSaleHandlersEvent event) {
+        event.register(saleHandler);
+    }
+
+    // ---------- lifecycle ----------
+
+    private void onServerStarted(ServerStartedEvent event) {
+        sync.syncAll();
+    }
+
+    private void onServerTick(ServerTickEvent.Post event) {
+        if (++ticks < 20 * 20) return;
+        ticks = 0;
+        sync.syncAll();
+    }
+
+    private void onShopCreated(ShopCreatedEvent event) {
+        sync.syncShopById(event.shop().source(), event.shop().id());
+    }
+
+    private void onShopRemoved(ShopRemovedEvent event) {
+        sync.deactivate(event.shop());
+    }
+
+    private void onShopUpdated(ShopUpdatedEvent event) {
+        sync.syncShopById(event.shop().source(), event.shop().id());
+    }
+
+    // ---------- sales ----------
+
+    private void onSalePost(ShopSaleEvent.Post event) {
+        ShopSale sale = event.sale();
+        ShopSaleReceipt receipt = event.receipt();
+        boolean admin = sale.server();
+        Integer accountId = null;
+        String accountType = null;
+        UUID ownerUuid = null;
+        if (!admin && sale.owner() != null) {
+            int id = saleHandler.ownerAccountId(sale.owner());
+            if (id >= 0) {
+                accountId = id;
+                Account acc = api.getAccountById(id);
+                if (acc != null) {
+                    accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
+                    ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
+                }
+            }
+        }
+        ElementsItemMapper.Identity item = sale.item().isEmpty()
+                ? new ElementsItemMapper.Identity("AIR", sale.offerKey(), sale.offerKey(), false, null)
+                : ElementsItemMapper.identity(sale.item());
+        String world = null;
+        Integer x = null, y = null, z = null;
+        if (!sale.positions().isEmpty()) {
+            ShopPosition pos = sale.positions().get(0);
+            world = ElementsIds.worldName(pos.dimension());
+            x = pos.pos().getX();
+            y = pos.pos().getY();
+            z = pos.pos().getZ();
+        }
+        BigDecimal total = ElementsIds.amount(sale.total().amount());
+        int quantity = sale.quantity();
+        BigDecimal unit = quantity > 0 ? total.divide(BigDecimal.valueOf(quantity), 4, RoundingMode.HALF_UP) : total;
+        BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
+        Long txnId = parseLong(receipt.reference());
+        Integer shopStock = admin ? null : receipt.postTradeStock();
+        try {
+            market.recordSale(new ChestShopSaleRecord(
+                    txnId, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
+                    accountId, accountType, null, ownerUuid, admin,
+                    item.material(), item.itemKey(), item.itemName(), item.custom(), item.itemData(),
+                    quantity, unit, total, tax, world, x, y, z, shopStock));
+        } catch (RuntimeException ignored) {
+            // analytics must never disrupt a trade
+        }
+        sync.syncShopById(sale.source(), sale.shopId());
+    }
+
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+}

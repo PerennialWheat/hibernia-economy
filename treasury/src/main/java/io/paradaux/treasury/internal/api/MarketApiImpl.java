@@ -4,13 +4,11 @@ import com.google.inject.Inject;
 import io.paradaux.treasury.api.MarketApi;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
 import io.paradaux.treasury.api.market.ChestShopShopRecord;
-import io.paradaux.treasury.event.ChestShopSaleEvent;
+import io.paradaux.treasury.events.ChestShopSaleBusEvent;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import java.util.HashMap;
 import java.util.Map;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.java.JavaPlugin;
+import net.neoforged.neoforge.common.NeoForge;
 import org.mybatis.guice.transactional.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,27 +67,10 @@ public class MarketApiImpl implements MarketApi {
         }
     }
 
-    /**
-     * The sale event is synchronous, so it must fire on the main thread: Paper refuses a synchronous
-     * event raised from another one, and its listeners (Business buffers firm sale notifications)
-     * assume the main thread. ChestShop records sales from an asynchronous stage of the trade, so
-     * off the main thread the dispatch is handed to the next tick. Guarded separately so a listener
-     * error or thread violation logs distinctly and never looks like the sale itself failed.
-     */
+    /** NeoForge port: the sale event is a plain payload dispatched through the NeoForge game bus. */
     private void dispatchSaleEvent(ChestShopSaleRecord s) {
         try {
-            if (Bukkit.isPrimaryThread()) {
-                Bukkit.getPluginManager().callEvent(new ChestShopSaleEvent(s));
-                return;
-            }
-            Plugin owner = JavaPlugin.getProvidingPlugin(MarketApiImpl.class);
-            Bukkit.getScheduler().runTask(owner, () -> {
-                try {
-                    Bukkit.getPluginManager().callEvent(new ChestShopSaleEvent(s));
-                } catch (RuntimeException ev) {
-                    log.debug("ChestShopSaleEvent dispatch failed (ignored): {}", ev.toString());
-                }
-            });
+            NeoForge.EVENT_BUS.post(new ChestShopSaleBusEvent(s));
         } catch (RuntimeException ev) {
             log.debug("ChestShopSaleEvent dispatch failed (ignored): {}", ev.toString());
         }
@@ -158,6 +139,26 @@ public class MarketApiImpl implements MarketApi {
             mapper.updateShopStock(world, x, y, z, stock, estimatedCapacity);
         } catch (RuntimeException e) {
             log.warn("updateShopStock failed (ignored): {}", e.toString());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void deactivateShopOffer(String world, int x, int y, int z, String itemKey) {
+        try {
+            mapper.deactivateShopOffer(world, x, y, z, itemKey);
+        } catch (RuntimeException e) {
+            log.warn("deactivateShopOffer failed (ignored): {}", e.toString());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void updateShopOfferStock(String world, int x, int y, int z, String itemKey, Integer stock, Integer capacity) {
+        try {
+            mapper.updateShopOfferStock(world, x, y, z, itemKey, stock, capacity);
+        } catch (RuntimeException e) {
+            log.warn("updateShopOfferStock failed (ignored): {}", e.toString());
         }
     }
 
