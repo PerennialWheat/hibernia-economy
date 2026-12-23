@@ -210,8 +210,8 @@ Templates are selected by derived shop type (`buy`, `sell`, `both`). Supported p
 `%owner%`, `%quantity%`, `%stock%`, `%capacity%`, `%buy-price%`, `%sell-price%`,
 `%buy-price-unit%`, `%sell-price-unit%`, `%account-balance%`, `%affordable-batches%`,
 `%affordable-items%`, `%distance%`, `%world%`, `%x%`, `%y%`, `%z%` and `%region-name%`.
-Missing stock/capacity/distance shows `∞`; missing prices show `—`; unlimited funds or
-affordability show `Unlimited`. `%account-balance%` is the shop account's spendable balance and
+Missing stock/capacity/distance shows `∞`; missing prices show `—`; zero prices show `Free`;
+unlimited funds or affordability show `Unlimited`. `%account-balance%` is the shop account's spendable balance and
 `%affordable-batches%`/`%affordable-items%` show how much that account can still buy from you.
 When a result has a sell side (SELL or BOTH), account-balance and affordability lines are
 appended automatically if custom lore omits them. Templates and values are parsed as

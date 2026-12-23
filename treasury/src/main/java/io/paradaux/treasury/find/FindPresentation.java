@@ -232,7 +232,8 @@ public final class FindPresentation {
         }
 
         private String formatPrice(BigDecimal value) {
-            return value == null ? "—" : accounts.formatAmount(value);
+            if (value == null) return "—";
+            return value.signum() == 0 ? "Free" : accounts.formatAmount(value);
         }
 
         private BigDecimal unit(BigDecimal value) {
