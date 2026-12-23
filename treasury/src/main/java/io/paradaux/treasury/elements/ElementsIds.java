@@ -6,6 +6,7 @@ import net.minecraft.world.level.Level;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** Shared ids and conversions for the Elements integration. */
@@ -52,5 +53,14 @@ public final class ElementsIds {
             };
         }
         return loc.toString();
+    }
+
+    /**
+     * Stable world id derived from the dimension key, so two overworld-type dimensions never
+     * collide and a rename of the world name cannot merge their shops.
+     */
+    public static UUID worldUuid(ResourceKey<Level> dimension) {
+        String key = dimension == null ? "minecraft:overworld" : dimension.location().toString();
+        return UUID.nameUUIDFromBytes(("elements_economy:dimension:" + key).getBytes(StandardCharsets.UTF_8));
     }
 }

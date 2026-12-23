@@ -1,264 +1,263 @@
 ---
-title: ChestShop
+title: Elements shops
 order: 3
-description: The shop sign format and every ChestShop command.
+description: Container shops, pricing screens, server shops, /find and every /shop command.
 ---
 
-# ChestShop
+# Elements shops
 
-**ChestShop** lets you set up automatic buy/sell shops with just a chest and a sign, so
-players can trade with you even while you're offline. It's a long-running community
-plugin — originally by **Acrobot** and the ChestShop authors — that we run in a version
-adapted for our servers, so shops settle through [Treasury](/docs/reference/treasury)
-and can pay into a [business account](/docs/guides/chestshop-business).
+**Elements: Economy** provides automatic shops on containers. You create a shop on a chest,
+barrel or other supported container with `/shop create`, set a **buy price** and/or a **sell
+price** in the shop's pricing screen, and customers trade through a vanilla chest menu. Sales
+settle through [Treasury](/docs/reference/treasury), so a shop can pay a player or a
+[business account](/docs/guides/chestshop-business) even while the owner is offline.
 
-This page is the full sign format and command list; for a walkthrough, see
-**[Selling with ChestShops](/docs/guides/chestshop-basics)**.
+This page is the full command, permission and configuration reference; for a walkthrough, see
+**[Using shops](/docs/guides/chestshop-basics)**.
 
-## The shop sign
+## Creating a shop
 
-A shop sign has four lines, in this order:
+Look at a container and run one of:
 
 ```text
-Steve          line 1 — owner
-64             line 2 — quantity
-100 : 90       line 3 — price
-DIAMOND        line 4 — item
+/shop create buy     # customers buy from the shop (the shop sells)
+/shop create sell    # customers sell to the shop (the shop buys)
+/shop create both    # both directions are available
 ```
 
-### Line 1 — owner
+The shop's creation mode is only the starting point. In the owner screen, each item row can
+have a **buy price**, a **sell price**, or both. A shop's type shown to `/find` and the Explorer
+is derived from its listed offers: BUY, SELL, or BOTH.
 
-Who the shop belongs to.
+Only the container's owner (or staff with `economy.shop.others`) can manage it. Breaking a shop
+container removes the shop; its till is paid to the owning account first.
 
-| Value | Meaning |
+## Prices and trade rules
+
+The pricing screen for a row has separate controls for each side:
+
+| Control | Meaning |
 |---|---|
-| *your name* | A personal shop — money goes to you. |
-| *(blank)* | Filled in with your name automatically. |
-| `A:<alias>` | A player-managed, letters-only business shop alias, set by the proprietor with `/business account alias <firm> <accountId> <alias>`. The alias stays visible on the sign, including after trades. |
-| `B:<code>` | A **firm account** — money goes to the company. The code after `B:` is a short **base-36 code** for the account, **not** the account's decimal number, so copy it exactly as shown. Get it from `/business account list` (or the Explorer). See [ChestShops for your firm](/docs/guides/chestshop-business). |
-| `G:<name>` | A **government account** — money goes to that department, e.g. `G:GovJustice`. Use `G:#<code>` (the account's base-36 id) when `G:` plus the name is too wide for the sign; the sign then keeps whichever form fits. Needs `ChestShop.government.<name>`. See [Government shops](#government-shops). |
-| `b:<FirmName>` | An older **legacy** form — lowercase `b:` plus the firm's *name*, which resolves to that firm's default business account. Still works (the prefix is matched case-insensitively) and the sign quietly self-heals to the modern `B:<code>` form. |
-| `Admin Shop` | An **admin shop** with unlimited stock and no chest, backed by the server. Needs the `ChestShop.adminshop` permission. |
+| **Buy price** | What a customer pays the shop. Leave it cleared to stop selling that item. |
+| **Sell price** | What the shop pays a customer. Leave it cleared to stop buying that item. |
+| **Bundle size** | How many items move per price quote (`per`). |
+| **Daily limit** | Most one player may buy per day, `0` = none. |
+| **Wanted** | Most items a shop will still buy. New SELL/BOTH rows default to **Unlimited**; enter `-` for unlimited or a number to cap it. |
+| **On/off** | Temporarily hides the row from customers without deleting its prices. |
 
-### Line 2 — quantity
+Prices are entered in the server's primary currency. Enter `-` to clear a side. Free prices are
+disabled by default; when `trades.allow_free_prices` is on, entering `0` makes that side free.
+A free trade moves items with no ledger entry and no tax.
 
-How many items move per trade — a whole number. For example `64` trades a full stack at
-a time. A single trade can move at most **3456** items (a double chest of 64 stacks).
+### Partial trades
 
-### Line 3 — price
+A trade isn't all-or-nothing. With `trades.partial_fill` on, if the shop can't cover the full
+quantity, it serves **as much as it can** and charges or pays only for that amount: stock left
+in the chest, free space, the customer's balance, or the shop account's spending limit. A side
+stops only when it reaches zero.
 
-The `B` and `S` letters set the **buy** and **sell** prices — from the customer's point of
-view:
+### Anti-arbitrage guard
 
-| Value | Meaning |
-|---|---|
-| `B 100` | Players **buy** from the shop for 100 (the shop sells to them). |
-| `S 90` | Players **sell** to the shop for 90 (the shop buys from them). |
-| `100 : 90` | Both — the **first** number is the buy price (100), the **second** is the sell price (90). |
+When `trades.block_sell_above_buy` is on (default), a row cannot have a sell price higher than
+its buy price; that would let players buy and instantly sell back for a profit. The pricing
+screen rejects the change.
 
-> [!NOTE]
-> Free shops are **disabled by default** (`ALLOW_FREE_SHOPS` is off). A `0`/`free`
-> price is rejected at creation, and any pre-existing free shop is removed when next used.
+### Shop account and tax
 
-The letter can go before or after the number (`B 100`, `100 B`, and `100B` all work). A
-plain number with no letter — like `100` — becomes a **buy-only** shop (the same as
-`B 100`).
-
-> [!NOTE]
-> A shop's sell price can't be higher than its buy price — that would let players
-> buy-then-sell for free profit, so the server rejects it.
-
-Numbers accept `K` and `M` shorthand: `1.5K` = 1,500, `2M` = 2,000,000.
-
-### Line 4 — item
-
-The item being traded, e.g. `DIAMOND` or `OAK_PLANKS`. Use `?` to fill it in from the
-item you're holding when you place the sign.
-
-**Custom items** (from the **Nexo** item plugin) go on this line too — as a short item
-id or configured nickname (e.g. `ruby_gem`) rather than a vanilla material name. The
-simplest way is to hold the item and use `?`, which encodes it correctly; `/iteminfo`
-shows the exact text otherwise. Custom items trade identically to vanilla ones. (Item ids
-appear *bare*, without a `nexo:` prefix, because a colon isn't allowed on the item line.)
-See [Selling custom items](/docs/guides/chestshop-basics#selling-custom-items).
-
-#### Potions and enchanted books
-
-A plain potion or an enchanted book with a single enchantment has a short name of the
-form `<kind> <name> [<tier>]`. `?` writes it for you, `/iteminfo` shows it, and you can
-type it in any letter case.
-
-| Item | Kind | Tier | Examples |
-|---|---|---|---|
-| Potion | `Pot` | `Ext` for the longer-lasting version, `II` for the stronger one | `Pot Swiftness`, `Pot Swiftness Ext`, `Pot Swiftness II` |
-| Splash potion | `Spl` | as above | `Spl Healing II` |
-| Lingering potion | `Lin` | as above | `Lin Regen Ext` |
-| Tipped arrow | `Arr` | as above | `Arr Poison` |
-| Enchanted book | `Bk` | the level as a roman numeral; none when the enchantment has only one level | `Bk Sharpness V`, `Bk Mending` |
-
-`II` always means "the stronger version", whatever level the game shows for that potion.
-
-**Potion names:** `Water`, `Mundane`, `Thick`, `Awkward`, `NightVis`, `Invis`, `Leaping`,
-`FireRes`, `Swiftness`, `Slowness`, `Turtle`, `WaterBr`, `Healing`, `Harming`, `Poison`,
-`Regen`, `Strength`, `Weakness`, `Luck`, `SlowFall`, `WindChg`, `Weaving`, `Oozing`,
-`Infested`.
-
-**Enchantment names:** `AquaAffinity`, `Bane`, `Binding`, `BlastProt`, `Breach`,
-`Channeling`, `Density`, `DepthStr`, `Efficiency`, `FeatherFall`, `FireAspect`,
-`FireProt`, `Flame`, `Fortune`, `FrostWalker`, `Impaling`, `Infinity`, `Knockback`,
-`Looting`, `Loyalty`, `LuckOfSea`, `Lunge`, `Lure`, `Mending`, `Multishot`, `Piercing`,
-`Power`, `ProjProt`, `Protection`, `Punch`, `QuickChg`, `Respiration`, `Riptide`,
-`Sharpness`, `SilkTouch`, `Smite`, `SoulSpeed`, `Sweeping`, `SwiftSneak`, `Thorns`,
-`Unbreaking`, `Vanishing`, `WindBurst`.
-
-Anything else keeps a `Name#code` form: books with several enchantments, renamed or
-custom-brewed potions, books above the normal maximum level, and books combined on an
-anvil (they carry a repair cost, so they are a different item from a plain book). Signs
-made before these names existed keep working unchanged.
-
-Trade messages, shop info, the `/find` dialog and the shop registry show the same short
-name as the sign. `/iteminfo`'s Full Name and wildcard signs (such as `Potion*`) still use
-the full `Name#code` form, because that is the item's stored identity.
-
-`/find` takes the short name too: `/find Bk Mending` (any letter case), and tab completion
-offers these names rather than codes. A search for one of these items, whether by name, by
-code or by holding it, finds every shop selling it, including older shops whose signs
-still show a `Name#code`.
-
-> [!TIP]
-> Not sure what an item is called? Hold it and run `/iteminfo`. You can also look one up
-> by name — e.g. `/iteminfo log`.
-
-> [!NOTE]
-> **Partial trades.** A trade isn't all-or-nothing: if the shop can't cover the full
-> quantity, it serves **as much as it can** and charges/pays only for that — a customer
-> gets the 12 items left in a chest that advertises 64, or as many as their money covers.
-> A side stops only when it reaches **zero** (no stock, no room, or the customer can't
-> afford one item). Controlled by `ALLOW_PARTIAL_TRANSACTIONS` (on).
+Every trade moves money directly between the customer's account and the shop's owning account.
+Player-owned shops use the owner's personal account; firm/government-owned shops use that
+account. Tax is configured in Treasury's `elements.tax-amount` and
+`elements.server-tax-amount` (percentages; `0` by default) and is deducted from the money
+recipient. The `ChestShop.notax.buy` permission exempts the initiating player. Server shops use
+`elements.server-economy-account` when set, otherwise the shared system account.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/shopinfo` | Show details of the shop you're looking at — owner, item, quantity, prices. Aliases: `/sinfo`, `/shop`. |
-| `/iteminfo [item]` | Show the name and shop code for the item in your hand, or for a named item (e.g. `/iteminfo log`). Alias: `/iinfo`. |
-| `/find [item]` | Search every shop on the server for an item and browse the results. |
-| `/chestshop` | Show ChestShop command help (also `/chestshop help [page]`). Alias: `/cs` — every subcommand below works as `/cs …` too. |
-| `/chestshop notify` | Turn the "someone used your shop" messages on or off. |
-| `/chestshop toggle visibility <true\|false>` | Show or hide the shop you're looking at in `/find` results. Shop owner (or admin) only. |
-| `/chestshop toggle hologram <true\|false>` | Show or hide the floating item preview above the shop you're looking at. Shop owner (or admin) only. |
-| `/chestshop toggle preview <true\|false>` | Show or hide shop item previews for yourself. |
-| `/chestshop bypass` | Admin: toggle your own admin bypass — off lets you use shops as a normal customer. |
-| `/chestshop version` | Admin: show the ChestShop version. |
-| `/chestshop reload` | Admin: reload the ChestShop configuration. |
-| `/chestshop metrics` | Admin: show server-wide shop metrics. |
-| `/chestshop give <item code> [amount] [player]` | Admin: give an item by its shop code. |
-| `/chestshop importpreferences` | Admin/console: import missing player preview preferences from `plugins/ChestShop/legacy-preferences.jsonl`, preserving newer native choices. |
-| `/chestshop importlegacy` | Admin/console: import missing shops from `plugins/ChestShop/legacy-shops.jsonl`; preserves existing rows. See the repository [cutover runbook](https://github.com/ParadauxIO/hibernia-economy/blob/develop/wiki/shop-registry-backfill.md). |
-| `/chestshop resync <chunks>` | Admin/console: rebuild the `/find` registry from loaded chunks in all loaded worlds; argument is chunks per tick (1–64), not a radius. |
+| `/shop create buy\|sell\|both` | Create a shop on the container you are looking at. |
+| `/shop manage` | Open the owner screen for the shop you are looking at. |
+| `/shop rename <name>` | Rename your shop. |
+| `/shop remove` | Remove the shop (the container stays). |
+| `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to any account UUID (including a firm/government account). |
+| `/shop vault link` | Register the Create stock vault you are looking at. |
+| `/shop vault add` | Link the registered vault to the shop you are looking at. |
+| `/shop vault remove` | Unlink the shop's vault. |
+| `/shop toggle visibility <true\|false>` | Show or hide your shop in `/find` and the Explorer. |
+| `/shop toggle hologram <true\|false>` | Show or hide the floating display above your shop. |
+| `/shop toggle preview <true\|false>` | Show or hide floating shop displays for yourself. |
+| `/find [item]` | Search shops in your current world and open the chest finder. |
+| `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. |
+| `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
+| `/economy shop edit <name>` | Staff: open the server shop editor. |
+| `/economy shop list` | Staff: list server shops. |
+| `/economy shop delete <name>` | Staff: delete a server shop. |
+| `/economy shop link <name> npc\|villager\|block` | Staff: make a server shop open from an NPC, villager or block. |
+| `/economy shop unlink <name>` | Staff: remove a server shop link. |
+| `/shop open <name>` | Open a server shop by name (when enabled). |
 
-## Shops and firms
+## Server shops
 
-To make a shop pay a company instead of a person, put the firm account's code (something
-like `B:G`, from `/business account list`) on the owner line. The bit after `B:` is a
-short base-36 code for the account, **not** its decimal number, so copy it exactly.
-Building firm shops needs the
-**chestshop.create** permission in that firm. Full walkthrough:
-**[ChestShops for your firm](/docs/guides/chestshop-business)**.
+Server shops are staff-run, have no container and no till, and can be opened from a command,
+an NPC, a generated villager or a linked block. Create one with
+`/economy shop create buy|sell|both <name>` and add items in the editor (hold an item and click
+the hopper, or shift-click from your inventory).
 
-## Government shops
+Each server shop row has independent buy and sell prices, bundle size, on/off state and
+optional rank prices per side. With `server_shops.stock_limits` on, the **stock limit** caps the
+items the server sells and refills on its timer; the **wanted** cap is the separate buyback
+allowance and defaults to unlimited. With stock limits off, both sides are unlimited.
 
-Staff can run shops whose money goes to a Treasury **government account**. Put
-`G:` and the account's name on the owner line (`G:GovJustice`; upper/lower case
-doesn't matter). If `G:` plus the name doesn't fit on one sign line (for
-example `DCGovernmentJUD`), use the account's base-36 id instead: `G:#` followed by
-the id written in base 36. ChestShop writes the readable name back whenever it fits.
+## Permissions
 
-You need `ChestShop.government.<account name>` in lowercase (for example
-`ChestShop.government.govjustice`) to build, open or break that account's shops.
-`ChestShop.government.*` covers every government account; setting a single account's
-node to `false` still excludes it. `ChestShop.othername.*` does **not** grant
-government shops. Archived accounts can't be used, and neither can the Treasury system
-accounts listed in `GOVERNMENT_SHOP_BLOCKED_ACCOUNTS` (by default `starting-balances`,
-`GovernmentFines` and `TreasuryIngest`), even by admins.
+Elements uses `economy.` permission nodes through NeoForge's permission API (LuckPerms, Nexus
+ranks or plain OP levels when no permission mod is installed). The server shops use
+`economy.servershop.*`; the old `ChestShop.find` node gates `/find`.
 
-> [!WARNING]
-> Most department accounts can go overdrawn without limit, so a government shop that
-> buys from players (an **S** price) keeps paying however low the balance gets.
-> Only grant these nodes to people trusted to spend that account's money.
-
-## Permission nodes
-
-ChestShop nodes use a `ChestShop.` prefix (defaults: `true` = everyone, `op` = operators).
-
-### Commands
-
-| Command (aliases) | Node | Default |
+| Node | Default | Grants |
 |---|---|---|
-| `/iteminfo` (`/iinfo`) | `ChestShop.iteminfo` | `true` |
-| `/shopinfo` (`/sinfo`, `/shop`) | `ChestShop.shopinfo` | `true` |
-| `/find` | `ChestShop.find` | `true` |
-| `/chestshop notify` | `ChestShop.toggle` | `true` |
-| `/chestshop toggle visibility` · `toggle hologram` | shop owner, or `ChestShop.admin` | — |
-| `/chestshop toggle preview` | none | everyone |
-| `/chestshop bypass` · `version` · `reload` · `metrics` · `give` · `resync` · `importlegacy` · `importpreferences` | `ChestShop.admin` | `op` |
+| `economy.shop.create.buy` | everyone | Create a BUY shop. |
+| `economy.shop.create.sell` | everyone | Create a SELL shop. |
+| `economy.shop.create.both` | everyone | Create a BOTH shop. |
+| `economy.shop.manage` | everyone | Open the owner screen for your own shop. |
+| `economy.shop.rename` | everyone | Rename your shop. |
+| `economy.shop.remove` | everyone | Remove your shop. |
+| `economy.shop.others` | staff | Manage/transfer any player shop. |
+| `economy.shop.bypass` | staff | Open and break shop containers you don't own. |
+| `economy.shop.nolimit` | staff | No shop-count limit. |
+| `economy.servershop.create` / `.edit` / `.delete` | admin | Create, edit and delete server shops. |
+| `economy.servershop.use` | everyone | Trade at server shops. |
+| `ChestShop.find` | everyone | Use `/find`. |
+| `ChestShop.admin` | op | Use admin shop controls such as `/chestshop toggle`. |
+| `ChestShop.notax.buy` | op | Exempt the initiating player from sales tax. |
 
-### Using and building shops
+## Ownership and account UUIDs
 
-| Node | Grants | Default |
-|---|---|---|
-| `ChestShop.shop.*` | Use shops — parent of create/buy/sell | `true` |
-| `ChestShop.shop.create` | Create a shop (parent of `.create.buy` / `.create.sell`) | inherits `true` |
-| `ChestShop.shop.buy` | Buy from a shop | `true` |
-| `ChestShop.shop.sell` | Sell to a shop | `true` |
-| `ChestShop.admin` | Modify/destroy others' shops; create admin shops (parent of `ChestShop.adminshop`) | `op` |
-| `ChestShop.adminshop` | Create/destroy **Admin Shops** | inherits from `ChestShop.admin` |
-| `ChestShop.mod` | View other players' shop chests (no destroy/admin powers) | `op` |
-| `ChestShop.government.<name>` · `ChestShop.government.*` | Build and run shops owned by that government account, or by any ([Government shops](#government-shops)) | `op` |
-| `ChestShop.nofee` | Skip the shop-creation fee | `op` |
-| `ChestShop.notax.buy` | Treasury adapter: exempt the initiating player from trade tax, for either direction | `op` |
-| `ChestShop.notax.sell` | Declared compatibility node; not independently checked by the current Treasury adapter | `op` |
-| `ChestShop.nolimit.buy.min` · `.buy.max` · `.sell.min` · `.sell.max` | Legacy declarations; the upstream price-limit system was removed | `op` |
+Elements does not require the shop owner to be an online player. A shop's `owner` is any
+account UUID the economy backend can resolve. Treasury maps a player's UUID to their personal
+account and synthetic account UUIDs to firm/government accounts. The sale handler resolves the
+owner to the right ledger account, and `/shop owner <uuid> [name]` (staff with
+`economy.shop.others`) transfers a shop to such an account. Staff can manage account-owned
+shops through the same owner screens; `ShopSale` events carry the owning UUID and the
+`shop_account_type`/`shop_account_id` fields are mirrored to the Explorer.
 
-> [!NOTE]
-> Most of these have per-item and per-category variants — e.g.
-> `ChestShop.shop.create.<itemType>`, `ChestShop.shop.buy.<itemType>`, or category
-> groups like `ChestShop.shop.create.food` — for restricting which items a player may
-> trade. There are also per-name nodes (`ChestShop.name.*`, `ChestShop.othername.*`)
-> for shared/town shops. See the upstream ChestShop `plugin.yml` for the full list.
+## Selling custom items
 
-## Finder controls and compatibility aliases
+Elements identifies every item by its registry id plus its data components, so vanilla and
+modded items trade the same way. The shop stores a stable item key and the serialized item
+components; `/find` accepts a registry id (`minecraft:diamond`, `create:andesite_alloy`), a
+Bukkit-style material name (`DIAMOND`), an alias from `find-aliases.yml`, or a stored shop
+item key. Custom-named or component-bearing stacks are separate listings unless they share the
+same item key.
 
-`/find toggle visibility <true|false>` and `/find toggle hologram <true|false>`
-act on the shop you are looking at with the same owner/admin checks as the
-ChestShop forms; `/find toggle preview <true|false>` changes your own preference.
-The compatibility `/csdb find [item]` and `/csdb find toggle ...` forms forward
-to the native finder; `/csdb reload` and `/csdb resync <chunks>` require admin.
-Use `/chestshop resync <chunks>` as the canonical repair command.
+## Modded items and textures
 
-Finder results include batch quantity, stock/capacity observations and configurable
-location labels. Java results expose transit and GPS actions; Bedrock uses an
-inventory menu with left/right actions. Navigation runs with your own permissions;
-a displayed result is not a guarantee that stock or travel access is still valid.
+Modded items need no special syntax: hold the item for `/find` or pick it from the shop screen.
+The Explorer shows vanilla textures and, when `ITEM_ICON_BASE` mirrors them, modded textures at
+`<namespace>/<path>.png`; missing icons fall back to a lettered tile.
 
-Typed searches accept staff-configured search aliases and suggest item codes using
-case-insensitive substring matching. Suggestions can take up to 30 seconds to
-reflect newly registered items; codes containing spaces are supported. These
-search aliases do not change the item code on a shop sign.
+## Potions and enchanted books
 
-Java results provide **Inspect item** to check the stored item's name,
-enchantments and metadata. In inventory results, shift-right-click opens the
-inspector; ordinary right-click also does so when GPS/navigation is unconfigured.
-Use **Back** to return to the same page. Inspection does not transfer the item.
+Potions, enchanted books and other component-heavy items are ordinary items to Elements. Hold
+the exact item when creating or searching; the stored components are part of its identity. The
+old ChestShop short names and sign syntax are not used by Elements.
 
-Ordinary item purchases complete on the buy click without a confirmation menu.
-Wildcard shops let you choose a specific item variant and confirm its purchase.
+## /find chest finder
 
-To create a wildcard shop, put at least one matching item in the connected chest
-first. For example, stock an amethyst shard or block before using `amethyst*` on
-the item line. Patterns match a case-insensitive prefix followed by one `*`.
+`/find` opens a vanilla chest-menu finder. With no argument it searches the item in your main
+hand; `/find <item>` resolves a registry id, material name, alias or stored item key first.
 
-The wildcard chooser shows one entry per unstackable custom item type, such as a
-Nexo wallet. Its purchase preview uses a real item from stock, preserving that
-item’s metadata. Obsolete holograms are removed within a second when their sign
-is deleted or edited, including edits made by another plugin.
+- **Main screen**: searched item preview, **Buy — cheapest**, **Buy — nearest**, **Sell — best
+  price**, **Fuzzy** toggle, **Filters**, **Sorting**, **Search** and **Close**.
+- **Filters**: Buy / Sell / Both shop types, show empty shops, show full shops. Save applies;
+  Back discards.
+- **Sorting**: eight attributes — Buy Price, Sell Price, Unit Buy Price, Unit Sell Price,
+  Stock, Remaining Capacity, Quantity and Distance. Each has a direction (Off / Ascending /
+  Descending) and a priority from 0 to 100; higher weights sort first, ties keep attribute
+  order. Save applies; Back discards.
+- **Results**: up to 45 shops per page. Left-click runs the configured transit command;
+  right-click runs the GPS command, or opens the item preview when that command is blank.
+  Previous/Next page, Back, and a summary item sit in the bottom row.
+- **Preview**: the stored item in the middle slot; Back or closing returns to the same results
+  page.
+
+Search is scoped to your current dimension using the deterministic dimension UUID, so two
+worlds with the same legacy name never mix. Results hide SELL offers the paying account cannot
+afford (a BOTH shop then appears as BUY). Fuzzy matches on the item key are shown with an
+enchantment glint.
+
+### find.yml templates
+
+`config/treasury/find.yml` controls result icons, names, lore and click commands. The keys match
+the old ChestShop finder settings:
+
+```yaml
+shop-preview-scale: 0.5
+shop-preview-default-visibility: true
+shop-icon-left-click-command: "compass transit <x> <y> <z>"
+shop-icon-right-click-command: "compass <x> <y> <z>"
+
+shop-template-buy:
+  material: CHEST
+  display-name: "<aqua>%owner%</aqua>"
+  lore:
+    - "Buy: %buy-price% (%buy-price-unit%/ea) | Sell: %sell-price% (%sell-price-unit%/ea)"
+    - "Quantity: %quantity% | Stock: %stock% | Remaining capacity: %capacity%"
+    - "%world%: %x%, %y%, %z%"
+shop-template-sell: ...
+shop-template-both: ...
+```
+
+Templates are selected by derived shop type (`buy`, `sell`, `both`). Supported placeholders are
+`%owner%`, `%quantity%`, `%stock%`, `%capacity%`, `%buy-price%`, `%sell-price%`,
+`%buy-price-unit%`, `%sell-price-unit%`, `%account-balance%`, `%affordable-batches%`,
+`%affordable-items%`, `%distance%`, `%world%`, `%x%`, `%y%`, `%z%` and `%region-name%`.
+Missing stock/capacity/distance shows `∞`; missing prices show `—`; unlimited funds or
+affordability show `Unlimited`. For SELL results, account-balance and affordability lines are
+appended automatically if custom lore omits them. Templates and values are parsed as
+MiniMessage, with values escaped so item names can't inject formatting.
+
+Navigation commands run with the player's own permissions, only when the shop is in the same
+world, with a leading `/` stripped and line breaks rejected. The file is re-read on `/find`.
+
+### find-aliases.yml
+
+`config/treasury/find-aliases.yml` maps typed aliases to item codes:
+
+```yaml
+groupings:
+  - item-code: DIAMOND
+    aliases: [diamonds, diamond_gem]
+```
+
+Aliases are case-insensitive and affect typed searches only; they do not change stored item
+keys.
+
+## WorldGuard companion
+
+When WorldGuard NeoForge is installed, Treasury can gate shop creation and use through the
+`allow-shop` region flag and standard region protection. Configure it in
+`config/treasury/config.yml`:
+
+```yaml
+elements:
+  worldguard:
+    enabled: false          # gate shop creation on regions
+    only-in-region: true    # require any non-global region
+    use-flag: false         # require allow-shop: allow instead of just any region
+    use-protection: true    # respect WorldGuard build / chest-access protection on shop use
+```
+
+With `enabled: true` and `use-flag: false`, `only-in-region: true` requires a region; set it to
+`false` to allow shops outside regions while denying regions flagged `allow-shop: deny`. With
+`use-flag: true`, a region must explicitly grant `allow-shop: allow`; a missing region manager
+cannot grant it. `use-protection: true` denies opening, trading with, managing or breaking a
+shop when the player lacks WorldGuard build or chest-access permission at the shop block
+(bypassing region protection still works). `%region-name%` in `find.yml` uses the
+highest-priority non-global region id at the shop, breaking ties by alphabetical id.
+
+## Legacy command compatibility
+
+`/chestshop toggle visibility|hologram|preview <true|false>` remains as an alias for the same
+shop display controls. Other old ChestShop sign commands and sign syntax are not part of
+Elements.

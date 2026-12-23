@@ -24,4 +24,24 @@ public class ElementsConfiguration {
     /** Display name of the shared SYSTEM account that backs server shops and Elements faucet/sink operations. */
     @ConfigurationValue(path = "elements.system-account-name", defaultValue = "ChestShop System")
     private volatile String systemAccountName;
+
+    /** Mirror Elements: Economy's trades.allow_free_prices so zero-price offers sync and show in /find. */
+    @ConfigurationValue(path = "elements.allow-free-prices", defaultValue = "false")
+    private volatile boolean allowFreePrices;
+
+    /** WorldGuard companion: gate shop creation on regions / the allow-shop flag. */
+    @ConfigurationValue(path = "elements.worldguard.enabled", defaultValue = "false")
+    private volatile boolean worldguardEnabled;
+
+    /** Require a WorldGuard region when the companion is enabled (unless use-flag takes precedence). */
+    @ConfigurationValue(path = "elements.worldguard.only-in-region", defaultValue = "true")
+    private volatile boolean worldguardOnlyInRegion;
+
+    /** Require an explicit allow-shop: allow flag instead of just any region. */
+    @ConfigurationValue(path = "elements.worldguard.use-flag", defaultValue = "false")
+    private volatile boolean worldguardUseFlag;
+
+    /** Respect WorldGuard region protection (build / chest-access / use) when using or managing shops. */
+    @ConfigurationValue(path = "elements.worldguard.use-protection", defaultValue = "false")
+    private volatile boolean worldguardUseProtection;
 }

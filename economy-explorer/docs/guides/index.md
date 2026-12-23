@@ -21,10 +21,10 @@ connect an app to the economy API.
   money across them, and pay people.
 - **[Direct debits](/docs/guides/direct-debits)** — approve a business to charge you up
   to a limit, or set one up for your firm's customers.
-- **[Selling with ChestShops](/docs/guides/chestshop-basics)** — build a chest shop
-  with a sign.
-- **[ChestShops for your firm](/docs/guides/chestshop-business)** — route shop sales
-  into a business account.
+- **[Using shops](/docs/guides/chestshop-basics)** — create a container shop with
+  `/shop create`, set prices and trade.
+- **[Shops for your firm](/docs/guides/chestshop-business)** — route shop sales
+  into a business or government account.
 - **[Government accounts](/docs/guides/government-accounts)** — manage shared department
   accounts and fines.
 - **[Government API keys](/docs/guides/government-api-keys)** — connect a department app to one account and manage its token.

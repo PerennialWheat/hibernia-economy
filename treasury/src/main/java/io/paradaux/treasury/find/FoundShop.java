@@ -1,0 +1,124 @@
+package io.paradaux.treasury.find;
+
+import io.paradaux.treasury.api.market.ShopResult;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
+/**
+ * A shop in {@code /find} results: the registry row plus the squared distance to the querying
+ * player and the affordable SELL side. Null stock/capacity means admin/infinite and sorts as
+ * unbounded; it is never filtered out by hide-empty or hide-full.
+ */
+public record FoundShop(
+        String itemKey,
+        String itemName,
+        String material,
+        boolean itemCustom,
+        String itemData,
+        String ownerName,
+        BigDecimal buyPrice,
+        BigDecimal sellPrice,
+        int batchQty,
+        Integer stock,
+        Integer capacity,
+        String world,
+        int x,
+        int y,
+        int z,
+        long distanceSquared,
+        BigDecimal accountBalance,
+        boolean unlimitedFunds) {
+
+    public static FoundShop from(ShopResult r, String queryWorld, int qx, int qy, int qz, boolean hasPosition) {
+        return from(r, queryWorld, qx, qy, qz, hasPosition, r.sellPrice(), null, false);
+    }
+
+    public static FoundShop from(
+            ShopResult r,
+            String queryWorld,
+            int qx,
+            int qy,
+            int qz,
+            boolean hasPosition,
+            BigDecimal sellPrice,
+            BigDecimal accountBalance,
+            boolean unlimitedFunds) {
+        long distSq;
+        if (!hasPosition || queryWorld == null || !queryWorld.equals(r.world())) {
+            distSq = Long.MAX_VALUE;
+        } else {
+            long dx = (long) r.signX() - qx;
+            long dy = (long) r.signY() - qy;
+            long dz = (long) r.signZ() - qz;
+            distSq = dx * dx + dy * dy + dz * dz;
+        }
+        return new FoundShop(
+                r.itemKey(),
+                r.itemName(),
+                r.material(),
+                r.itemCustom(),
+                r.itemData(),
+                r.ownerName(),
+                r.buyPrice(),
+                sellPrice,
+                Math.max(1, r.batchQty()),
+                r.currentStock(),
+                r.estimatedCapacity(),
+                r.world(),
+                r.signX(),
+                r.signY(),
+                r.signZ(),
+                distSq,
+                accountBalance,
+                unlimitedFunds);
+    }
+
+    /** Full advertised batches covered by this search's balance snapshot; null if unknown/unlimited. */
+    public BigInteger affordableBatches() {
+        if (sellPrice == null || sellPrice.signum() == 0 || unlimitedFunds || accountBalance == null) return null;
+        return accountBalance.max(BigDecimal.ZERO).divideToIntegralValue(sellPrice).toBigIntegerExact();
+    }
+
+    public boolean unlimitedAffordableBatches() {
+        return sellPrice != null && (sellPrice.signum() == 0 || unlimitedFunds);
+    }
+
+    public FindType shopType() {
+        boolean buy = buyPrice != null;
+        boolean sell = sellPrice != null;
+        if (buy && sell) return FindType.BOTH;
+        if (sell) return FindType.SELL;
+        return FindType.BUY;
+    }
+
+    public Double buyPriceValue() {
+        return buyPrice == null ? null : buyPrice.doubleValue();
+    }
+
+    public Double sellPriceValue() {
+        return sellPrice == null ? null : sellPrice.doubleValue();
+    }
+
+    public Double unitBuyPrice() {
+        return buyPrice == null ? null : buyPrice.doubleValue() / batchQty;
+    }
+
+    public Double unitSellPrice() {
+        return sellPrice == null ? null : sellPrice.doubleValue() / batchQty;
+    }
+
+    public long stockForSort() {
+        return stock == null ? Long.MAX_VALUE : stock;
+    }
+
+    public long capacityForSort() {
+        return capacity == null ? Long.MAX_VALUE : capacity;
+    }
+
+    /** Whole-block Euclidean distance, or -1 when unknown / cross-world. */
+    public int distanceBlocks() {
+        if (distanceSquared == Long.MAX_VALUE) return -1;
+        return (int) Math.floor(Math.sqrt((double) distanceSquared));
+    }
+}

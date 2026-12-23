@@ -104,6 +104,7 @@ public class Treasury {
             throw new IllegalStateException("Could not create config directory " + configDir, e);
         }
         this.frameworkMod = new HiberniaMod(MOD_ID, VERSION, configDir, logger);
+        io.paradaux.treasury.integration.WorldGuardHook.registerFlag();
 
         try {
             enableEconomy();

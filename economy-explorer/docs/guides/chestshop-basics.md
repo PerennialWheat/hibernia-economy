@@ -1,205 +1,153 @@
 ---
-title: Selling with ChestShops
+title: Using shops
 order: 5
-description: Build a chest shop with a sign so other players can buy from or sell to you automatically — even while you're offline.
+description: Create a container shop with Elements commands, set buy and sell prices, and trade with other players even while offline.
 ---
 
-# Selling with ChestShops
+# Using shops
 
-A **ChestShop** is a chest with a sign on it that buys or sells items automatically.
-Once it's set up, other players trade with it on their own — you get paid (or stocked)
-even when you're offline.
+An **Elements shop** is a chest, barrel or other supported container that buys and/or sells
+items automatically. Once set up, other players trade with it through a chest menu and you get
+paid (or stocked) even while you're offline. Sales settle through
+[Treasury](/docs/reference/treasury).
 
 ## What you need
 
-- A **container** — a chest (or a double chest, barrel, etc.).
-- The items you want to sell, placed inside it.
-- A **sign**, placed against the container.
+- A **container** — a chest, barrel or another supported storage block.
+- The items you want to sell, or space to buy items into.
+- The block must be somewhere you're allowed to create a shop (inside your claim if claim
+  checking is on, and inside a WorldGuard region if the server gates shops).
 
-## The four sign lines
+## Create the shop
 
-A shop sign has exactly four lines, and the order matters:
+Look at the container and run:
 
 ```text
-Steve          ← line 1: your name (the shop owner)
-64             ← line 2: how many items per trade
-100 : 90       ← line 3: the price — buy and/or sell
-DIAMOND        ← line 4: the item
+/shop create buy     # customers buy from you
+/shop create sell    # customers sell to you
+/shop create both    # both directions
 ```
 
-| Line | What goes here |
+The creation mode is only a starting point — in the owner screen each item row can have a buy
+price, a sell price, or both. You can rename it with `/shop rename <name>` and open the owner
+screen again later with `/shop manage` while looking at the container.
+
+## Add items and set prices
+
+Run `/shop manage` while looking at your shop.
+
+- **BUY and BOTH shops** pick up item types already in the container (and linked stock vault)
+  as unpriced rows.
+- To add a specific item, hold it and click **Add items**, or shift-click it in your
+  inventory.
+- Click **Edit** on a row to open its pricing screen.
+
+The pricing screen has separate controls:
+
+| Control | What it means |
 |---|---|
-| **1 — Owner** | Your name. Leave it blank and it fills in automatically. |
-| **2 — Quantity** | How many items change hands per trade (e.g. `64` for a stack). |
-| **3 — Price** | What the shop charges and/or pays (see below). |
-| **4 — Item** | The item's name, e.g. `DIAMOND`. Use `?` to fill it from the item in your hand. |
+| **Buy price** | What a customer pays you. Clear it to stop selling that item. |
+| **Sell price** | What you pay a customer. Clear it to stop buying that item. |
+| **Bundle size** | How many items one price quote covers, e.g. 64. |
+| **Daily limit** | Most one player may buy per day; `0` means no limit. |
+| **Wanted** | How many more you will buy. New rows default to **Unlimited**; enter `-` for unlimited or a number to cap it. |
+| **On/off** | Temporarily hide the row from customers. |
+
+Enter `-` to clear a price side. If staff enabled free prices (`trades.allow_free_prices`),
+enter `0` to make that side free.
 
 > [!NOTE]
-> Put the sign on the chest **before** you finish the last line — when you complete a
-> valid sign on a container you own, it becomes a shop.
+> If `trades.block_sell_above_buy` is on (the default), your sell price can't be higher than
+> your buy price — that would let players buy from you and immediately sell back for a profit.
 
-## Setting the price (line 3)
+### Getting paid
 
-The `B` (buy) and `S` (sell) letters set the prices, **from the customer's point of view**:
-
-| You write | What it means |
-|---|---|
-| `B 100` | Players **buy** from you for 100 (your shop **sells** to them) |
-| `S 90` | Players **sell** to you for 90 (your shop **buys** from them) |
-| `100 : 90` | Both — the **first** number is the buy price (100), the **second** is the sell price (90) |
-
-A plain number with no letter (like `100`) makes a **buy-only** shop. The letter can go
-before or after the number. Note that the sell price can't be set higher than the buy
-price.
-
-> [!NOTE]
-> Free shops are disabled in the shipped configuration (`ALLOW_FREE_SHOPS: false`),
-> so `0` or `free` prices are normally rejected. Staff can configure this per server.
-
-You can shorten big numbers with `K` and `M` — `1.5K` is 1,500 and `2M` is 2,000,000.
-
-> [!TIP]
-> A shop that both buys and sells needs enough **items** in the chest to sell, and
-> enough **money** in your balance to buy. Top up whichever side is running low.
+Money moves straight between the customer and your account through Treasury. If you want the
+shop to pay a company or government account instead of you, see
+**[Shops for your firm](/docs/guides/chestshop-business)**. With the default settings, sales tax
+is set by Treasury's `elements.tax-amount`; the owner receives the sale minus tax.
 
 ## Partial trades
 
-Your shop doesn't refuse a trade just because it can't cover the *whole* amount — it
-serves **as much as it can** and charges (or pays) only for that much:
+A trade isn't all-or-nothing. With `trades.partial_fill` on, if a shop can't cover the whole
+amount it serves **as much as it can** and charges or pays only for that amount:
 
-- A customer tries to **buy** a 64-stack but the chest has only 12 left → they get **12**,
-  and pay for 12.
-- A customer wants to buy 64 but only has enough money for **20** → they get **20**.
-- Someone tries to **sell** you 64 but the chest has room for only **30** → you take
-  **30** and pay for 30.
+- A customer tries to buy 64 items but the chest has only 12 left → they get **12** and pay for
+  12.
+- A customer wants 64 items but only has enough money for **20** → they get **20**.
+- Someone tries to sell you 64 items but your chest has room for only **30** → you take **30**
+  and pay for 30.
 
-A side stops completely only when it hits **zero** — nothing left to sell, no room or
-money to buy, or the customer can't afford even a single item.
+A side stops completely only when it hits zero — no stock, no room, no money, or no buyback
+allowance left.
 
 ## Shopping at someone's shop
 
-To trade at a shop, click its sign:
+Right-click a shop container to open its customer screen. Each row with both prices appears
+twice: once with a **Buy** button (you pay the shop) and once with a **Sell** button (the shop
+pays you). Choose an amount, review the confirmation, and confirm. Closing the screen cancels.
 
-- **Right-click** to inspect a purchase in an inventory menu. Hover over the items
-  to inspect their name, lore, and other details, then confirm the displayed quantity
-  and price to **buy**. Close the menu or choose **Cancel** to leave without buying.
-- **Left-click** to **sell** to it.
+If you can't afford the full amount, the partial-trade rule gives you as many items as your
+balance covers. If stock, price, or access changes before you confirm, the trade is rejected —
+open the shop again for a fresh quote.
 
-The [partial-trade](#partial-trades) rule works in your favour as a shopper too: if you
-can't afford a full stack, you'll still get as many as your money covers.
+## Finding shops with /find
 
-If stock, price, quantity, or access changes before confirmation, the purchase may
-be rejected. Click the sign again to review a fresh offer.
-
-## Sell several variations with one sign
-
-Use a literal prefix followed by `*` on the item line, for example `carlton_dry*`.
-It matches item codes beginning with that prefix, ignoring case. For Nexo items,
-matching uses the custom item ID rather than a display alias. Only one trailing
-`*` is supported; `*` alone is not accepted.
-
-Place at least one matching item in the connected container before creating the
-sign. Keep sample items in the container for unlimited admin shops too. The sign's
-quantity and price apply to whichever variation the customer chooses.
-
-Buying opens a menu of matching variations currently in the chest. Selling opens
-matching variations in the customer's inventory. Select one, inspect the exact
-items and price, then confirm. Different names, lore, and other metadata remain
-separate choices; a trade never automatically substitutes another variation.
-
-In the preview, choose **Change quantity** to trade **1×, 2×, 4×, or 8×** the
-sign quantity, or enter a custom item count. For example, a sign offering 2 items
-for $10 lets you choose 3 items for $15. Available shortcuts respect the server's
-maximum trade quantity. The refreshed preview shows the actual quantity and total
-price after stock, balance, and inventory limits; confirm it to complete the trade.
-This works for both buying and selling the selected variation.
-
-The stock counter totals all matching variations. Wildcard shops are currently
-excluded from `/find` and market shop listings, which represent one exact item per
-shop; completed sales still appear in transaction history.
-
-## Check a shop
-
-Look at any shop sign and run:
+Run `/find` while holding an item, or `/find <item>` with a registry id, material name, alias or
+stored item key:
 
 ```text
-/shopinfo
+/find
+/find diamond
+/find minecraft:diamond
+/find create:andesite_alloy
 ```
 
-It tells you who owns it, the item, the quantity, and the prices. Not sure what an item
-is called for line 4? Hold it and run:
+The **Find Shops** menu opens:
 
-```text
-/iteminfo
-```
+- **Buy — cheapest**, **Buy — nearest** and **Sell — best price** apply the matching filters
+  and sort and search immediately.
+- **Fuzzy** includes similar item keys; matches that aren't the exact item show a glint.
+- **Filters** limits results to Buy, Sell or Both shops, and whether empty/full shops appear.
+- **Sorting** chooses up to eight attributes with Off/Ascending/Descending and a priority from
+  0 to 100.
+- **Search** runs the query.
+
+Results are scoped to your current world. Left-click a result to run the transit command
+(`compass transit <x> <y> <z>` by default); right-click runs the GPS command
+(`compass <x> <y> <z>`), or opens the item preview when no right-click command is configured.
+Staff can change these commands and the result icons/templates in
+`config/treasury/find.yml`; see the [Elements shops reference](/docs/reference/chestshop#find-chest-finder).
+
+Sell offers the shop account cannot afford are hidden, so a shop that both buys and sells may
+appear as BUY when its balance is too low to buy from you. A new search checks the balance
+again.
 
 ## Selling custom items
 
-Custom items from the server's item plugin (**Nexo**) trade just like vanilla ones — you
-don't need to do anything special. The easiest way is to let the sign fill the item in
-for you:
+Custom items from other mods trade just like vanilla ones. Hold the exact item when creating a
+row or running `/find`; the item's registry id and data components are its identity. Two stacks
+with different components (different enchantments, names or contents) are separate listings.
 
-1. **Hold the custom item** you want to sell.
-2. Build the sign as usual, and put `?` on **line 4** (the item line).
+## Potions and enchanted books
 
-The `?` reads whatever you're holding, so the correct name lands on the sign automatically.
-If you'd rather type it, hold the item and run `/iteminfo` — it prints the exact name to
-put on line 4 (custom items show a short id or nickname, e.g. `ruby_gem`, rather than a
-vanilla material name).
+Potions, enchanted books and other component-heavy items are ordinary items to Elements. Hold
+the exact item for `/find` or pick it from the shop screen; there is no short sign name to type.
 
-```text
-Steve
-16
-B 500
-ruby_gem       ← a custom item's id, or just use ? while holding it
-```
+## Check a shop
 
-> [!NOTE]
-> Everything else is identical — quantity, buy/sell prices, [partial trades](#partial-trades)
-> and firm ownership all work the same for custom items. Stock the chest with the real
-> custom item (not a plain lookalike); the shop only trades exact matches.
-
-## Selling potions and enchanted books
-
-Potions and enchanted books get a short, readable name on the sign. Hold one and put `?`
-on **line 4**, and the sign fills in a name like these:
-
-```text
-Bk Sharpness V     ← an enchanted book with Sharpness V
-Bk Mending         ← an enchantment with only one level has no numeral
-Pot Swiftness      ← a drinkable potion
-Spl Healing II     ← a splash potion, stronger version
-Lin Regen Ext      ← a lingering potion, longer-lasting version
-Arr Poison         ← a tipped arrow
-```
-
-You can also type the name yourself; capital letters don't matter. `/iteminfo` shows the
-name for whatever you're holding, and the
-[ChestShop reference](/docs/reference/chestshop#potions-and-enchanted-books) lists every
-name.
-
-> [!NOTE]
-> Only plain items get a short name. A book with **more than one enchantment**, a renamed
-> or custom-brewed potion, or a book you **combined on an anvil** shows a code such as
-> `Enchanted Book#Eg` instead, and trades as a separate item from the plain one. Use `?`
-> for those.
+Look at a container and run `/shop manage` (owner) to see stock, prices and trade totals. Use
+`/shop toggle visibility false` to hide a shop from `/find` and the Explorer, or
+`/shop toggle hologram false` to hide the floating item/sign display above it. Customers can
+hide all floating displays for themselves with `/shop toggle preview false`.
 
 ## Want the shop to pay your company?
 
-A shop normally pays the player who built it. To send the money to a **firm account**
-instead, see **[ChestShops for your firm](/docs/guides/chestshop-business)**.
+A shop normally pays the player who built it. To route sales to a **firm account**, see
+**[Shops for your firm](/docs/guides/chestshop-business)**.
 
 ## Where to go next
 
-- Route sales to a business: **[ChestShops for your firm](/docs/guides/chestshop-business)**.
-- Every ChestShop command and the full sign format: the **[ChestShop reference](/docs/reference/chestshop)**.
-
-The `/find` results dialog shows each shop's item preview above the selection
-buttons, including stored names, enchantments and other item details. Older or
-incomplete shop records fall back to the basic material icon; an unreadable icon
-does not prevent selecting the shop. Searches remain scoped to your current world.
-
-SELL offers are hidden from `/find` when the paying account cannot afford the
-advertised batch. A shop offering both BUY and SELL still appears as BUY if it
-cannot afford SELL. Admin shops without a server economy account have unlimited
-funds; those with one use that account’s balance. A new search checks funds again.
+- Route sales to a business: **[Shops for your firm](/docs/guides/chestshop-business)**.
+- Every shop command, permission and config key: the **[Elements shops reference](/docs/reference/chestshop)**.
+- Server shop and WorldGuard settings: **[Shop configuration](/docs/admin/config-chestshop)**.

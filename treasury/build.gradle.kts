@@ -23,6 +23,7 @@ java {
 repositories {
     mavenLocal()
     mavenCentral()
+    maven { url = uri("https://cursemaven.com") }
 }
 
 neoForge {
@@ -51,6 +52,9 @@ dependencies {
     compileOnly(libs.luckperms.api)
     // Elements: Vault API (separate mod installed alongside Treasury). Published to Maven Local.
     compileOnly("com.tac5studios:elements_vault:1.0.2")
+    // Optional soft dependencies for the WorldGuard region companion.
+    compileOnly("curse.maven:worldguard-neoforge-1706897:8944941")
+    compileOnly("curse.maven:worldedit-225608:5830452")
 }
 
 // ModDev pins the Minecraft 1.21.1 dependency set (slf4j/log4j etc.) strictly on

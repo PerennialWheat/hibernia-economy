@@ -1,247 +1,140 @@
 ---
-title: ChestShop configuration
+title: Shop configuration
 order: 13
-description: ChestShop trade rules, sales-tax rates, integrations, and recovery evidence.
+description: Elements shop trade rules, prices, server shops, Treasury settlement and WorldGuard settings.
 ---
 
-# ChestShop configuration
+# Shop configuration
 
-ChestShop's settings live in `plugins/ChestShop/config.yml`. It's a large upstream file;
-below are the main operating settings and their shipped defaults. Check your tenant's
-files for effective values. `/chestshop reload` (alias `/cs reload`) refreshes
-configuration; installing or changing optional integration plugins needs a restart.
+Elements shops are configured by **Elements: Economy** (`config/elements_economy/`), with
+settlement, `/find` and the shop registry owned by **Treasury** (`config/treasury/`). The old
+ChestShop `plugins/ChestShop/config.yml` and sign files are not used.
 
 > [!IMPORTANT]
-> **ChestShop sets the rate; Treasury collects the tax.** Set `TAX_AMOUNT` for
-> ordinary shops and `SERVER_TAX_AMOUNT` for admin/server counterparties in this
-> file. Values are **percentages** (`5` means 5%), both default to `0`.
-> Treasury's `government.tax-income-account` selects the destination; Treasury's
-> source-income-tax settings do not set this sales-tax rate.
+> **Elements sets the trade rules; Treasury collects the tax.** Set `elements.tax-amount` and
+> `elements.server-tax-amount` in `config/treasury/config.yml` (percentages; `5.0` = 5%). Both
+> default to `0`. Treasury's `government.tax-income-account` selects the destination.
 
-Tax is deducted from the money recipient after the primary trade commits. It is
-best-effort: a tax failure logs a warning but does not undo the purchase. The
-market record contains the tax actually collected. The current Treasury adapter
-checks the initiating player's `ChestShop.notax.buy` exemption; do not assume
-`ChestShop.notax.sell` independently exempts a sale.
+## Elements: Economy switches
 
-`SERVER_ECONOMY_ACCOUNT` is also active: it identifies the account backing server
-shops when configured. It must resolve to a known player account;
-`SERVER_ECONOMY_ACCOUNT_UUID` supports explicit identity when name resolution is
-unavailable. Inspect startup warnings and restart after changing that identity.
-Blank uses ChestShop's internal system account for
-unlimited-shop money flows. Verify the recipient and tax with a small staging
-buy and sell after changing these settings.
+`config/elements_economy/features.toml` has master switches and per-feature children. A feature
+turned off disables everything under it; switches marked `(restart)` need a server restart.
 
-## Trade limits & fees
+### Player shops
 
 | Key | Default | What it does |
 |---|---|---|
-| `MAX_SHOP_AMOUNT` | `3456` | **Per-trade cap** — the most items one transaction can move (a double chest of stacks). |
-| `SHOP_CREATION_PRICE` | `0` | Fee to create a shop. `0` = free. |
-| `SHOP_REFUND_PRICE` | `0` | Money refunded when a shop sign is destroyed. |
-| `PRICE_PRECISION` | `2` | Max decimal places allowed on prices. |
+| `player_shops.enabled` | `true` | Turn player shops on or off. |
+| `player_shops.create_buy` / `create_sell` / `create_both` | `true` | Allow `/shop create buy`, `sell` and `both`. |
+| `player_shops.manage` / `rename` / `remove` | `true` | Allow owners to manage, rename and remove their shops. |
+| `player_shops.protection` | `true` | Only the owner (or staff with `economy.shop.bypass`/`others`) can open or break a shop container. |
+| `player_shops.daily_limits` | `true` | Owners can set a per-player daily purchase limit. |
+| `player_shops.sale_alerts` | `true` | Tell owners when a shop makes a sale. |
+| `player_shops.item_display` / `sign` | `true` | Show the floating item / text sign above shops. |
+| `player_shops.claim_check` | `false` | Only allow shops inside the player's own claim (when a claim mod is installed). |
+| `player_shops.rank_limits` | `true` | Limit shop count per rank. |
 
-> [!NOTE]
-> The upstream per-item `priceLimits.yml` and discount systems were removed from
-> this fork. Old files and `ChestShop.nolimit.*` nodes do not enforce or bypass
-> a native price-cap policy. The sell-above-buy check below remains active.
-
-## Trade rules
-
-| Key | Default | What it does |
-|---|---|---|
-| `BLOCK_SHOPS_WITH_SELL_PRICE_HIGHER_THAN_BUY_PRICE` | `true` | Blocks shops where sell > buy (anti money-printing). **Keep on.** |
-| `ALLOW_PARTIAL_TRANSACTIONS` | `true` | Lets a trade scale down when funds/items/space are short rather than failing. |
-| `REVERSE_BUTTONS` | `false` | Swaps clicks: left-click buys, right-click sells. (Default: right=buy, left=sell.) |
-| `SHIFT_SELLS_IN_STACKS` | `false` | Shift-click trades in 64-stacks. |
-| `SHIFT_SELLS_EVERYTHING` | `false` | Shift-click trades all matching items at once. |
-| `SHOP_INTERACTION_INTERVAL` | `250` | Anti-spam cooldown between sign uses (ms). |
-| `IGNORE_CREATIVE_MODE` | `true` | Blocks creative-mode players from trading. **Keep on.** |
-| `ALLOW_FREE_SHOPS` | `false` | Reject free/zero-price shops when disabled. |
-| `USE_STOCK_COUNTER` | `false` | Show stock counts on shop signs. Hopper transfers also keep `/find` stock current whether or not this is on. |
-| `HOPPER_STOCK_REFRESH_INTERVAL_TICKS` | `100` | Wait from the first hopper change before recounting stock for the sign and `/find` (about five seconds at 20 TPS). Batches drain across ticks, with at most 32 normal and 32 recovery containers per tick and separate 0.5 ms soft budgets. Values below 1 use 1; reload applies the interval to pending work. |
-| `ALLOW_AUTO_ITEM_FILL` | `true` | Allows `?` on the item line to fill from the held item. |
-| `EXCLUDED_ITEM_ATTRIBUTES` | `[]` | Item-data attributes ignored when deciding whether two items are the same. It applies to **every** item, not just one kind. `[repair-cost]` makes anvil-combined items trade as their plain equivalents, so a combined enchanted book also gets the plain book's [short sign name](/docs/reference/chestshop#potions-and-enchanted-books); buyers can then receive a book that costs more levels to apply. While a container holds both versions, the purchase preview is refused rather than show one and hand over the other. |
-
-## Admin shops & naming
+### Trade rules
 
 | Key | Default | What it does |
 |---|---|---|
-| `ADMIN_SHOP_NAME` | `Admin Shop` | The owner-line text that marks a sign as an unlimited admin shop. |
-| `FORCE_UNLIMITED_ADMIN_SHOP` | `false` | Makes admin shops unlimited even with a container attached. |
-| `TAX_AMOUNT` / `SERVER_TAX_AMOUNT` | `0` / `0` | Sales-tax percentages for ordinary / admin-server counterparties. |
-| `SERVER_ECONOMY_ACCOUNT` | *(empty)* | Optional server-shop account; blank uses the internal system account. |
-| `GOVERNMENT_SHOP_BLOCKED_ACCOUNTS` | `starting-balances`, `GovernmentFines`, `TreasuryIngest` | Government accounts that can never own a `G:` shop, whatever the creator's permissions. Use it for Treasury system accounts that create or absorb money. Names are case-insensitive. |
+| `trades.partial_fill` | `false` (shipped config often enables it) | Scale a trade down to what stock, space, funds or the shop's spending limit can cover. |
+| `trades.block_sell_above_buy` | `true` | Reject a row whose sell price is higher than its buy price. **Keep on.** |
+| `trades.allow_free_prices` | `false` | Allow a buy or sell price of `0`. Free trades move items with no ledger entry and no tax. |
 
-## Protection
+### Server shops
 
 | Key | Default | What it does |
 |---|---|---|
-| `USE_BUILT_IN_PROTECTION` | `true` | ChestShop's own chest-destruction protection. Keep on. |
-| `TURN_OFF_SIGN_PROTECTION` | `false` | **Leave `false`** — `true` lets anyone destroy others' shop signs. |
-| `TURN_OFF_HOPPER_PROTECTION` | `false` | **Leave `false`** — `true` lets hoppers siphon shop chests. |
-| `ALLOW_LEFT_CLICK_DESTROYING` | `true` | Owner left-clicking their own sign starts breaking it. |
-| `REMOVE_EMPTY_SHOPS` | `false` | Auto-destroys a shop's sign when it runs empty. |
+| `server_shops.enabled` | `true` | Turn server shops on or off. |
+| `server_shops.create` / `edit` / `delete` | `true` | Allow staff to create, edit and delete server shops. |
+| `server_shops.open_command` | `true` | Allow `/shop open <name>`. |
+| `server_shops.npc_hook` / `villager` / `block` | `true` | Allow server shops to open from NPCs, villagers or linked blocks. |
+| `server_shops.stock_limits` | `false` | Enable sellable stock limits and refills. Buyback allowance (`wanted`) is separate and defaults to unlimited. |
+| `server_shops.rank_prices` | `false` | Allow per-rank price overrides on either side. |
 
-## Region gating
+### Stock vaults and API
 
-`WORLDGUARD_INTEGRATION`, `GRIEFPREVENTION_INTEGRATION` and their related flags
-control optional claim/region restrictions. `REDPROTECT_INTEGRATION` is not a
-supported setting in this fork. Check the installed
-plugins and your tenant configuration before changing them; normal build permissions
-and add-on restrictions can still reject shop creation or trades.
+`stock_vaults.enabled`, `link`, `auto_restock`, `overflow_sales` and `restock_after_sale` control
+Create item vaults linked to shops. `api.enabled`, `api.read`, `api.write`, `api.events`,
+`api.external_backends` and `api.named_accounts` control the Elements: Vault registry, sale
+hooks and account backend.
 
-With `WORLDGUARD_INTEGRATION: true`, `WORLDGUARD_ONLY_IN_REGION` defaults to
-`true`: shops still require a region, as in earlier fork versions. Set it to
-`false` to permit shops outside regions while respecting explicit `allow-shop`
-denials. `WORLDGUARD_USE_FLAG: true` takes precedence and requires an explicit
-`allow-shop: allow`; a missing region manager cannot grant that permission.
-`WORLDGUARD_USE_PROTECTION` independently retains WorldGuard chest/use protection.
-PlotSquared is not an integrated protection provider in this fork.
+## Elements: Economy shop settings
 
-## Editing shop signs
-
-Submitting unchanged text does not charge a fee or recreate the shop. A successful
-front-side edit retires the old shop, refunds its old owner according to
-`SHOP_REFUND_PRICE`, and registers the replacement; the editor pays the configured
-`SHOP_CREATION_PRICE`. The editor needs enough funds for that fee before any refund.
-Rejected replacements keep the existing sign and listing. Replacing a shop with
-ordinary text removes the shop and applies the normal removal refund.
-
-## Custom items (Nexo)
-
-Support for **Nexo** custom items is **built into ChestShop** — no companion plugin is
-needed (this was previously a separate `NexoUtilities` plugin). ChestShop hooks Nexo
-automatically when it's present (`Nexo` is a softdepend); the integration classes stay
-dormant when it isn't. ItemsAdder items are also recognised (by their persistent-data id).
-
-Configuration lives in `plugins/ChestShop/nexo.yml`, generated on first run:
+`config/elements_economy/shops.toml`:
 
 | Key | Default | What it does |
 |---|---|---|
-| `aliases.<name>` | *(example)* | Map a short **alias → nexo id** (e.g. `bnug: bunny_nugget`), or an **`ItemName#code` → alias** for a specific variant. Players can then type the alias on the item line. |
-| `display.preferAlias` | `true` | Prefer showing a configured alias over the raw id on signs. |
-| `display.fallbackFormat` | `%s` | Sign text when no alias applies. **Keep `%s`** — it writes the **bare id**. ChestShop's item-line pattern rejects colons, so a `nexo:%s` form would fail sign validation and the shop wouldn't create. |
-| `display.signMaxChars` | `15` | Max characters an alias may use before falling back to the id. |
-| `input.acceptBareIds` | `true` | Accept a bare nexo id on the item line (no `nexo:` prefix). **Keep on** — it's what lets bare ids from `fallbackFormat: %s` round-trip. |
-| `input.supportItemsAdder` | `true` | Also detect ItemsAdder items. |
+| `player_shops.default_limit` | `5` | Shops each player can own (`-1` = no limit). |
+| `player_shops.rank_limits` | `[]` | Per-rank limits, e.g. `vip=10`. |
+| `player_shops.create_fee` | `100` | Cost to create a shop when `create_fee` is enabled. |
+| `player_shops.name_max_length` | `32` | Longest shop name. |
+| `player_shops.use_distance` | `8` | How far a player can move from a shop before its screen closes. |
+| `display.*` | — | Floating item/sign scale, cycle time, name/background and default preview visibility. |
+| `stock_vaults.vault_range` | `64` | Furthest linked shop from its vault. |
+| `stock_vaults.restock_below` | `16` | Refill a shop item below this count. |
+| `stock_vaults.restock_seconds` | `10` | Seconds between restock checks. |
 
-> [!NOTE]
-> Players don't touch `nexo.yml` — they just hold the item and use `?`, or type its id.
-> Aliases are an admin convenience for nicer/shorter sign text. See
-> [Selling custom items](/docs/guides/chestshop-basics#selling-custom-items).
+## Treasury settings
 
-## DemocracyCraft-specific behaviour (not config)
+`config/treasury/config.yml`, under `elements:`:
 
-These are fork behaviours with no config key — worth knowing they exist:
+| Key | Default | What it does |
+|---|---|---|
+| `tax-amount` | `0` | Sales-tax percentage on player shop sales. |
+| `server-tax-amount` | `0` | Sales-tax percentage on server shop sales. |
+| `server-economy-account` | `""` | Account funding/receiving server shop trades (player name, government account name, `#<base36 id>` or `account:<id>`). Empty uses the shared system account. |
+| `system-account-name` | `ChestShop System` | Display name of the shared SYSTEM account. |
+| `allow-free-prices` | `false` | Mirror of `trades.allow_free_prices`: syncs zero-price offers and shows them in `/find`. |
 
-- **Treasury is the backend** — every trade moves money through Treasury; ChestShop stores
-  no balances.
-- **Firm shops** — a `B:<code>` owner line routes a shop to a Treasury business account,
-  gated by the firm’s `chestshop.create`, `chestshop.destroy` and `chestshop.stock` permissions. Legacy `b:<FirmName>` signs self-heal
-  to the new format on first trade.
-- **Native custom items** — Nexo/ItemsAdder support is compiled into ChestShop (see
-  [Custom items](#custom-items-nexo)); no separate bridge plugin required.
-- **Market analytics** — every trade is recorded to Treasury's market API, which is what
-  feeds this Explorer's Market pages. On whenever the API is present.
+Treasury records every trade in `chestshop_sale` and keeps the live shop registry in
+`chestshop_shop`; the Explorer reads those tables. Each shop row carries a deterministic
+`world_uuid` derived from the dimension key (`UUID.nameUUIDFromBytes("elements_economy:dimension:" +
+dimensionKey)`), so two worlds with the same legacy name never mix in `/find` or previews.
 
-## Failed trade recovery evidence
+## /find presentation
 
-If settlement fails and ChestShop cannot return the goods (including an inventory
-exception), the trade is cancelled and a warning identifies its `tradeId`.
-ChestShop commits a recovery row to `plugins/ChestShop/users.db`, in
-`trade_recovery`, independently of normal sale logging. Keep this database in
-server backups; these rows are retained until an operator archives them.
+`config/treasury/find.yml` controls result icons, names, lore and click commands, and
+`config/treasury/find-aliases.yml` maps typed aliases to item codes. Both files are re-read when
+`/find` runs. See the [Elements shops reference](/docs/reference/chestshop#find-chest-finder)
+for every key and placeholder.
 
-To inspect outstanding evidence with SQLite:
+## WorldGuard
 
-```sql
-SELECT id, trade_id, recorded_at, evidence FROM trade_recovery ORDER BY id;
-```
-
-`recorded_at` is UTC. The versioned YAML evidence contains the player and owner
-UUIDs/names, buy/sell direction, unlimited-shop flag, exact price, sign world and
-coordinates when available, and Bukkit item snapshots with amounts and metadata.
-A known settlement transaction ID and reversal exception are included when
-available. Rows are evidence of failed attempts, not proof of a specific loss or
-an instruction to refund. Compare the inventories and Treasury ledger before
-manually reconciling; ChestShop does not automatically retry or compensate.
-
-If SQLite cannot save the record, an error includes the trade ID and serialized
-evidence in the server log. Preserve that log for manual investigation.
-
-### WorldEdit, FAWE and WorldGuard
-
-WorldEdit and FastAsyncWorldEdit are optional. Completed edits reconcile affected
-shop signs with Treasury: removed signs disappear from `/find` and lose their
-previews; pasted or restored shop signs are registered again. Cleanup is drained
-on the server thread in batches of at most 256 positions per second. If a chunk
-unloads first, cleanup waits for it to load; it never force-loads chunks. After a
-server restart interrupts pending cleanup, use `/chestshop resync <chunks>` on loaded chunks.
-
-With WorldGuard installed, `%region-name%` is available in these plain-text
-`config.yml` templates (no PlaceholderAPI required):
+When the WorldGuard NeoForge mod is installed, Treasury can gate shop creation and use:
 
 ```yaml
-FIND_LOCATION_FORMAT: '%region-name% %world%: %x%, %y%, %z%'
-PREVIEW_NAME_FORMAT: '%region-name%'
+elements:
+  worldguard:
+    enabled: false          # gate shop creation on regions
+    only-in-region: true    # require any non-global region
+    use-flag: false         # require allow-shop: allow instead of just any region
+    use-protection: true    # respect WorldGuard build / chest-access protection on shop use
 ```
 
-The defaults keep coordinate-only `/find` labels and unnamed item previews.
-`%region-name%` uses the highest-priority applicable region ID, breaking ties by
-alphabetical ID. It is empty outside regions, for unavailable worlds, or without
-WorldGuard. The global region is excluded. Region names work independently of
-WorldGuard's ChestShop protection settings. Templates also support `%world%`,
-`%x%`, `%y%` and `%z%`; values are literal text, not formatting markup.
+With `enabled: true`, `only-in-region: true` requires a non-global region; set it to `false` to
+allow shops outside regions while respecting `allow-shop: deny`. With `use-flag: true`, a region
+must explicitly set `allow-shop: allow`; a missing region manager cannot grant it.
+`use-protection: true` denies opening, trading, managing or breaking a shop when the player
+lacks WorldGuard build or chest-access permission there; region bypass still works.
+`%region-name%` in `find.yml` uses the highest-priority non-global region id.
 
-## Legacy add-ons and finder settings
+## Permissions
 
-The fork exposes the legacy entry points used by BoltChestShop, Utilities,
-VaultStorage, BreweryX and WorldGuardExtraFlags. Keep Utilities installed if
-you rely on its `shop.buy.<id>` / `shop.sell.<id>` policy and traded-item refresh.
+Elements nodes use the `economy.` prefix and go through NeoForge's permission API. The main
+shop nodes are `economy.shop.create.buy`, `economy.shop.create.sell`,
+`economy.shop.create.both`, `economy.shop.manage`, `economy.shop.rename`,
+`economy.shop.remove`, `economy.shop.others`, `economy.shop.bypass`,
+`economy.shop.nolimit`, and `economy.servershop.use`/`create`/`edit`/`delete`.
+`ChestShop.find` gates `/find`; `ChestShop.admin` gates admin compatibility commands such as
+`/chestshop toggle`; `ChestShop.notax.buy` exempts the initiating player from sales tax.
 
-`plugins/ChestShop/find.yml` imports the old ChestShopDatabase presentation
-settings on first use: buy/sell/both result materials and MiniMessage templates,
-transit/GPS commands, preview scale and default preview visibility. Existing
-native settings win. `/chestshop reload` reloads the file and applies the new scale
-to existing previews without changing player visibility. Navigation commands
-run with the player's permissions. Java results expose both actions; Bedrock
-results use left/right clicks in an inventory menu. Quantity and remaining
-capacity appear in results.
+## Custom and modded items
 
-Java results include **Inspect item** for the stored name, enchantments and other
-metadata. Inventory results offer it on shift-right-click, or ordinary right-click
-when no right-click navigation command is configured. An empty left-click command
-disables transit; an empty right-click command selects inspection. Back returns
-to the same result page.
-
-### Search aliases
-
-`plugins/ChestShop/find-aliases.yml` imports
-`plugins/ChestShopDatabase/item-code-groupings.yml` once when the native file is
-absent. These aliases affect typed finder searches only; they do not change sign
-codes or item identity and are separate from `nexo.yml` aliases:
-
-```yaml
-groupings:
-  - item-code: DIAMOND
-    aliases: [diamonds, diamond_gem]
-```
-
-Use actual registry item codes. Alias matching is case-insensitive and codes with
-spaces remain supported. Back up the file, edit and run `/chestshop reload`.
-Malformed/conflicting entries reject the replacement alias map; inspect the error,
-restore the previous file and reload. Test both alias and original code, including
-an unknown alias. Item-code suggestions refresh every 30 seconds; new codes may
-not appear immediately. Native search ranks all matching shops before applying
-filters/sorting, rather than limiting candidates to the query API's default 500.
-
-Migrate effective legacy `csdb.*` permissions and explicit denials to the native
-nodes, including `ChestShop.find`. Command aliases do not migrate permissions.
-
-At startup, missing nonblank Utilities aliases merge into `ChestShop/nexo.yml`
-without replacing native aliases. Keep both original item databases and Nexo
-definitions during cutover. `/chestshop importpreferences` imports missing player
-preview choices from `legacy-preferences.jsonl`, preserving native choices.
-See the repository's [cutover guide](https://github.com/ParadauxIO/hibernia-economy/blob/develop/wiki/chestshop-add-on-compatibility.md)
-for exports, plugin ordering and acceptance checks.
+Elements identifies items by registry id plus data components, so modded items and
+component-bearing stacks trade without extra configuration. The Explorer's item icons support
+vanilla textures out of the box and modded textures at `<namespace>/<path>.png` when
+`ITEM_ICON_BASE` points at a mirror that serves them; see
+[Service configuration](/docs/admin/config-services). No ChestShop `nexo.yml` or item-code
+alias files are required for trading.

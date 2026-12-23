@@ -33,12 +33,15 @@ public final class ElementsShopSync {
     private final MarketApi market;
     private final ShopQueryApi shopQuery;
     private final ElementsSaleHandler saleHandler;
+    private final io.paradaux.treasury.internal.model.config.ElementsConfiguration config;
 
-    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ElementsSaleHandler saleHandler) {
+    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ElementsSaleHandler saleHandler,
+                            io.paradaux.treasury.internal.model.config.ElementsConfiguration config) {
         this.api = api;
         this.market = market;
         this.shopQuery = shopQuery;
         this.saleHandler = saleHandler;
+        this.config = config;
     }
 
     public void syncAll() {
@@ -65,9 +68,11 @@ public final class ElementsShopSync {
         if (shop.positions().isEmpty()) return;
         ShopPosition main = shop.positions().get(0);
         String world = ElementsIds.worldName(main.dimension());
+        UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         StockSnapshot stock = registry.stock(shop).orElse(null);
         OwnerFields owner = ownerFields(shop);
+        boolean allowFree = config.isAllowFreePrices();
 
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
@@ -75,12 +80,14 @@ public final class ElementsShopSync {
             if (item.isEmpty()) continue;
             ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
             if (!currentKeys.add(id.itemKey())) continue;
-            BigDecimal price = null;
-            if (shop.open() && offer.enabled() && offer.priced() && offer.price() != null) {
-                price = ElementsIds.amount(offer.price().amount());
+            BigDecimal buyPrice = null;
+            BigDecimal sellPrice = null;
+            if (shop.open() && offer.buyListed(allowFree) && offer.buyPrice() != null) {
+                buyPrice = ElementsIds.amount(offer.buyPrice().amount());
             }
-            BigDecimal buyPrice = shop.type() == com.tac5studios.elementsvault.shop.ShopType.BUY ? price : null;
-            BigDecimal sellPrice = shop.type() == com.tac5studios.elementsvault.shop.ShopType.SELL ? price : null;
+            if (shop.open() && offer.sellListed(allowFree) && offer.sellPrice() != null) {
+                sellPrice = ElementsIds.amount(offer.sellPrice().amount());
+            }
             Integer currentStock = null;
             Integer capacity = null;
             if (!shop.server() && stock != null) {
@@ -94,7 +101,7 @@ public final class ElementsShopSync {
                     world, x, y, z, shop.server(),
                     owner.accountId(), owner.accountType(), null, owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
-                    buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, null));
+                    buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));
         }
         market.setShopVisibility(world, x, y, z, shop.visible());
         market.setShopHologram(world, x, y, z, shop.hologram());

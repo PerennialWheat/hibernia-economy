@@ -1,11 +1,14 @@
-// Resolves a Minecraft material name (Bukkit enum, e.g. "DIAMOND_SWORD",
-// "GRASS_BLOCK") to an item-texture URL. Bukkit names lowercased map to
-// vanilla namespaced ids, which the icon host serves as <id>.png.
+// Resolves a Minecraft item identifier to an item-texture URL.
+//
+// Vanilla materials arrive either as Bukkit-style names ("DIAMOND_SWORD") or as
+// namespaced ids ("minecraft:diamond_sword"); both map to <id>.png on the icon
+// host. Modded items ("create:andesite_alloy") map to <namespace>/<path>.png so
+// a self-hosted ITEM_ICON_BASE mirror can serve modded textures beside vanilla
+// ones. Custom/component variants keep their base item's texture; unknown or
+// malformed identifiers return null and the UI shows a neutral fallback.
 //
 // Base host is configurable via ITEM_ICON_BASE (e.g. to point at a self-hosted
-// sprite mirror); defaults to the public minecraftitemids 64px renders, which
-// cover both items and isometric block renders. Custom/unmapped items return
-// null and the UI shows a neutral fallback.
+// sprite mirror); defaults to the public minecraftitemids 64px renders.
 export const DEFAULT_BASE = 'https://static.minecraftitemids.com/64/';
 
 /** Only HTTPS, credential-free mirrors are trusted; bad config uses the default. */
@@ -20,10 +23,21 @@ export function itemIconBase(): URL {
   return new URL(DEFAULT_BASE);
 }
 
-export function itemIconUrl(material: string | null | undefined, itemCustom?: number): string | null {
-  if (!material || itemCustom) return null;
-  const id = material.toLowerCase().trim();
-  if (!/^[a-z0-9_]+$/.test(id)) return null;
-  const base = itemIconBase().href;
-  return `${base}${id}.png`;
+export function itemIconUrl(material: string | null | undefined, _itemCustom?: number): string | null {
+  if (!material) return null;
+  let id = material.toLowerCase().trim();
+  const hash = id.indexOf('#');
+  if (hash >= 0) id = id.slice(0, hash);
+  if (!id) return null;
+  let path: string;
+  if (id.includes(':')) {
+    const [namespace, ...rest] = id.split(':');
+    const name = rest.join(':');
+    if (!namespace || !name || !/^[a-z0-9_.-]+$/.test(namespace) || !/^[a-z0-9_./-]+$/.test(name) || name.includes('..')) return null;
+    path = namespace === 'minecraft' ? `${name}.png` : `${namespace}/${name}.png`;
+  } else {
+    if (!/^[a-z0-9_]+$/.test(id)) return null;
+    path = `${id}.png`;
+  }
+  return `${itemIconBase().href}${path}`;
 }

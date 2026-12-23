@@ -26,10 +26,9 @@ have not been released. Disbanding keeps the name reserved until an administrato
 explicitly releases it. The server can also reject names through its configured
 blocked-name list.
 
-There is no shared reservation namespace across firms, players, account labels
-and shop aliases. Account labels can repeat; use account IDs to distinguish them.
-Shop aliases have their own uniqueness and permanent reservation rules, described
-in [ChestShops for your firm](/docs/guides/chestshop-business#shop-aliases).
+There is no shared reservation namespace across firms, players and account labels.
+Account labels can repeat; use account IDs to distinguish them. Elements shops are
+owned by account UUIDs; see [Shops for your firm](/docs/guides/chestshop-business#shop-aliases).
 
 ## Create your firm
 
@@ -188,13 +187,11 @@ DIAMOND
 ```
 
 Now every sale routes into that firm account instead of your personal balance. To
-build firm shops, an employee needs the **chestshop.create** permission — the **Supervisor**
-role has it by default, and the firm owner can always build firm shops.
+point an Elements shop at a firm account, staff transfer it with `/shop owner <account-uuid>`.
 
 > [!TIP]
-> See [Selling with ChestShops](/docs/guides/chestshop-basics) for the complete
-> sign walkthrough and [firm shop aliases](/docs/guides/chestshop-business#shop-aliases)
-> for memorable `A:alias` signs.
+> See [Using shops](/docs/guides/chestshop-basics) for the complete shop walkthrough and
+> [Shops for your firm](/docs/guides/chestshop-business) for account-owned shops.
 
 ## Hand the firm to someone else
 

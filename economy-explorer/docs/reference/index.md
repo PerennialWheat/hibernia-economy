@@ -14,8 +14,8 @@ a short note on **what the plugin is and why it exists**, then lists everything 
   balances, transactions, government accounts, and fines.
 - **[Business](/docs/reference/business)** — companies (firms): staff, roles, accounts,
   money, and tax.
-- **[ChestShop](/docs/reference/chestshop)** — automatic sign shops: the sign format and
-  every command.
+- **[Elements shops](/docs/reference/chestshop)** — automatic container shops: pricing,
+  server shops, `/find` and every command.
 - **[Realty](/docs/reference/realty)** — land: buying, renting, offers, auctions, and
   plot management.
 

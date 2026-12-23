@@ -3,6 +3,8 @@ package io.paradaux.treasury.elements;
 import com.google.inject.Inject;
 import com.tac5studios.elementsvault.event.RegisterCurrencyBackendsEvent;
 import com.tac5studios.elementsvault.event.RegisterShopSaleHandlersEvent;
+import com.tac5studios.elementsvault.event.ShopAccessEvent;
+import com.tac5studios.elementsvault.event.ShopCreateEvent;
 import com.tac5studios.elementsvault.event.ShopCreatedEvent;
 import com.tac5studios.elementsvault.event.ShopRemovedEvent;
 import com.tac5studios.elementsvault.event.ShopSaleEvent;
@@ -53,7 +55,7 @@ public final class ElementsBridge {
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
         this.saleHandler = new ElementsSaleHandler(api, accounts, taxApi, groups, config, currency, backend);
-        this.sync = new ElementsShopSync(api, market, shopQuery, saleHandler);
+        this.sync = new ElementsShopSync(api, market, shopQuery, saleHandler, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
@@ -61,6 +63,8 @@ public final class ElementsBridge {
         NeoForge.EVENT_BUS.addListener(this::onShopCreated);
         NeoForge.EVENT_BUS.addListener(this::onShopRemoved);
         NeoForge.EVENT_BUS.addListener(this::onShopUpdated);
+        NeoForge.EVENT_BUS.addListener(this::onShopCreatePolicy);
+        NeoForge.EVENT_BUS.addListener(this::onShopAccessPolicy);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
     }
@@ -117,6 +121,14 @@ public final class ElementsBridge {
 
     private void onShopUpdated(ShopUpdatedEvent event) {
         sync.syncShopById(event.shop().source(), event.shop().id());
+    }
+
+    private void onShopCreatePolicy(ShopCreateEvent event) {
+        io.paradaux.treasury.integration.WorldGuardHook.onShopCreate(event, config);
+    }
+
+    private void onShopAccessPolicy(ShopAccessEvent event) {
+        io.paradaux.treasury.integration.WorldGuardHook.onShopAccess(event, config);
     }
 
     // ---------- sales ----------

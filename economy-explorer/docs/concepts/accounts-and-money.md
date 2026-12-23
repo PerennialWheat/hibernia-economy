@@ -28,8 +28,8 @@ Access comes from each person's role in the firm and applies to all of its accou
 - Staff with `money.authorize` are members and **authorizers**, which only adds something on
   an account set to require authorization.
 
-A firm account can also be the owner of a
-**[ChestShop](/docs/guides/chestshop-business)**, so shop sales pay the company
+A firm account can also be the owner of an
+**[Elements shop](/docs/guides/chestshop-business)**, so shop sales pay the company
 directly.
 
 ## Government accounts

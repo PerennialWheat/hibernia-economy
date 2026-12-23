@@ -42,39 +42,38 @@ Check these:
 
 See [Government salaries](/docs/guides/salaries) for the full rules.
 
-## ChestShops
+## Elements shops
 
 ### My shop isn't selling (or buying).
 
 - **Selling to players:** the chest must actually contain the item, in stock.
-- **Buying from players:** the shop owner (you, or the firm account) must have enough
-  **money** to pay.
+- **Buying from players:** the shop owner (you, or the firm/government account) must have
+  enough **money** to pay, and the row needs a sell price and buyback allowance.
 - A shop that's *low* on either still trades a **[partial amount](/docs/guides/chestshop-basics#partial-trades)** —
   it only stops entirely when a side hits zero. So "nothing happens at all" usually means
-  an empty chest, a broke owner, or a wrong item/price on the sign.
-- Stand in front of the sign and run `/shopinfo` to check the owner, item, and prices.
+  an empty chest, a broke owner, or a cleared price side.
+- Look at the container and run `/shop manage` to check stock, prices and on/off switches.
 
-See [Selling with ChestShops](/docs/guides/chestshop-basics).
+See [Using shops](/docs/guides/chestshop-basics).
 
-### Can I sell custom (Nexo) items in a shop?
+### Can I sell custom or modded items in a shop?
 
-Yes — custom items work exactly like vanilla ones. Hold the item and put `?` on the item
-line (line 4), or run `/iteminfo` while holding it to see the name to type. Stock the
-chest with the real custom item. See
+Yes — custom and modded items work exactly like vanilla ones. Hold the exact item and run
+`/shop manage` to add it or `/find` to search for it. The item's registry id and components
+are its identity. See
 [Selling custom items](/docs/guides/chestshop-basics#selling-custom-items).
 
 ### How do I sell potions or enchanted books?
 
-Hold the item and put `?` on the item line (line 4). Plain potions and single-enchantment
-books get a short name such as `Spl Healing II` or `Bk Sharpness V`; anything else gets a
-`Name#code`. See
-[Selling potions and enchanted books](/docs/guides/chestshop-basics#selling-potions-and-enchanted-books).
+Hold the exact item when adding a row or running `/find`. Component-heavy items are ordinary
+items to Elements; there is no short sign name to type. See
+[Potions and enchanted books](/docs/guides/chestshop-basics#potions-and-enchanted-books).
 
 ### How do I make a shop pay my company instead of me?
 
-Put the firm account's **shop code** (like `B:16`, from `/business account list`) on the
-top line of the sign. Full steps:
-[ChestShops for your firm](/docs/guides/chestshop-business).
+Staff with `economy.shop.others` transfer the shop to the firm or government account UUID
+with `/shop owner <account-uuid> <display name>`. Full steps:
+[Shops for your firm](/docs/guides/chestshop-business).
 
 ## Businesses
 

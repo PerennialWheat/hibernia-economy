@@ -47,9 +47,9 @@ Step-by-step walkthroughs for the things players actually do:
 - **[Business accounts & money](/docs/guides/business-accounts)** — fund, split, and
   spend a firm's money.
 - **[Direct debits](/docs/guides/direct-debits)** — agree to payments, set a limit or cancel an agreement.
-- **[Selling with ChestShops](/docs/guides/chestshop-basics)** — build a shop sign.
-- **[ChestShops for your firm](/docs/guides/chestshop-business)** — route sales to a
-  business account.
+- **[Using shops](/docs/guides/chestshop-basics)** — create a container shop with `/shop create`.
+- **[Shops for your firm](/docs/guides/chestshop-business)** — route sales to a
+  business or government account.
 - **[Government accounts](/docs/guides/government-accounts)** — department accounts and
   fines.
 - **[Government API keys](/docs/guides/government-api-keys)** — give an app access to one department account.
@@ -70,7 +70,7 @@ What each plugin is, who made it, and every command it provides:
   balances, transactions, government accounts, fines.
 - **[Business](/docs/reference/business)** — companies: firms, staff, roles, accounts,
   money, tax.
-- **[ChestShop](/docs/reference/chestshop)** — automatic sign shops and their commands.
+- **[Elements shops](/docs/reference/chestshop)** — automatic container shops, `/find` and their commands.
 - **[Realty](/docs/reference/realty)** — land: buying, renting, offers, and auctions.
 
 ## Concepts

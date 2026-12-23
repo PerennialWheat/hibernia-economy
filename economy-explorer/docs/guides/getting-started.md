@@ -68,6 +68,6 @@ This hands you a link to a downloadable file of your history.
 
 - Thinking bigger? **[Set up a business](/docs/guides/setting-up-a-business)** to trade
   under a company with shared accounts and staff.
-- Want to sell items automatically? **[Build a ChestShop](/docs/guides/chestshop-basics)**.
+- Want to sell items automatically? **[Create a shop](/docs/guides/chestshop-basics)**.
 - Looking for a home or plot? **[Buy or rent property](/docs/guides/property-realty)**.
 - Every money command in one place: the **[Treasury reference](/docs/reference/treasury)**.

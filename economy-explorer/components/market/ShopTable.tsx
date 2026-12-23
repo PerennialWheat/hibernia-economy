@@ -52,11 +52,19 @@ export function ShopTable<R extends ShopTableRow>({ id, label, shops, mapBase, s
     ...extra,
     {
       key: 'buy', header: 'Buy, per item', numeric: true,
-      cell: (s) => s.buy_price === null ? <span className="muted">—</span> : formatShopPrice(shopUnitPrice(s.buy_price, s.batch_qty)),
+      cell: (s) => {
+        const unit = shopUnitPrice(s.buy_price, s.batch_qty);
+        if (s.buy_price === null) return <span className="muted">—</span>;
+        return unit === 0 ? <span className="muted">Free</span> : formatShopPrice(unit);
+      },
     },
     {
       key: 'sell', header: 'Sell, per item', numeric: true,
-      cell: (s) => s.sell_price === null ? <span className="muted">—</span> : formatShopPrice(shopUnitPrice(s.sell_price, s.batch_qty)),
+      cell: (s) => {
+        const unit = shopUnitPrice(s.sell_price, s.batch_qty);
+        if (s.sell_price === null) return <span className="muted">—</span>;
+        return unit === 0 ? <span className="muted">Free</span> : formatShopPrice(unit);
+      },
     },
     {
       key: 'stock', header: direction === 'buy' ? 'Stock' : 'Space', secondary: true,

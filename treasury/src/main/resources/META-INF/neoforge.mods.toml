@@ -35,3 +35,17 @@ type = "optional"
 versionRange = "[1.0,)"
 ordering = "AFTER"
 side = "BOTH"
+
+[[dependencies.treasury]]
+modId = "worldguard"
+type = "optional"
+versionRange = "[7.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.treasury]]
+modId = "worldedit"
+type = "optional"
+versionRange = "[7.3,)"
+ordering = "AFTER"
+side = "BOTH"

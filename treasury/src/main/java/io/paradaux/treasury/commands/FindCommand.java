@@ -10,37 +10,37 @@ import io.paradaux.hibernia.framework.commander.annotations.Route;
 import io.paradaux.hibernia.framework.commander.annotations.Sender;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.treasury.api.ShopQueryApi;
-import io.paradaux.treasury.api.market.ShopResult;
-import io.paradaux.treasury.api.market.ShopSearchQuery;
 import io.paradaux.treasury.elements.ElementsIds;
 import io.paradaux.treasury.elements.ElementsItemMapper;
 import io.paradaux.treasury.elements.ShopToggleService;
-import net.minecraft.ChatFormatting;
+import io.paradaux.treasury.find.FindController;
+import io.paradaux.treasury.find.FindState;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * {@code /find} - search the live shop registry for shops trading an item. NeoForge port:
- * results are sent as chat lines (no dialog API on 1.21.1).
+ * {@code /find} - search the live shop registry for shops trading an item and open the chest
+ * finder (main screen, filters, sorting, results and preview). With no argument it uses the item
+ * in the player's main hand; {@code /find <item>} resolves a registry id, a material name, an
+ * alias or a stored shop item key.
  */
 @Command("find")
 @Permission("ChestShop.find")
 public final class FindCommand implements CommandHandler {
 
+    private final FindController controller;
     private final ShopQueryApi shopQuery;
     private final ShopToggleService toggles;
 
     @Inject
-    public FindCommand(ShopQueryApi shopQuery, ShopToggleService toggles) {
+    public FindCommand(FindController controller, ShopQueryApi shopQuery, ShopToggleService toggles) {
+        this.controller = controller;
         this.shopQuery = shopQuery;
         this.toggles = toggles;
     }
@@ -50,11 +50,11 @@ public final class FindCommand implements CommandHandler {
     public void held(@Sender ServerPlayer player) {
         ItemStack item = player.getMainHandItem();
         if (item.isEmpty()) {
-            player.sendSystemMessage(Component.literal("Hold an item or use /find <item>."));
+            controller.send(player, "find.need-item");
             return;
         }
         ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
-        search(player, id.itemKey(), false, id.itemName());
+        open(player, item.copyWithCount(1), id.itemKey(), item.getHoverName().getString());
     }
 
     @Route("<item>")
@@ -65,19 +65,15 @@ public final class FindCommand implements CommandHandler {
             held(player);
             return;
         }
-        ResourceLocation rl = ResourceLocation.tryParse(text.toLowerCase());
-        if (rl != null && BuiltInRegistries.ITEM.containsKey(rl)) {
-            ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(rl));
-            ElementsItemMapper.Identity id = ElementsItemMapper.identity(stack);
-            search(player, id.itemKey(), false, id.itemName());
+        controller.presentation().reload();
+        controller.aliases().reload();
+        String code = controller.aliases().normalize(text);
+        Resolved resolved = resolve(code);
+        if (resolved == null) {
+            controller.send(player, "find.unknown-item", "code", code);
             return;
         }
-        List<String> keys = shopQuery.matchingItemKeys(text, 10);
-        if (!keys.isEmpty()) {
-            search(player, keys.get(0), false, text);
-        } else {
-            search(player, text, true, text);
-        }
+        open(player, resolved.stack(), resolved.key(), code);
     }
 
     @Route("toggle visibility <visible>")
@@ -98,50 +94,54 @@ public final class FindCommand implements CommandHandler {
         toggles.preview(player, visible);
     }
 
-    private void search(ServerPlayer player, String key, boolean fuzzy, String display) {
-        String world = ElementsIds.worldName(player.level().dimension());
-        List<ShopResult> rows;
-        try {
-            rows = shopQuery.searchShops(ShopSearchQuery.builder()
-                    .itemKey(key)
-                    .fuzzy(fuzzy)
-                    .world(world)
-                    .allMatches(true)
-                    .build());
-        } catch (RuntimeException ex) {
-            player.sendSystemMessage(Component.literal("Shop search failed."));
-            return;
-        }
-        if (rows.isEmpty()) {
-            player.sendSystemMessage(Component.literal("No shops found for " + display + "."));
-            return;
-        }
-        int qx = player.blockPosition().getX(), qy = player.blockPosition().getY(), qz = player.blockPosition().getZ();
-        List<ShopResult> sorted = rows.stream()
-                .sorted(Comparator.comparingLong((ShopResult r) -> dist(r, qx, qy, qz))
-                        .thenComparing(r -> r.buyPrice() == null ? BigDecimal.valueOf(Long.MAX_VALUE) : r.buyPrice()))
-                .limit(15)
-                .toList();
-        player.sendSystemMessage(Component.literal("Shops for " + display + " (" + rows.size() + "):").withStyle(ChatFormatting.AQUA));
-        for (ShopResult r : sorted) {
-            String owner = r.adminShop() ? "Admin Shop" : (r.ownerName() == null ? "?" : r.ownerName());
-            String buy = r.buyPrice() == null ? "-" : money(r.buyPrice(), r.batchQty());
-            String sell = r.sellPrice() == null ? "-" : money(r.sellPrice(), r.batchQty());
-            String stock = r.adminShop() ? "unlimited" : (r.currentStock() == null ? "?" : Integer.toString(r.currentStock()));
-            String space = r.adminShop() ? "unlimited" : (r.estimatedCapacity() == null ? "?" : Integer.toString(r.estimatedCapacity()));
-            String line = String.format("%s | buy %s / sell %s | stock %s space %s | %s %d, %d, %d",
-                    owner, buy, sell, stock, space, r.world(), r.signX(), r.signY(), r.signZ());
-            player.sendSystemMessage(Component.literal(line));
-        }
+    private void open(ServerPlayer player, ItemStack stack, String key, String display) {
+        FindState state = new FindState(
+                stack,
+                key,
+                display,
+                ElementsIds.worldName(player.level().dimension()),
+                ElementsIds.worldUuid(player.level().dimension()),
+                player.blockPosition().getX(),
+                player.blockPosition().getY(),
+                player.blockPosition().getZ(),
+                true);
+        controller.openMain(player, state);
     }
 
-    private static long dist(ShopResult r, int x, int y, int z) {
-        long dx = r.signX() - x, dy = r.signY() - y, dz = r.signZ() - z;
-        return dx * dx + dy * dy + dz * dz;
+    private record Resolved(ItemStack stack, String key) {}
+
+    private Resolved resolve(String text) {
+        String lower = text.toLowerCase(Locale.ROOT);
+        ItemStack direct = stackForId(lower);
+        if (direct == null && !lower.contains(":")) {
+            direct = stackForId("minecraft:" + lower.replace(' ', '_'));
+        }
+        if (direct != null) {
+            return new Resolved(direct, ElementsItemMapper.identity(direct).itemKey());
+        }
+        List<String> keys = shopQuery.matchingItemKeys(text, 10);
+        if (!keys.isEmpty()) {
+            String key = keys.get(0);
+            ItemStack stack = stackForKey(key);
+            return new Resolved(stack == null ? ItemStack.EMPTY : stack, key);
+        }
+        return null;
     }
 
-    private static String money(BigDecimal price, int batch) {
-        BigDecimal unit = price.divide(BigDecimal.valueOf(Math.max(1, batch)), 2, RoundingMode.HALF_UP);
-        return "$" + unit.toPlainString();
+    private static ItemStack stackForId(String id) {
+        ResourceLocation rl = ResourceLocation.tryParse(id);
+        if (rl == null || !BuiltInRegistries.ITEM.containsKey(rl)) return null;
+        Item item = BuiltInRegistries.ITEM.get(rl);
+        return item == null ? null : new ItemStack(item);
+    }
+
+    private static ItemStack stackForKey(String key) {
+        String material = key;
+        int hash = material.indexOf('#');
+        if (hash >= 0) material = material.substring(0, hash);
+        String lower = material.toLowerCase(Locale.ROOT);
+        ItemStack stack = stackForId(lower);
+        if (stack == null) stack = stackForId("minecraft:" + lower);
+        return stack;
     }
 }

@@ -39,9 +39,9 @@ See all of the firm's accounts:
 /business account list Acme
 ```
 
-Each row shows the account's **ID**, whether it's the default, and a short **shop
-code** highlighted in light blue (you'll use that to point a ChestShop at the account — see
-[ChestShops for your firm](/docs/guides/chestshop-business)).
+Each row shows the account's **ID**, whether it's the default, and its account UUID (staff
+use it to point an Elements shop at the account — see
+[Shops for your firm](/docs/guides/chestshop-business)).
 
 The proprietor can open accounts and choose a default. Staff need `account.create`
 to open an account and `account.default` to change the default.

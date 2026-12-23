@@ -21,7 +21,7 @@ server-side files (`plugins/<Plugin>/…`), edited on the host, not from the web
   cycles, balance/income tax, salaries, database.
 - **[Business configuration](/docs/admin/config-business)** — firm ownership limit and the
   weekly firm balance tax.
-- **[ChestShop configuration](/docs/admin/config-chestshop)** — trade limits and rules
+- **[Shop configuration](/docs/admin/config-chestshop)** — Elements trade limits, `/find`, WorldGuard and rules
   and sales-tax percentages (Treasury collects the resulting tax).
 - **[Realty configuration](/docs/admin/config-realty)** — property **tax** (the formula,
   ordered rules and per-rule exemptions), plus leases, signs, and tags.
