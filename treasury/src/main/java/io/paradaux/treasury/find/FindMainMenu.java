@@ -29,6 +29,7 @@ final class FindMainMenu extends FindMenu {
             set(4, preview.copyWithCount(1));
         }
 
+        // Row 1: five actions centered on columns 2-6.
         set(11, FindButton.of(FindIcons.named(Items.GOLD_INGOT, controller.menuText("find.button.buy-cheap")),
                 (p, click) -> {
                     state.presetBuyCheap();
@@ -44,23 +45,22 @@ final class FindMainMenu extends FindMenu {
                     state.presetSellBest();
                     controller.search(p, state);
                 }));
+        set(14, FindButton.of(FindIcons.named(Items.HOPPER, controller.menuText("find.button.filters")),
+                (p, click) -> controller.openFilters(p, state)));
+        set(15, FindButton.of(FindIcons.named(Items.COMPARATOR, controller.menuText("find.button.sorting")),
+                (p, click) -> controller.openSort(p, state)));
 
+        // Row 2: fuzzy, search and close symmetric around the center column.
         boolean fuzzy = state.fuzzy();
-        set(14, FindButton.of(FindIcons.named(fuzzy ? Items.LIME_DYE : Items.GRAY_DYE,
+        set(20, FindButton.of(FindIcons.named(fuzzy ? Items.LIME_DYE : Items.GRAY_DYE,
                 controller.menuText("find.toggle.fuzzy"),
                 List.of(controller.menuText(fuzzy ? "find.opt.on" : "find.opt.off"))), (p, click) -> {
             state.setFuzzy(!state.fuzzy());
             refresh();
         }));
-
-        set(15, FindButton.of(FindIcons.named(Items.HOPPER, controller.menuText("find.button.filters")),
-                (p, click) -> controller.openFilters(p, state)));
-        set(16, FindButton.of(FindIcons.named(Items.COMPARATOR, controller.menuText("find.button.sorting")),
-                (p, click) -> controller.openSort(p, state)));
-
         set(22, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.search")),
                 (p, click) -> controller.search(p, state)));
-        set(26, FindButton.of(FindIcons.named(Items.BARRIER, controller.menuText("find.button.close")),
+        set(24, FindButton.of(FindIcons.named(Items.BARRIER, controller.menuText("find.button.close")),
                 (p, click) -> close()));
     }
 }

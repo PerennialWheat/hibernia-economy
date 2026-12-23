@@ -34,11 +34,12 @@ final class FindFiltersMenu extends FindMenu {
     @Override
     protected void draw() {
         fill(FindIcons.filler());
-        toggle(10, "find.filter.buy", buy, () -> buy = !buy);
-        toggle(11, "find.filter.sell", sell, () -> sell = !sell);
-        toggle(12, "find.filter.both", both, () -> both = !both);
-        toggle(13, "find.filter.show-empty", showEmpty, () -> showEmpty = !showEmpty);
-        toggle(14, "find.filter.show-full", showFull, () -> showFull = !showFull);
+        // Five toggles centered on columns 2-6.
+        toggle(11, "find.filter.buy", buy, () -> buy = !buy);
+        toggle(12, "find.filter.sell", sell, () -> sell = !sell);
+        toggle(13, "find.filter.both", both, () -> both = !both);
+        toggle(14, "find.filter.show-empty", showEmpty, () -> showEmpty = !showEmpty);
+        toggle(15, "find.filter.show-full", showFull, () -> showFull = !showFull);
 
         set(22, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.save")),
                 (p, click) -> {

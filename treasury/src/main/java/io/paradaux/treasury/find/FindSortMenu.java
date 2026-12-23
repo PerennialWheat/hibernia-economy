@@ -65,10 +65,11 @@ final class FindSortMenu extends FindMenu {
             Draft d = draft.get(attr);
             int row = i;
 
-            set(row, 0, FindIcons.named(attributeIcon(attr), controller.menuText(attr.displayName())));
-            set(row, 1, directionButton(attr, d));
-            set(row, 2, priorityButton(attr, d));
-            set(row, 3, FindButton.of(FindIcons.named(Items.BARRIER, controller.menuText("find.sort.reset")),
+            // Four controls spread symmetrically around the center column (1, 3, 5, 7).
+            set(row, 1, FindIcons.named(attributeIcon(attr), controller.menuText(attr.displayName())));
+            set(row, 3, directionButton(attr, d));
+            set(row, 5, priorityButton(attr, d));
+            set(row, 7, FindButton.of(FindIcons.named(Items.BARRIER, controller.menuText("find.sort.reset")),
                     (p, click) -> {
                         d.direction = null;
                         d.weight = 0;
