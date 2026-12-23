@@ -27,6 +27,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Loads {@code config/treasury/find.yml}: the /find result templates, click commands and
@@ -40,12 +42,13 @@ public final class FindPresentation {
             "owner", "quantity", "stock", "capacity", "buy-price", "sell-price",
             "buy-price-unit", "sell-price-unit", "account-balance", "affordable-batches",
             "affordable-items", "distance", "world", "x", "y", "z", "region-name");
+    private static final Pattern TOKEN = Pattern.compile("%([a-z-]+)%");
     private static final String DEFAULT_YAML = """
             # /find presentation settings. Placeholders: %owner%, %quantity%, %stock%, %capacity%,
             # %buy-price%, %sell-price%, %buy-price-unit%, %sell-price-unit%, %account-balance%,
             # %affordable-batches%, %affordable-items%, %distance%, %world%, %x%, %y%, %z%, %region-name%.
-            shop-preview-scale: 0.5
-            shop-preview-default-visibility: true
+            # Floating display scale and default preview visibility live in
+            # config/elements_economy/shops.toml (display.item_scale, display.preview_default_visible).
             shop-icon-left-click-command: "compass transit <x> <y> <z>"
             shop-icon-right-click-command: "compass <x> <y> <z>"
             shop-template-buy:
@@ -94,15 +97,6 @@ public final class FindPresentation {
                     .warn("Could not read {}; using built-in /find defaults", file, ex);
             config = YamlConfig.empty();
         }
-    }
-
-    public float previewScale() {
-        double scale = config.getDouble("shop-preview-scale", 0.5);
-        return Double.isFinite(scale) && scale > 0 && scale <= 4 ? (float) scale : 0.5f;
-    }
-
-    public boolean defaultVisible() {
-        return config.getBoolean("shop-preview-default-visibility", true);
     }
 
     public String command(FoundShop shop, boolean transit) {
@@ -183,16 +177,15 @@ public final class FindPresentation {
     }
 
     private net.minecraft.network.chat.Component render(String template, Values values) {
-        String text = template;
-        for (String key : PLACEHOLDERS) {
-            String token = "%" + key + "%";
-            if (text.contains(token)) text = text.replace(token, values.escaped(key));
+        Matcher matcher = TOKEN.matcher(template);
+        StringBuilder out = new StringBuilder();
+        while (matcher.find()) {
+            String key = matcher.group(1);
+            String replacement = PLACEHOLDERS.contains(key) ? values.escaped(key) : matcher.group();
+            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
-        return MinecraftText.toMinecraft(MINI.deserialize(text));
-    }
-
-    private static String price(BigDecimal value) {
-        return value == null ? "—" : String.format(Locale.ROOT, "%.2f", value);
+        matcher.appendTail(out);
+        return MinecraftText.toMinecraft(MINI.deserialize(out.toString()));
     }
 
     private final class Values {
@@ -275,10 +268,5 @@ public final class FindPresentation {
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) item = BuiltInRegistries.ITEM.get(id);
         }
         return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
-    }
-
-    /** Unused placeholder helper kept for callers that need a block position string. */
-    public static String describe(BlockPos pos) {
-        return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
     }
 }

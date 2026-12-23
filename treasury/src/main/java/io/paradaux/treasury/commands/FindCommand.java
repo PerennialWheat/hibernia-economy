@@ -50,7 +50,7 @@ public final class FindCommand implements CommandHandler {
     public void held(@Sender ServerPlayer player) {
         ItemStack item = player.getMainHandItem();
         if (item.isEmpty()) {
-            controller.send(player, "find.need-item");
+            controller.send(player, "find.need-item", "item", "<item>");
             return;
         }
         ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
@@ -59,21 +59,20 @@ public final class FindCommand implements CommandHandler {
 
     @Route("<item>")
     @Description("Find shops trading an item")
-    public void byName(@Sender ServerPlayer player, @GreedyArg(value = "item", sanitize = false) String term) {
+    public void typed(@Sender ServerPlayer player, @GreedyArg(value = "item", sanitize = false) String term) {
         String text = term == null ? "" : term.trim();
         if (text.isEmpty()) {
             held(player);
             return;
         }
-        controller.presentation().reload();
-        controller.aliases().reload();
         String code = controller.aliases().normalize(text);
         Resolved resolved = resolve(code);
         if (resolved == null) {
             controller.send(player, "find.unknown-item", "code", code);
             return;
         }
-        open(player, resolved.stack(), resolved.key(), code);
+        String display = resolved.stack().isEmpty() ? code : resolved.stack().getHoverName().getString();
+        open(player, resolved.stack(), resolved.key(), display);
     }
 
     @Route("toggle visibility <visible>")
@@ -95,6 +94,8 @@ public final class FindCommand implements CommandHandler {
     }
 
     private void open(ServerPlayer player, ItemStack stack, String key, String display) {
+        controller.presentation().reload();
+        controller.aliases().reload();
         FindState state = new FindState(
                 stack,
                 key,
@@ -118,6 +119,12 @@ public final class FindCommand implements CommandHandler {
         }
         if (direct != null) {
             return new Resolved(direct, ElementsItemMapper.identity(direct).itemKey());
+        }
+        for (Item item : BuiltInRegistries.ITEM) {
+            ItemStack candidate = new ItemStack(item);
+            if (!candidate.isEmpty() && candidate.getHoverName().getString().equalsIgnoreCase(text)) {
+                return new Resolved(candidate, ElementsItemMapper.identity(candidate).itemKey());
+            }
         }
         List<String> keys = shopQuery.matchingItemKeys(text, 10);
         if (!keys.isEmpty()) {

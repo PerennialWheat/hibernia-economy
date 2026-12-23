@@ -27,12 +27,13 @@ final class FindChestGui extends AbstractContainerMenu {
         this.topSize = menu.rows() * 9;
         this.top = new SimpleContainer(topSize);
         for (int i = 0; i < topSize; i++) addSlot(new LockedSlot(top, i));
+        int offset = (menu.rows() - 4) * 18;
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                addSlot(new Slot(inv, col + row * 9 + 9, 8 + col * 18, 103 + row * 18));
+                addSlot(new Slot(inv, col + row * 9 + 9, 8 + col * 18, 103 + row * 18 + offset));
             }
         }
-        for (int col = 0; col < 9; col++) addSlot(new Slot(inv, col, 8 + col * 18, 161));
+        for (int col = 0; col < 9; col++) addSlot(new Slot(inv, col, 8 + col * 18, 161 + offset));
     }
 
     static MenuType<?> type(int rows) {
@@ -53,7 +54,9 @@ final class FindChestGui extends AbstractContainerMenu {
     @Override
     public void clicked(int slotId, int button, ClickType type, Player player) {
         if (slotId >= 0 && slotId < topSize) {
-            if (player instanceof ServerPlayer sp && type != ClickType.QUICK_CRAFT && type != ClickType.PICKUP_ALL) {
+            // Only real clicks activate buttons; number-key swaps, drops, drags and double-clicks do not.
+            boolean activates = type == ClickType.PICKUP || type == ClickType.QUICK_MOVE || type == ClickType.CLONE;
+            if (activates && player instanceof ServerPlayer sp) {
                 menu.handleClick(sp, slotId, FindClick.of(type, button));
             }
             resync();

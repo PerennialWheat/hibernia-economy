@@ -192,8 +192,6 @@ enchantment glint.
 the old ChestShop finder settings:
 
 ```yaml
-shop-preview-scale: 0.5
-shop-preview-default-visibility: true
 shop-icon-left-click-command: "compass transit <x> <y> <z>"
 shop-icon-right-click-command: "compass <x> <y> <z>"
 
@@ -213,12 +211,19 @@ Templates are selected by derived shop type (`buy`, `sell`, `both`). Supported p
 `%buy-price-unit%`, `%sell-price-unit%`, `%account-balance%`, `%affordable-batches%`,
 `%affordable-items%`, `%distance%`, `%world%`, `%x%`, `%y%`, `%z%` and `%region-name%`.
 Missing stock/capacity/distance shows `∞`; missing prices show `—`; unlimited funds or
-affordability show `Unlimited`. For SELL results, account-balance and affordability lines are
+affordability show `Unlimited`. `%account-balance%` is the shop account's spendable balance and
+`%affordable-batches%`/`%affordable-items%` show how much that account can still buy from you.
+When a result has a sell side (SELL or BOTH), account-balance and affordability lines are
 appended automatically if custom lore omits them. Templates and values are parsed as
-MiniMessage, with values escaped so item names can't inject formatting.
+MiniMessage, with values escaped so names can't inject formatting or placeholders.
+
+Floating display scale and default preview visibility are Elements settings in
+`config/elements_economy/shops.toml` (`display.item_scale` and
+`display.preview_default_visible`), not `find.yml` keys.
 
 Navigation commands run with the player's own permissions, only when the shop is in the same
-world, with a leading `/` stripped and line breaks rejected. The file is re-read on `/find`.
+world, with a leading `/` stripped and line breaks rejected. Both `find.yml` and
+`find-aliases.yml` are re-read whenever `/find` opens a search.
 
 ### find-aliases.yml
 

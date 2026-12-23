@@ -12,6 +12,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Owns the /find flow: opens screens and runs async searches, reopening results on the server thread. */
 @Singleton
@@ -23,6 +27,8 @@ public final class FindController {
     private final FindPresentation presentation;
     private final FindAliases aliases;
     private final Message message;
+    private final AtomicLong searchIds = new AtomicLong();
+    private final Map<UUID, Long> latestSearch = new ConcurrentHashMap<>();
 
     @Inject
     public FindController(FindSearchService finder, FindPresentation presentation, FindAliases aliases, Message message) {
@@ -45,7 +51,7 @@ public final class FindController {
     }
 
     Component text(String key, Object... pairs) {
-        return MinecraftText.toMinecraft(message.component(key, pairs));
+        return MinecraftText.toMinecraft(message.componentOr(key, FindMessages.fallback(key), pairs));
     }
 
     Component menuText(String key, Object... pairs) {
@@ -53,11 +59,12 @@ public final class FindController {
     }
 
     String plain(String key, Object... pairs) {
-        return MinecraftText.toMinecraft(message.component(key, pairs)).getString();
+        return text(key, pairs).getString();
     }
 
     public void send(ServerPlayer player, String key, Object... pairs) {
-        message.send(player, key, pairs);
+        Component message = text(key, pairs);
+        if (!message.getString().isEmpty()) player.sendSystemMessage(message);
     }
 
     public void openMain(ServerPlayer player, FindState state) {
@@ -86,11 +93,14 @@ public final class FindController {
             return;
         }
         MinecraftServer server = player.server;
+        long searchId = searchIds.incrementAndGet();
+        latestSearch.put(player.getUUID(), searchId);
         player.closeContainer();
         send(player, "find.querying");
         finder.find(state).whenComplete((results, error) -> {
             if (server == null) return;
             server.execute(() -> {
+                if (!latestSearch.remove(player.getUUID(), searchId)) return;
                 if (player.hasDisconnected()) return;
                 if (error != null) {
                     log.warn("Shop search failed for {}", player.getGameProfile().getName(), error);

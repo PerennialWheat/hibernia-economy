@@ -81,7 +81,8 @@ public class Treasury {
             "treasury.baltop",
             "treasury.economy",
             "treasury.transactions",
-            "treasury.transactions.export");
+            "treasury.transactions.export",
+            "ChestShop.find");
 
     private static volatile Treasury instance;
 

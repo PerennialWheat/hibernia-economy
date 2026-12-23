@@ -20,6 +20,7 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
 import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
+import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.services.AccountService;
@@ -43,19 +44,21 @@ public final class ElementsBridge {
     private final ElementsSaleHandler saleHandler;
     private final ElementsShopSync sync;
     private final MarketApi market;
+    private final ShopQueryMapper shopQueryMapper;
     private int ticks;
 
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
-                          MarketApi market, ShopQueryApi shopQuery, ElementsConfiguration config,
-                          EconomyConfiguration economyConfig) {
+                          MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
+                          ElementsConfiguration config, EconomyConfiguration economyConfig) {
         this.api = api;
         this.config = config;
         this.market = market;
+        this.shopQueryMapper = shopQueryMapper;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
         this.saleHandler = new ElementsSaleHandler(api, accounts, taxApi, groups, config, currency, backend);
-        this.sync = new ElementsShopSync(api, market, shopQuery, saleHandler, config);
+        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, saleHandler, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
@@ -139,6 +142,7 @@ public final class ElementsBridge {
         boolean admin = sale.server();
         Integer accountId = null;
         String accountType = null;
+        Integer firmId = null;
         UUID ownerUuid = null;
         if (!admin && sale.owner() != null) {
             int id = saleHandler.ownerAccountId(sale.owner());
@@ -148,6 +152,7 @@ public final class ElementsBridge {
                 if (acc != null) {
                     accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
                     ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
+                    if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(id);
                 }
             }
         }
@@ -172,13 +177,22 @@ public final class ElementsBridge {
         try {
             market.recordSale(new ChestShopSaleRecord(
                     txnId, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
-                    accountId, accountType, null, ownerUuid, admin,
+                    accountId, accountType, firmId, ownerUuid, admin,
                     item.material(), item.itemKey(), item.itemName(), item.custom(), item.itemData(),
                     quantity, unit, total, tax, world, x, y, z, shopStock));
         } catch (RuntimeException ignored) {
             // analytics must never disrupt a trade
         }
         sync.syncShopById(sale.source(), sale.shopId());
+    }
+
+    private Integer firmIdFor(int accountId) {
+        if (shopQueryMapper == null) return null;
+        try {
+            return shopQueryMapper.firmIdForAccount(accountId);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private static Long parseLong(String value) {

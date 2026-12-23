@@ -79,10 +79,12 @@ abstract class FindMenu {
     }
 
     void open(ServerPlayer player) {
+        if (player.hasDisconnected()) return;
         player.server.tell(new TickTask(player.server.getTickCount(), () -> openNow(player)));
     }
 
     private void openNow(ServerPlayer player) {
+        if (player.hasDisconnected()) return;
         this.viewer = player;
         player.openMenu(new SimpleMenuProvider((id, inv, p) -> {
             gui = new FindChestGui(id, inv, this);

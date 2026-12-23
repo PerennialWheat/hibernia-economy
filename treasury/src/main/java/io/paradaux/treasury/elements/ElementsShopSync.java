@@ -14,6 +14,7 @@ import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopShopRecord;
 import io.paradaux.treasury.api.market.ShopResult;
+import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import net.minecraft.world.item.ItemStack;
@@ -32,14 +33,17 @@ public final class ElementsShopSync {
     private final TreasuryApi api;
     private final MarketApi market;
     private final ShopQueryApi shopQuery;
+    private final ShopQueryMapper shopQueryMapper;
     private final ElementsSaleHandler saleHandler;
     private final io.paradaux.treasury.internal.model.config.ElementsConfiguration config;
 
-    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ElementsSaleHandler saleHandler,
+    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
+                            ElementsSaleHandler saleHandler,
                             io.paradaux.treasury.internal.model.config.ElementsConfiguration config) {
         this.api = api;
         this.market = market;
         this.shopQuery = shopQuery;
+        this.shopQueryMapper = shopQueryMapper;
         this.saleHandler = saleHandler;
         this.config = config;
     }
@@ -99,7 +103,7 @@ public final class ElementsShopSync {
             }
             market.upsertShop(new ChestShopShopRecord(
                     world, x, y, z, shop.server(),
-                    owner.accountId(), owner.accountType(), null, owner.ownerUuid(),
+                    owner.accountId(), owner.accountType(), owner.firmId(), owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
                     buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));
         }
@@ -126,16 +130,26 @@ public final class ElementsShopSync {
         market.deactivateShop(ElementsIds.worldName(main.dimension()), main.pos().getX(), main.pos().getY(), main.pos().getZ());
     }
 
-    private record OwnerFields(Integer accountId, String accountType, UUID ownerUuid) {}
+    private record OwnerFields(Integer accountId, String accountType, Integer firmId, UUID ownerUuid) {}
 
     private OwnerFields ownerFields(ShopInfo shop) {
-        if (shop.server() || shop.owner() == null) return new OwnerFields(null, null, null);
+        if (shop.server() || shop.owner() == null) return new OwnerFields(null, null, null, null);
         int accountId = saleHandler.ownerAccountId(shop.owner());
-        if (accountId < 0) return new OwnerFields(null, null, null);
+        if (accountId < 0) return new OwnerFields(null, null, null, null);
         Account acc = api.getAccountById(accountId);
-        if (acc == null) return new OwnerFields(accountId, null, null);
+        if (acc == null) return new OwnerFields(accountId, null, null, null);
         String type = acc.getAccountType() == null ? null : acc.getAccountType().name();
         UUID ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
-        return new OwnerFields(accountId, type, ownerUuid);
+        Integer firmId = acc.getAccountType() == AccountType.BUSINESS ? firmIdFor(accountId) : null;
+        return new OwnerFields(accountId, type, firmId, ownerUuid);
+    }
+
+    private Integer firmIdFor(int accountId) {
+        if (shopQueryMapper == null) return null;
+        try {
+            return shopQueryMapper.firmIdForAccount(accountId);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 }

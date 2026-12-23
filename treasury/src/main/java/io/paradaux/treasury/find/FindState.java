@@ -209,22 +209,30 @@ public final class FindState {
 
     // ---------- quick-action presets ----------
 
+    /** Replace any previous sort/hide choices with a clean preset starting point. */
+    private void beginPreset(List<FindType> types) {
+        sort.clear();
+        setShopTypes(types);
+        hideEmpty = false;
+        hideFull = false;
+    }
+
     public void presetBuyCheap() {
-        setShopTypes(List.of(FindType.BUY, FindType.BOTH));
+        beginPreset(List.of(FindType.BUY, FindType.BOTH));
         select(ShopAttribute.UNIT_BUY_PRICE, SortDirection.ASCENDING, 100);
         select(ShopAttribute.DISTANCE, SortDirection.ASCENDING, 99);
         hideEmpty = true;
     }
 
     public void presetBuyNearby() {
-        setShopTypes(List.of(FindType.BUY, FindType.BOTH));
+        beginPreset(List.of(FindType.BUY, FindType.BOTH));
         select(ShopAttribute.DISTANCE, SortDirection.ASCENDING, 100);
         select(ShopAttribute.UNIT_BUY_PRICE, SortDirection.ASCENDING, 99);
         hideEmpty = true;
     }
 
     public void presetSellBest() {
-        setShopTypes(List.of(FindType.SELL, FindType.BOTH));
+        beginPreset(List.of(FindType.SELL, FindType.BOTH));
         select(ShopAttribute.UNIT_SELL_PRICE, SortDirection.DESCENDING, 100);
         select(ShopAttribute.REMAINING_CAPACITY, SortDirection.DESCENDING, 99);
         select(ShopAttribute.DISTANCE, SortDirection.ASCENDING, 98);

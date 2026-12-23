@@ -130,4 +130,8 @@ public interface ShopQueryMapper {
     /** Stored hologram preference for a player, or null if none. */
     @Select("SELECT visible FROM chestshop_preview_preference WHERE player_uuid_bin = #{playerUuid,jdbcType=BINARY}")
     Boolean previewPreference(@Param("playerUuid") UUID playerUuid);
+
+    /** Firm linked to a BUSINESS account, or null when the account is not linked to a firm. */
+    @Select("SELECT firm_id FROM firm_accounts WHERE account_id = #{accountId} AND removed_at IS NULL LIMIT 1")
+    Integer firmIdForAccount(@Param("accountId") int accountId);
 }

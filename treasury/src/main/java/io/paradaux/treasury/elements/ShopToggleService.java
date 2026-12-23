@@ -50,7 +50,9 @@ public final class ShopToggleService {
             player.sendSystemMessage(Component.literal("Look at a shop container."));
             return;
         }
-        boolean admin = player.hasPermissions(2) || groups.hasPermission(player.getUUID(), "ChestShop.admin");
+        boolean admin = player.hasPermissions(2)
+                || groups.hasPermission(player.getUUID(), "ChestShop.admin")
+                || groups.hasPermission(player.getUUID(), "economy.shop.others");
         boolean owner = shop.owner() != null && shop.owner().equals(player.getUUID());
         if (!owner && !admin) {
             player.sendSystemMessage(Component.literal("You do not own this shop."));
