@@ -7,8 +7,8 @@ description: Where each economy plugin's config lives, how reloads work, and how
 # Plugin configuration
 
 A reference to the configuration files behind the economy plugins — **Treasury**,
-**Business**, **ChestShop**, and **Realty** — and what each setting does. These are
-server-side files (`plugins/<Plugin>/…`), edited on the host, not from the website.
+**Elements: Economy**, **Business**, and **Realty** — and what each setting does. These are
+server-side files (`config/<component>/…` on NeoForge), edited on the host, not from the website.
 
 > [!CAUTION]
 > Treasury is the economy **system of record**. A bad value in `database.*` or a malformed
@@ -35,7 +35,7 @@ edit is live:
 |---|---|
 | **Treasury** | **`/treasury reload` applies most changes live** — it re-reads `config.yml` + `messages.properties`, refreshing salaries, tax brackets/rates, government account names, and log level. Only `database.*`, the tax/salary schedule intervals, and the `economy.format` currency pattern need a restart. |
 | **Business** | **`/business reload` applies most changes live** — it re-reads `config.yml`, refreshing the firm ownership limit, the creation cooldown, and the balance-tax brackets (plus message strings). Only the database connection needs a restart. |
-| **ChestShop** | **`/chestshop reload`** (alias `/cs reload`) re-reads `config.yml` live; a full restart isn't required. |
+| **Elements: Economy** | **`/economy reload`** re-reads the Elements config files live (switches marked `(restart)` need a restart). Treasury-side shop settings live in `config/treasury/config.yml` and reload with `/treasury reload`. |
 | **Realty** | **`/realty reload` applies most changes live**, including `taxes.yml` (it takes effect on the next tax cycle). Database changes still need a restart. |
 
 ## How the pieces fit together
@@ -46,7 +46,7 @@ edit is live:
 - **Realty** property tax runs on Treasury's **daily** cycle. **Business** balance tax runs
   on the **weekly** cycle. Both pay into a Treasury government account (default
   `DCGovernment`).
-- **ChestShop** stores no money — every trade moves funds through Treasury, and ChestShop
+- **Elements shops** store no money — every trade moves funds through Treasury, and shop
   sales tax is collected by Treasury's tax API into Treasury's default tax account.
 
 ## Website and API services

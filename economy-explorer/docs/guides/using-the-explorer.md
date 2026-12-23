@@ -7,7 +7,7 @@ description: Browse the economy on the website, sign in, and link your Minecraft
 # Using the Economy Explorer
 
 The **Economy Explorer** is the website you're reading this on. It's a live window into
-the server economy — balances, firms, the ChestShop market, and how money moves around.
+the server economy — balances, firms, the Elements shop market, and how money moves around.
 Most of it is open to everyone; a few things about *you specifically* unlock once you
 sign in and link your Minecraft account.
 
@@ -20,7 +20,7 @@ Plenty is public:
   Select **Tax exempt** to see firms exempt from the weekly corporate balance tax.
   Edit the filter and choose **No** to see firms without an exemption.
   Internal accounts and activity require permission.
-- **Market** — ChestShop prices, top items, and sales volume.
+- **Market** — Elements shop prices, top items, and sales volume.
 - **Money flow** and other economy-wide charts.
 - **Search** — press **Ctrl K** (**⌘K** on a Mac), **/**, or the **Search** button
   in the top bar. Type two or more letters to find players, accounts (by name or
@@ -56,7 +56,7 @@ calendar date from its chart bucket.
 ## What signing in unlocks
 
 Signing in and linking your in-game identity unlocks your detailed account,
-income/spending and personal ChestShop data. Shared-account users and authorized
+income/spending and personal shop data. Shared-account users and authorized
 staff may also read records according to their permissions.
 
 ## Step 1 — Sign in
@@ -225,7 +225,7 @@ at a time. Comparison with a previous period is not currently available.
 [Taxation](/economy/taxation) is public and shows collections, fine refunds,
 net revenue by type, revenue by day and the receiving government accounts for
 the range. It counts recognised personal/corporate balance tax, source income
-tax, ChestShop sales tax, and recorded fines. Other government transfers and
+tax, shop sales tax, and recorded fines. Other government transfers and
 property tax are excluded. Archived receiving accounts remain included. Refunds
 count on their settlement day, so a day or period can have negative net fine
 revenue. Individual payers, fine reasons and private account details are not
@@ -234,7 +234,7 @@ exposed.
 The rates panel shows the latest published Treasury configuration, regardless of
 the selected period. It shows enabled/disabled status, personal weekly balance-tax
 brackets and per-source income-tax overrides. If live rates cannot be read, it says
-unavailable; it never substitutes shipped defaults. Corporate and ChestShop rates
+unavailable; it never substitutes shipped defaults. Corporate and shop tax rates
 are not published in this panel.
 
 ## Government workspace

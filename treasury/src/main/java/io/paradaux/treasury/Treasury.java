@@ -183,7 +183,8 @@ public class Treasury {
                         TaxCommand.class,
                         SalesCommand.class,
                         FindCommand.class,
-                        ChestShopToggleCommand.class)
+                        ChestShopToggleCommand.class,
+                        ChestShopServerAccountCommand.class)
                 .resolvers(PayTargetResolver.class)
                 .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
                 .permissions(TreasuryPermissions.create(DEFAULT_PERMISSIONS, groupResolver))

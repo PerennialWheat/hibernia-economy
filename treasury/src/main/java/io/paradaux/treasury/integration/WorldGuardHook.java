@@ -4,6 +4,9 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.WorldGuard;
+import com.sk89q.worldguard.config.WorldConfiguration;
+import com.sk89q.worldguard.internal.permission.RegionPermissionModel;
+import com.sk89q.worldguard.internal.platform.WorldGuardPlatform;
 import com.sk89q.worldguard.protection.ApplicableRegionSet;
 import com.sk89q.worldguard.protection.flags.Flags;
 import com.sk89q.worldguard.protection.flags.StateFlag;
@@ -13,15 +16,20 @@ import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import com.tac5studios.elementsvault.event.ShopAccessEvent;
 import com.tac5studios.elementsvault.event.ShopCreateEvent;
 import com.tac5studios.elementsvault.shop.ShopPosition;
+import de.kuro.worldguard.api.WorldGuardFlagRegistrationEvent;
 import de.kuro.worldguard.api.WorldGuardNeoForge;
+import de.kuro.worldguard.platform.NeoForgeWorldGuardPlatform;
+import de.kuro.worldguard.platform.RegionPermissionResolver;
 import io.paradaux.treasury.elements.ElementsIds;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
+import io.paradaux.treasury.services.GroupResolver;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,19 +45,42 @@ public final class WorldGuardHook {
 
     private static final Logger log = LoggerFactory.getLogger(WorldGuardHook.class);
 
+    /** Group/permission resolver used for WorldGuard bypass nodes and region owner groups. */
+    private static volatile GroupResolver permissionGroups;
+
     private WorldGuardHook() {}
 
     public static boolean loaded() {
         return ModList.get().isLoaded("worldguard");
     }
 
-    /** Register the custom {@code allow-shop} flag before WorldGuard locks its registry. */
+    /**
+     * Register the custom {@code allow-shop} flag before WorldGuard locks its registry.
+     * WorldGuard NeoForge posts {@link WorldGuardFlagRegistrationEvent} during setup; registering
+     * there keeps the flag available when region data loads.
+     */
     public static void registerFlag() {
         if (!loaded()) return;
         try {
-            Api.registerFlag();
+            Api.registerFlagListener();
         } catch (Throwable ex) {
-            log.warn("Could not register the WorldGuard allow-shop flag: {}", ex.toString());
+            log.warn("Could not register the WorldGuard allow-shop flag listener: {}", ex.toString());
+        }
+    }
+
+    /** Remember the permission backend used for WorldGuard bypass nodes and region owner groups. */
+    public static void setPermissionGroups(GroupResolver groups) {
+        permissionGroups = groups;
+    }
+
+    /** Install the LuckPerms-backed region permission resolver once WorldGuard is ready. */
+    public static void onServerStarted(GroupResolver groups) {
+        permissionGroups = groups;
+        if (!loaded()) return;
+        try {
+            Api.installResolver();
+        } catch (Throwable ex) {
+            log.warn("WorldGuard permission resolver setup failed: {}", ex.toString());
         }
     }
 
@@ -91,9 +122,24 @@ public final class WorldGuardHook {
     /** All WorldGuard-API calls live here. */
     private static final class Api {
         private static volatile StateFlag allowShop;
+        private static volatile boolean resolverInstalled;
 
-        static void registerFlag() {
-            flag();
+        static void registerFlagListener() {
+            NeoForge.EVENT_BUS.addListener(Api::onFlagRegistration);
+        }
+
+        static void onFlagRegistration(WorldGuardFlagRegistrationEvent event) {
+            try {
+                StateFlag flag = new StateFlag("allow-shop", false);
+                try {
+                    event.getRegistry().register(flag);
+                } catch (FlagConflictException | IllegalStateException ex) {
+                    flag = (StateFlag) event.getRegistry().get("allow-shop");
+                }
+                if (flag != null) allowShop = flag;
+            } catch (Throwable ex) {
+                log.warn("Could not register the WorldGuard allow-shop flag: {}", ex.toString());
+            }
         }
 
         static StateFlag flag() {
@@ -116,7 +162,56 @@ public final class WorldGuardHook {
             }
         }
 
+        /**
+         * Replace the port's default resolver with one backed by Treasury's group/permission
+         * resolver (LuckPerms when installed) so WorldGuard's bypass nodes and group-based region
+         * owners/members work as they do on Paper. Without LuckPerms the port's default resolver
+         * stays in place.
+         */
+        static void installResolver() {
+            if (resolverInstalled) return;
+            GroupResolver groups = permissionGroups;
+            if (groups == null || !groups.isAvailable()) return;
+            if (!WorldGuardNeoForge.isReady()) return;
+            synchronized (Api.class) {
+                if (resolverInstalled) return;
+                WorldGuardPlatform raw = WorldGuard.getInstance().getPlatform();
+                if (!(raw instanceof NeoForgeWorldGuardPlatform platform)) return;
+                platform.setPermissionResolver(new RegionPermissionResolver() {
+                    @Override
+                    public boolean hasPermission(ServerPlayer player, String permission) {
+                        if (player == null || permission == null || permission.isBlank()) return false;
+                        try {
+                            WorldConfiguration wcfg =
+                                    platform.getGlobalStateManager().get(platform.adaptWorld(player.serverLevel()));
+                            if (wcfg != null
+                                    && wcfg.opPermissions
+                                    && player.server.getPlayerList().isOp(player.getGameProfile())) {
+                                return true;
+                            }
+                        } catch (RuntimeException ignored) {
+                            // fall through to the permission node check
+                        }
+                        return groups.hasPermission(player.getUUID(), permission);
+                    }
+
+                    @Override
+                    public String[] getGroups(ServerPlayer player) {
+                        if (player == null) return new String[0];
+                        return groups.getGroups(player.getUUID()).toArray(String[]::new);
+                    }
+                });
+                resolverInstalled = true;
+                log.info("WorldGuard region permission resolver installed (group/permission backend active).");
+            }
+        }
+
+        static void ensureResolver() {
+            if (!resolverInstalled) installResolver();
+        }
+
         static void onShopCreate(ShopCreateEvent event, ElementsConfiguration config) {
+            ensureResolver();
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             if (server == null) return;
             ServerPlayer player = server.getPlayerList().getPlayer(event.player());
@@ -130,14 +225,14 @@ public final class WorldGuardHook {
             ServerLevel level = server.getLevel(event.dimension());
             if (level == null) {
                 if (config.isWorldguardUseFlag() || config.isWorldguardOnlyInRegion()) {
-                    event.cancel(Component.literal("You can only make shops inside a WorldGuard region."));
+                    event.cancel(Component.literal("You can't create shop here!"));
                 }
                 return;
             }
             RegionManager manager = manager(level);
             if (manager == null) {
                 if (config.isWorldguardUseFlag() || config.isWorldguardOnlyInRegion()) {
-                    event.cancel(Component.literal("You can only make shops inside a WorldGuard region."));
+                    event.cancel(Component.literal("You can't create shop here!"));
                 }
                 return;
             }
@@ -146,18 +241,19 @@ public final class WorldGuardHook {
             LocalPlayer local = WorldGuardNeoForge.player(player);
             if (config.isWorldguardUseFlag()) {
                 if (regions.queryState(local, flag()) != StateFlag.State.ALLOW) {
-                    event.cancel(Component.literal("You can't make a shop here: the region needs allow-shop."));
+                    event.cancel(Component.literal("You can't create shop here!"));
                 }
             } else if (config.isWorldguardOnlyInRegion()) {
-                if (regions.getRegions().stream().noneMatch(region -> !region.getId().equals("__global__"))) {
-                    event.cancel(Component.literal("You can only make shops inside a WorldGuard region."));
+                if (regions.size() == 0) {
+                    event.cancel(Component.literal("You can't create shop here!"));
                 }
             } else if (regions.queryState(local, flag()) == StateFlag.State.DENY) {
-                event.cancel(Component.literal("Shops aren't allowed in this region."));
+                event.cancel(Component.literal("You can't create shop here!"));
             }
         }
 
         static void onShopAccess(ShopAccessEvent event) {
+            ensureResolver();
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             if (server == null) return;
             ServerPlayer player = server.getPlayerList().getPlayer(event.player());
@@ -175,12 +271,15 @@ public final class WorldGuardHook {
                 if (manager == null) continue;
                 World world = WorldGuardNeoForge.world(level);
                 LocalPlayer local = WorldGuardNeoForge.player(player);
-                if (WorldGuard.getInstance().getPlatform().getSessionManager().hasBypass(local, world)) continue;
                 BlockPos pos = position.pos();
                 ApplicableRegionSet regions = manager.getApplicableRegions(BlockVector3.at(pos.getX(), pos.getY(), pos.getZ()));
-                if (regions.size() == 0) continue;
+                if (new RegionPermissionModel(local).mayIgnoreRegionProtection(world)) continue;
                 if (regions.testState(local, Flags.BUILD) || regions.testState(local, Flags.CHEST_ACCESS)) continue;
-                event.cancel(Component.literal("You don't have permission to use shops here."));
+                boolean trade = event.action() == ShopAccessEvent.Action.OPEN
+                        || event.action() == ShopAccessEvent.Action.TRADE;
+                event.cancel(Component.literal(trade
+                        ? "You don't have permission to trade with that shop!"
+                        : "You don't have permission to access that shop's storage container!"));
                 return;
             }
         }

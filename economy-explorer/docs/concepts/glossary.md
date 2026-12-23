@@ -18,7 +18,7 @@ Short definitions of the terms used across these docs and in-game.
 - **Business account** — money owned by a [firm](#firms), shared by its staff.
 - **Government account** — a shared account run by a government department.
 - **System account** — an internal account used by the server and plugins (e.g. the
-  Vault bridge and ChestShop settlement account). Not something players
+  Vault bridge and shared Elements shop settlement account). Not something players
   create or see in normal play.
 - **Transaction** — a single recorded movement of money. Your history is
   `/transactions`.
@@ -54,10 +54,13 @@ A shared account has three access tiers: **Viewer** < **Member** < **Authorizer*
 
 ## Shops
 
-- **ChestShop** — a chest with a sign that buys or sells items automatically.
-- **Shop code** — a firm account's address (like `B:16`) used on a sign's owner line so
-  the shop pays the firm. From `/business account list`.
-- **Admin shop** — a shop with unlimited stock/funds, run by staff.
+- **Elements shop** — a container block (chest, barrel, ...) that buys and/or sells items
+  automatically through a chest menu.
+- **Server shop** — a staff-run shop with no container; it can be opened by command, NPC,
+  villager or linked block, and can optionally be backed by a government account.
+- **Shop code** — a legacy Business sign alias (like `B:16`) from `/business account list`;
+  Elements shops use account UUIDs with `/shop owner` instead.
+- **Admin shop** — an older name for a server shop with unlimited stock/funds, run by staff.
 
 ## Charges & pay
 

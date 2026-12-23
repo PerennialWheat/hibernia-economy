@@ -34,6 +34,13 @@ against that account. The shop owner screen and `/shop manage` continue to work 
 `economy.shop.others`; the firm's own staff access is controlled by the permissions or
 integration that grants that node.
 
+For a government account, access also follows the `ChestShop.government.<name>` permission node
+(or `ChestShop.government.*`). Server shops have no owner line; staff can point one at a live
+government account with `/chestshop server-account <shop> <account>` and clear it with
+`/chestshop server-account <shop> clear`. Government accounts listed in
+`elements.government-shop-blocked-accounts` (system faucets/sinks such as `starting-balances`
+and `GovernmentFines`) cannot own or back a shop.
+
 Sales tax is collected from the receiving account according to Treasury's
 `elements.tax-amount` (or `elements.server-tax-amount` for server shops). The
 `ChestShop.notax.buy` permission still exempts the initiating player.

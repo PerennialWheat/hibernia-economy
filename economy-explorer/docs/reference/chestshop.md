@@ -69,7 +69,11 @@ Player-owned shops use the owner's personal account; firm/government-owned shops
 account. Tax is configured in Treasury's `elements.tax-amount` and
 `elements.server-tax-amount` (percentages; `0` by default) and is deducted from the money
 recipient. The `ChestShop.notax.buy` permission exempts the initiating player. Server shops use
-`elements.server-economy-account` when set, otherwise the shared system account.
+a per-shop assigned government account when one is set with
+`/chestshop server-account <shop> <account>`, then `elements.server-economy-account` (with
+`elements.server-economy-account-uuid` as fallback), otherwise the shared system account.
+Government accounts listed in `elements.government-shop-blocked-accounts` (by default
+`starting-balances`, `GovernmentFines` and `TreasuryIngest`) can never back a shop.
 
 ## Commands
 
@@ -88,6 +92,7 @@ recipient. The `ChestShop.notax.buy` permission exempts the initiating player. S
 | `/shop toggle preview <true\|false>` | Show or hide floating shop displays for yourself. |
 | `/find [item]` | Search shops in your current world and open the chest finder. |
 | `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. |
+| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. |
 | `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
 | `/economy shop edit <name>` | Staff: open the server shop editor. |
 | `/economy shop list` | Staff: list server shops. |
@@ -107,6 +112,15 @@ Each server shop row has independent buy and sell prices, bundle size, on/off st
 optional rank prices per side. With `server_shops.stock_limits` on, the **stock limit** caps the
 items the server sells and refills on its timer; the **wanted** cap is the separate buyback
 allowance and defaults to unlimited. With stock limits off, both sides are unlimited.
+
+Server shops normally settle against the configured server economy account or the shared
+`ChestShop System` SYSTEM account. To make one server shop pay from or into a government
+account instead, run `/chestshop server-account <shop> <account>` (for example
+`/chestshop server-account testserver TestDept`). The account must be a live, non-blocked
+GOVERNMENT account; use `clear` to remove the assignment. Assigning an account requires
+`ChestShop.admin`, `economy.shop.others`, OP, or the account's
+`ChestShop.government.<name>` permission node. The registry and sale rows keep
+`is_admin_shop = 1` and record the assigned account id/type alongside it.
 
 ## Permissions
 
@@ -128,7 +142,8 @@ ranks or plain OP levels when no permission mod is installed). The server shops 
 | `economy.servershop.create` / `.edit` / `.delete` | admin | Create, edit and delete server shops. |
 | `economy.servershop.use` | everyone | Trade at server shops. |
 | `ChestShop.find` | everyone | Use `/find`. |
-| `ChestShop.admin` | op | Use admin shop controls such as `/chestshop toggle`. |
+| `ChestShop.admin` | op | Use admin shop controls such as `/chestshop toggle` and `/chestshop server-account`. |
+| `ChestShop.government.<name>` | op | Run shops backed by that government account (including assigning it to a server shop); `ChestShop.government.*` grants all. |
 | `ChestShop.notax.buy` | op | Exempt the initiating player from sales tax. |
 
 ## Ownership and account UUIDs
@@ -160,14 +175,22 @@ The Explorer shows vanilla textures and, when `ITEM_ICON_BASE` mirrors them, mod
 
 ## Potions and enchanted books
 
-Potions, enchanted books and other component-heavy items are ordinary items to Elements. Hold
-the exact item when creating or searching; the stored components are part of its identity. The
-old ChestShop short names and sign syntax are not used by Elements.
+Potions, enchanted books and other component-heavy items are ordinary items to Elements: their
+stored components are part of their identity. For `/find`, plain potions and single-enchant
+books also have readable names in the old ChestShop style: `Pot`/`Spl`/`Lin`/`Arr`, the effect,
+then `Ext` or `II` for extended/strong variants (for example `Pot Healing`, `Spl Healing II`,
+`Arr Swiftness Ext`), and `Bk`, the enchantment, then its level when it has more than one
+(`Bk Mending`, `Bk Sharpness V`). Searching one of these names finds every stored item key whose
+plain item goes by that name (for example books with and without an anvil repair cost). Renamed
+potions and multi-enchant or over-levelled books stay separate listings. Sign syntax is not used
+by Elements.
 
 ## /find chest finder
 
 `/find` opens a vanilla chest-menu finder. With no argument it searches the item in your main
-hand; `/find <item>` resolves a registry id, material name, alias or stored item key first.
+hand; `/find <item>` resolves a readable potion/book shorthand (`Pot Healing`, `Bk Mending`), a
+registry id (`create:andesite_alloy`), a material name (`DIAMOND`), an alias or a stored item
+key.
 
 - **Main screen**: searched item preview, **Buy — cheapest**, **Buy — nearest**, **Sell — best
   price**, **Fuzzy** toggle, **Filters**, **Sorting**, **Search** and **Close**.
@@ -238,7 +261,8 @@ groupings:
 ```
 
 Aliases are case-insensitive and affect typed searches only; they do not change stored item
-keys.
+keys. When `find-aliases.yml` does not exist yet, a legacy
+`config/ChestShopDatabase/item-code-groupings.yml` is imported once as the starting file.
 
 ## WorldGuard companion
 
@@ -262,6 +286,12 @@ cannot grant it. `use-protection: true` denies opening, trading with, managing o
 shop when the player lacks WorldGuard build or chest-access permission at the shop block
 (bypassing region protection still works). `%region-name%` in `find.yml` uses the
 highest-priority non-global region id at the shop, breaking ties by alphabetical id.
+
+The `allow-shop` flag is registered through WorldGuard's flag-registration event. When LuckPerms
+is installed, Treasury also installs a WorldGuard region permission resolver backed by LuckPerms,
+so bypass nodes (`worldguard.region.bypass.<world>`, `worldguard.build.*`), OP permissions and
+group-based region owners/members work as on Paper; without LuckPerms WorldGuard's default
+resolver stays in place.
 
 ## Legacy command compatibility
 

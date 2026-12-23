@@ -45,7 +45,7 @@ belong to a department rather than a company. See
 
 There's also a fourth, behind-the-scenes type: **system** accounts. You won't create or
 see these in normal play — they're used internally by the server and plugins (for
-example, the Vault bridge and ChestShop settlement account). They're listed here only for completeness.
+example, the Vault bridge and the shared Elements shop settlement account). They're listed here only for completeness.
 
 Each SYSTEM wallet has a stable internal plugin-routing key, separate from its
 editable display label. Renaming that label does not create a new wallet or change

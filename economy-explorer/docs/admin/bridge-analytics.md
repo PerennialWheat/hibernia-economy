@@ -25,7 +25,7 @@ bridged payment appears as two flows, into and out of SYSTEM.
 ## Classification evidence
 
 The PAR-159 discussion dated 2026-10-17 reports 3.78M historical adjacent pairs,
-including 3.39M ChestShop pairs. It also reports unmatched claim-block sinks,
+including 3.39M historical shop pairs. It also reports unmatched claim-block sinks,
 reward faucets, delayed BountyHunters escrow and unequal Essentials fee loops.
 These are task evidence, not a new production measurement by this change.
 

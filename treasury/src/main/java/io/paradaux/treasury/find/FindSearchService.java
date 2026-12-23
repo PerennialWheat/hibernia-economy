@@ -86,6 +86,7 @@ public final class FindSearchService {
 
     private Funds funds(ShopResult shop) {
         if (shop.adminShop()) {
+            if (shop.shopAccountId() != null) return spendable(shop.shopAccountId());
             if (!saleHandler.serverEconomyConfigured()) return new Funds(null, true);
             return spendable(saleHandler.serverAccountId());
         }

@@ -8,7 +8,7 @@ description: How money, businesses, shops, and property work on the server — a
 
 Welcome! This is the player guide to the server economy. It explains how to **earn,
 spend, and manage money** in-game — running a business, hiring staff, selling things
-through ChestShops, and buying or renting property — and lists every command you'll
+through Elements shops, and buying or renting property — and lists every command you'll
 need along the way.
 
 These docs cover in-game commands, the website, and integrations. See
@@ -17,7 +17,7 @@ and money flow, or return to the [Economy Explorer](/).
 
 ## New here? Start with the basics
 
-Business, Treasury, ChestShop, and TreasuryAPI use light blue for plugin names,
+Business, Treasury, Elements, and TreasuryAPI use light blue for plugin names,
 headings, commands, and highlighted values, with light grey labels and metadata.
 Green marks money and success, soft red marks errors and deductions, and yellow
 draws attention to warnings. Chat background opacity and resource packs can affect

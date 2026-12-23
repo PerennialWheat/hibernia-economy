@@ -278,7 +278,12 @@ workflows (info → migrate, plus a staging-clean for dry runs). See
 
 ---
 
-## `chestshop/` — sign shops (Paper plugin, vendored fork)
+## `chestshop/` — legacy Paper sign shops (not built in the NeoForge port)
+
+> **NeoForge port:** `chestshop/` is excluded from `settings.gradle.kts`. Player and server
+> shops come from the **Elements: Economy** mod; Treasury's `io.paradaux.treasury.elements`
+> package registers the currency backend, sale settlement handler, shop lifecycle mirror,
+> `/find` presentation and WorldGuard companion against Elements: Vault's generic APIs.
 
 A fork of **ChestShop-3** that turns signs into automated shops, integrated with
 Treasury and Business so a sale can pay a player or a firm.

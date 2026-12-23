@@ -7,7 +7,7 @@ description: Register a firm, hire and organise staff, fund its accounts, and pa
 # Setting up a business
 
 A **firm** is your company on the server. Once you create one it gets its own bank
-account, can employ other players, and can own ChestShops. This guide takes you from
+account, can employ other players, and can own Elements shops. This guide takes you from
 nothing to a running business with staff and money.
 
 Everything below uses the `/business` command. It also answers to `/firm` and
@@ -148,8 +148,9 @@ you have:
 /business account list Acme
 ```
 
-Each account shows an **ID**, whether it's the default, and a short **shop code**
-(you'll use that in the [ChestShop](#connect-a-chestshop-to-your-firm) section).
+Each account shows an **ID**, whether it's the default, and a short **shop code** (the Business
+plugin's legacy sign alias; Elements shops use the account UUID with `/shop owner` instead, as
+described in [Connect an Elements shop to your firm](#connect-an-elements-shop-to-your-firm)).
 
 Create another account and make it the default if you like:
 
@@ -170,24 +171,23 @@ Move money in and out of a specific account:
 > Staff with `money.spend` can also spend. Staff with `money.authorize` can also
 > authorize payments. Change their role or its permissions to adjust access.
 
-## Connect a ChestShop to your firm
+## Connect an Elements shop to your firm
 
-A ChestShop normally pays the player who built it. To make a shop pay **your firm**
-instead, put the firm account's **shop code** on the top line of the shop sign.
+An Elements shop normally pays the player who built it. To make a shop pay **your firm**
+instead, transfer the shop to the firm account's UUID:
 
-1. Run `/business account list Acme` and note the shop code for the account you want
-   (it looks like `B:G` — copy it exactly; it isn't simply the account number).
-2. When you build the shop sign, set the **first line** to that code:
+1. Run `/business account list Acme` and note the **ID** of the account you want.
+2. Find that account's UUID (or ask staff for the account UUID), then look at the shop
+   container and run:
 
 ```text
-B:G
-64
-100:90
-DIAMOND
+/shop owner <account-uuid> <display name>
 ```
 
-Now every sale routes into that firm account instead of your personal balance. To
-point an Elements shop at a firm account, staff transfer it with `/shop owner <account-uuid>`.
+Every sale then routes into that firm account instead of your personal balance. Elements shops
+use container blocks and account UUIDs, not ChestShop signs or `B:` sign codes. For a staff-run
+server shop, `/chestshop server-account <shop> <government account>` routes it through a
+government account instead.
 
 > [!TIP]
 > See [Using shops](/docs/guides/chestshop-basics) for the complete shop walkthrough and

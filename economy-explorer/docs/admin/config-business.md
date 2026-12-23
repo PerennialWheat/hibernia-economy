@@ -80,7 +80,7 @@ no arbitrary-text checking method, so Business uses this local filter instead.
 
 ## Firm sales export & notifications — `sales`
 
-Controls the firm ChestShop sales export (`/business sales export`) and real-time sale
+Controls the firm shop sales export (`/business sales export`) and real-time sale
 notifications (`/business sales toggle`).
 
 | Key | Default | What it does |

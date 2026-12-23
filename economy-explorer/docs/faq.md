@@ -65,8 +65,8 @@ are its identity. See
 
 ### How do I sell potions or enchanted books?
 
-Hold the exact item when adding a row or running `/find`. Component-heavy items are ordinary
-items to Elements; there is no short sign name to type. See
+Hold the exact item when adding a row, or use a readable `/find` name for plain potions
+and single-enchant books (for example `Pot Healing`, `Spl Healing II`, `Bk Mending`). See
 [Potions and enchanted books](/docs/guides/chestshop-basics#potions-and-enchanted-books).
 
 ### How do I make a shop pay my company instead of me?

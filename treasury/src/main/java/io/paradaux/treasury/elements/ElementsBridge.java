@@ -13,6 +13,7 @@ import com.tac5studios.elementsvault.shop.ShopInfo;
 import com.tac5studios.elementsvault.shop.ShopPosition;
 import com.tac5studios.elementsvault.shop.ShopSale;
 import com.tac5studios.elementsvault.shop.ShopSaleReceipt;
+import com.tac5studios.elementsvault.shop.ShopSource;
 import io.paradaux.treasury.api.MarketApi;
 import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
@@ -39,6 +40,8 @@ public final class ElementsBridge {
 
     private final TreasuryApi api;
     private final ElementsConfiguration config;
+    private final GroupResolver groups;
+    private final ServerShopAccounts serverShopAccounts;
     private final ElementsCurrency currency;
     private final ElementsCurrencyBackend backend;
     private final ElementsSaleHandler saleHandler;
@@ -50,14 +53,19 @@ public final class ElementsBridge {
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
                           MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
-                          ElementsConfiguration config, EconomyConfiguration economyConfig) {
+                          ElementsConfiguration config, EconomyConfiguration economyConfig,
+                          ServerShopAccounts serverShopAccounts) {
         this.api = api;
         this.config = config;
+        this.groups = groups;
+        io.paradaux.treasury.integration.WorldGuardHook.setPermissionGroups(groups);
+        this.serverShopAccounts = serverShopAccounts;
         this.market = market;
         this.shopQueryMapper = shopQueryMapper;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
-        this.saleHandler = new ElementsSaleHandler(api, accounts, taxApi, groups, config, currency, backend);
+        this.saleHandler = new ElementsSaleHandler(
+                api, accounts, taxApi, groups, config, currency, backend, serverShopAccounts);
         this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, saleHandler, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
@@ -105,6 +113,7 @@ public final class ElementsBridge {
     // ---------- lifecycle ----------
 
     private void onServerStarted(ServerStartedEvent event) {
+        io.paradaux.treasury.integration.WorldGuardHook.onServerStarted(groups);
         sync.syncAll();
     }
 
@@ -119,6 +128,13 @@ public final class ElementsBridge {
     }
 
     private void onShopRemoved(ShopRemovedEvent event) {
+        if (event.shop().source() == ShopSource.SERVER) {
+            try {
+                serverShopAccounts.clear(event.shop().id());
+            } catch (RuntimeException ignored) {
+                // the shop is gone; a stale mapping is harmless because lookups verify the shop
+            }
+        }
         sync.deactivate(event.shop());
     }
 
@@ -144,16 +160,16 @@ public final class ElementsBridge {
         String accountType = null;
         Integer firmId = null;
         UUID ownerUuid = null;
-        if (!admin && sale.owner() != null) {
-            int id = saleHandler.ownerAccountId(sale.owner());
-            if (id >= 0) {
-                accountId = id;
-                Account acc = api.getAccountById(id);
-                if (acc != null) {
-                    accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
-                    ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
-                    if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(id);
-                }
+        int ownerAccount = admin
+                ? saleHandler.assignedServerAccountId(sale.shopId())
+                : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
+        if (ownerAccount >= 0) {
+            accountId = ownerAccount;
+            Account acc = api.getAccountById(ownerAccount);
+            if (acc != null) {
+                accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
+                ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
+                if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(ownerAccount);
             }
         }
         ElementsItemMapper.Identity item = sale.item().isEmpty()

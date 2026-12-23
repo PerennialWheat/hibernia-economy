@@ -12,13 +12,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Typed /find aliases from config/treasury/find-aliases.yml. They map an alias to an item code. */
 @Singleton
 public final class FindAliases {
 
     private static final String DEFAULT_YAML = """
-            # Optional typed /find aliases. Each alias resolves to an actual registry item code.
+            # Optional typed /find aliases. Each alias resolves to an actual item code.
             # groupings:
             #   - item-code: DIAMOND
             #     aliases: [diamonds, diamond_gem]
@@ -35,25 +36,48 @@ public final class FindAliases {
     public synchronized void reload() {
         Map<String, String> next = new LinkedHashMap<>();
         try {
-            if (!Files.exists(file)) {
+            Path legacy = file.getParent() == null || file.getParent().getParent() == null
+                    ? null
+                    : file.getParent().getParent().resolve("ChestShopDatabase").resolve("item-code-groupings.yml");
+            boolean targetExists = Files.exists(file);
+            Path source = targetExists ? file : (legacy != null && Files.exists(legacy) ? legacy : null);
+            if (source == null) {
                 Files.createDirectories(file.getParent());
                 Files.writeString(file, DEFAULT_YAML, StandardCharsets.UTF_8);
+                source = file;
             }
-            YamlConfig config = YamlConfig.load(file);
+            YamlConfig config = YamlConfig.load(source);
             Object raw = config.get("groupings");
+            if (raw != null && !(raw instanceof List<?>)) {
+                throw new IllegalArgumentException("groupings must be a list");
+            }
             if (raw instanceof List<?> list) {
                 for (Object entry : list) {
-                    if (!(entry instanceof Map<?, ?> map)) continue;
-                    Object code = map.get("item-code");
-                    Object aliasList = map.get("aliases");
-                    if (code == null || !(aliasList instanceof List<?> names)) continue;
-                    String itemCode = String.valueOf(code).trim();
-                    if (itemCode.isEmpty()) continue;
-                    for (Object name : names) {
-                        if (name == null) continue;
-                        String alias = String.valueOf(name).trim().toLowerCase(Locale.ROOT);
-                        if (!alias.isEmpty()) next.putIfAbsent(alias, itemCode);
+                    if (!(entry instanceof Map<?, ?> map)
+                            || !(map.get("item-code") instanceof String code)
+                            || code.isBlank()
+                            || !(map.get("aliases") instanceof List<?> names)) {
+                        throw new IllegalArgumentException("Each search grouping requires item-code and aliases");
                     }
+                    String itemCode = code.trim();
+                    for (Object name : names) {
+                        if (!(name instanceof String alias) || alias.isBlank()) {
+                            throw new IllegalArgumentException("Search aliases must be nonblank strings");
+                        }
+                        String key = alias.trim().toLowerCase(Locale.ROOT);
+                        String previous = next.putIfAbsent(key, itemCode);
+                        if (previous != null && !previous.equals(itemCode)) {
+                            throw new IllegalArgumentException("Conflicting search alias: " + alias);
+                        }
+                    }
+                }
+            }
+            if (!targetExists) {
+                // Import the legacy add-on groupings once, then keep the new file as the source of truth.
+                if (source.equals(file)) {
+                    Files.writeString(file, DEFAULT_YAML, StandardCharsets.UTF_8);
+                } else {
+                    Files.copy(source, file);
                 }
             }
             aliases = Map.copyOf(next);
@@ -69,5 +93,10 @@ public final class FindAliases {
         if (typed == null) return "";
         String text = typed.trim();
         return aliases.getOrDefault(text.toLowerCase(Locale.ROOT), text);
+    }
+
+    /** Alias names currently configured (lower-case), for command suggestions. */
+    public Set<String> names() {
+        return aliases.keySet();
     }
 }

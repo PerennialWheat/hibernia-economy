@@ -84,9 +84,16 @@ hooks and account backend.
 |---|---|---|
 | `tax-amount` | `0` | Sales-tax percentage on player shop sales. |
 | `server-tax-amount` | `0` | Sales-tax percentage on server shop sales. |
-| `server-economy-account` | `""` | Account funding/receiving server shop trades (player name, government account name, `#<base36 id>` or `account:<id>`). Empty uses the shared system account. |
+| `server-economy-account` | `""` | Account funding/receiving server shop trades (player name, government account name, `#<base36 id>`, `account:<id>` or a UUID). Empty uses the shared system account. |
+| `server-economy-account-uuid` | `00000000-0000-0000-0000-000000000000` | UUID fallback when `server-economy-account` is set but does not resolve by name. |
 | `system-account-name` | `ChestShop System` | Display name of the shared SYSTEM account. |
 | `allow-free-prices` | `false` | Mirror of `trades.allow_free_prices`: syncs zero-price offers and shows them in `/find`. |
+| `government-shop-blocked-accounts` | `[starting-balances, GovernmentFines, TreasuryIngest]` | Government accounts that can never own or back a shop (case-insensitive). |
+
+Server shops can also be assigned a live government account individually with
+`/chestshop server-account <shop> <account>` (or `clear`); the assignment is stored in
+`elements_server_shop_account` and takes precedence over the configured server economy account.
+See [Elements shops](/docs/reference/chestshop#server-shops) for permissions and settlement rules.
 
 Treasury records every trade in `chestshop_sale` and keeps the live shop registry in
 `chestshop_shop`; the Explorer reads those tables. Each shop row carries a deterministic
@@ -96,9 +103,15 @@ dimensionKey)`), so two worlds with the same legacy name never mix in `/find` or
 ## /find presentation
 
 `config/treasury/find.yml` controls result icons, names, lore and click commands, and
-`config/treasury/find-aliases.yml` maps typed aliases to item codes. Both files are re-read when
-`/find` runs. See the [Elements shops reference](/docs/reference/chestshop#find-chest-finder)
-for every key and placeholder.
+`config/treasury/find-aliases.yml` maps typed aliases to item codes (importing a legacy
+`config/ChestShopDatabase/item-code-groupings.yml` once when the new file does not exist). Both
+files are re-read when `/find` runs. `/find` also resolves readable potion and single-enchant
+book names (`Pot Healing`, `Spl Healing II`, `Bk Mending`, `Bk Sharpness V`) and searches every
+stored key for the same plain item. Floating display scale and default preview visibility are
+Elements settings in `config/elements_economy/shops.toml` (`display.item_scale`,
+`display.preview_default_visible`). See the
+[Elements shops reference](/docs/reference/chestshop#find-chest-finder) for every key and
+placeholder.
 
 ## WorldGuard
 
@@ -118,7 +131,10 @@ allow shops outside regions while respecting `allow-shop: deny`. With `use-flag:
 must explicitly set `allow-shop: allow`; a missing region manager cannot grant it.
 `use-protection: true` denies opening, trading, managing or breaking a shop when the player
 lacks WorldGuard build or chest-access permission there; region bypass still works.
-`%region-name%` in `find.yml` uses the highest-priority non-global region id.
+`%region-name%` in `find.yml` uses the highest-priority non-global region id. The `allow-shop`
+flag is registered through WorldGuard's flag-registration event, and when LuckPerms is installed
+Treasury installs a LuckPerms-backed region permission resolver so bypass nodes, OP permissions
+and group-based region owners/members behave as on Paper.
 
 ## Permissions
 
@@ -128,7 +144,9 @@ shop nodes are `economy.shop.create.buy`, `economy.shop.create.sell`,
 `economy.shop.remove`, `economy.shop.others`, `economy.shop.bypass`,
 `economy.shop.nolimit`, and `economy.servershop.use`/`create`/`edit`/`delete`.
 `ChestShop.find` gates `/find`; `ChestShop.admin` gates admin compatibility commands such as
-`/chestshop toggle`; `ChestShop.notax.buy` exempts the initiating player from sales tax.
+`/chestshop toggle` and `/chestshop server-account`; `ChestShop.government.<name>` (or
+`ChestShop.government.*`) grants control of shops backed by that government account;
+`ChestShop.notax.buy` exempts the initiating player from sales tax.
 
 ## Custom and modded items
 

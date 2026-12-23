@@ -37,7 +37,7 @@ and message filters at most 7; without a **Settled** filter they cover the most
 recent days, and a longer Settled range is cut to its last days. A note under the
 filters says when that happened. The count stops at "1,000+": use **Older**,
 **Newer** and **Jump to** a date to move through the list. The **Sales** feed
-(`market.sales.read`) works the same way for ChestShop trades, filtered by item,
+(`market.sales.read`) works the same way for Elements shop trades, filtered by item,
 customer, shop owner, firm, direction, price and date (price and item-name text
 cover at most 7 days).
 

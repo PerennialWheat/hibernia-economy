@@ -271,13 +271,13 @@ Handing the firm to someone else is a confirmed, two-sided handshake:
 
 ## Sales
 
-Read-only reporting over the firm's ChestShop sales. Viewing is gated to the firm's
+Read-only reporting over the firm's shop sales. Viewing is gated to the firm's
 **proprietor** or staff with the corresponding sales permission — sales figures are the
 firm's books, not public.
 
 | Command | What it does |
 |---|---|
-| `/business sales <firm> [page]` | List the firm's recent ChestShop sales (paginated). |
+| `/business sales <firm> [page]` | List the firm's recent shop sales (paginated). |
 | `/business sales summary <firm> [days]` | Aggregate sales report — totals, top items, top customers (default 30 days). |
 | `/business sales export <firm> <days>` | Get an Economy Explorer link to the firm's sales report for the last `<days>` days (capped by `sales.max-export-days`). The command and the report require `sales.export` or ownership. Explorer also checks website access. |
 | `/business sales toggle <firm>` | Turn real-time sale notifications on/off for the firm (owner or `sales.configure`). |

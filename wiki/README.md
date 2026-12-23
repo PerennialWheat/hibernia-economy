@@ -20,7 +20,7 @@ the code.
 - **[Components](components.md)** — what each project is, its stack, and where
   things live inside it.
 - **[Build & test](build-and-test.md)** — the single root Gradle build, every
-  build task, ChestShop's shading, and how to run the tests.
+  build task, Treasury's shadow jar, and how to run the tests.
 - **[Database](database.md)** — the shared schema, Flyway migrations, and how
   deploys are gated.
 - **[CI/CD](ci-cd.md)** — the GitHub Actions workflows, container builds, and the
@@ -30,11 +30,8 @@ the code.
 - **[Explorer coverage](explorer-coverage.md)** — Vitest 5 migration evidence, coverage baselines and regression gates.
 - **[Release runbook](release-runbook.md)** — the order of operations for a
   release that changes the schema: backup, stop, migrate, deploy, verify, rollback.
-- **[Shop registry backfill](shop-registry-backfill.md)** — importing legacy shops at cutover.
-- **[Historical ChestShop sale links](chestshop-sale-backfill.md)** — manual dry-run, conservative matching, audit reports and safe batch resumption.
-- **[ChestShop staging parity](chestshop-staging-parity.md)** — feature comparison, add-on compatibility gaps, and acceptance checks.
-- **[ChestShop add-on compatibility](chestshop-add-on-compatibility.md)** — restored hooks, finder settings and preference cutover.
-- **[ChestShop hopper updates](chestshop-hopper-updates.md)** — batching, overload recovery, acceptance tests and rollout criteria.
+- **Elements shops (NeoForge):** `treasury` mirrors Elements: Economy shops into `chestshop_shop` / `chestshop_sale`; `/find`, toggles, WorldGuard and server-shop account routing live in Treasury's `elements` and `find` packages. See [architecture](architecture.md) and [database](database.md).
+- **Historical Paper ChestShop notes (not built in the NeoForge port):** [shop registry backfill](shop-registry-backfill.md), [sale links](chestshop-sale-backfill.md), [staging parity](chestshop-staging-parity.md), [add-on compatibility](chestshop-add-on-compatibility.md), [hopper updates](chestshop-hopper-updates.md).
 - **[Conventions](conventions.md)** — the rules that keep the monorepo coherent.
 
 - **[Documentation coverage](documentation-coverage.md)** — PAR-498 audit baseline, feature map and maintenance checks.

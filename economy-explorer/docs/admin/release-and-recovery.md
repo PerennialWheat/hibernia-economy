@@ -45,8 +45,9 @@ DDL/rollback constraints are in
 ## Backup and restore prerequisites
 
 Inventory the economy schema, Realty/legacy databases where used, LuckPerms,
-worlds/WorldGuard regions and plugin files. Preserve ChestShop `users.db`, item-code
-stores, configs, custom-item definitions and recovery evidence. Record app versions
+worlds/WorldGuard regions and config files. Preserve the Elements data store
+(`elements_economy/store` or the configured backend), Treasury configs, shop logs and
+recovery evidence. Record app versions
 and secret-store versions securely. Database-only backups cannot restore lost
 physical shop items or region state.
 
@@ -124,8 +125,8 @@ reconcile them; do not silently overwrite new financial activity.
 
 Follow the guarded
 [staging-refresh procedure](https://github.com/ParadauxIO/hibernia-economy/blob/develop/ops/dev-server/staging-refresh.md)
-for `ops/dev-server/refresh-staging.py`. It copies **four** databases: economy,
-ChestShop, Realty and LuckPerms. Older three-database manifests are invalid.
+for `ops/dev-server/refresh-staging.py`. It copies the databases used by the deployment
+(economy/Treasury and, where present, Realty and LuckPerms).
 
 1. Create a private snapshot with the supplied export tool; retain its manifest and
    checksums. Separate database dumps are not a cross-database atomic snapshot.

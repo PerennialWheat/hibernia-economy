@@ -45,7 +45,7 @@ So if a command says you don't have permission to spend, you're at most a viewer
 that account. Being able to spend means you're a member; managing other people's access
 needs the extra rights described below.
 
-A viewer sees only the **ledger transactions** (e.g. "received $500 from ChestShops"),
+A viewer sees only the **ledger transactions** (e.g. "received $500 from Elements shops"),
 never the individual trade-by-trade breakdown.
 
 ## Move money between departments

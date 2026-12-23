@@ -73,7 +73,7 @@ bypass existing schema/release startup checks in other consumers.
 
 Depend on the published `treasury-api` and obtain `FeatureFlagApi` from Bukkit's
 ServicesManager. Treasury owns the provider and background refresh. Business,
-ChestShop and downstream plugins must not query the flag table themselves.
+Elements shops and downstream plugins must not query the flag table themselves.
 
 ```java
 FeatureFlagApi flags = Bukkit.getServicesManager().load(FeatureFlagApi.class);

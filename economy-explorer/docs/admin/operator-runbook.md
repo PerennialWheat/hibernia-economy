@@ -26,7 +26,7 @@ section; it does not grant the permissions needed to perform the procedures.
 | Missing money, missed payroll, failed shops or stale data | [Incident procedures](/docs/admin/incidents) |
 | Diagnose or restore webhook delivery | [Webhooks](/docs/admin/webhooks#delivery-incident-procedure) |
 | Back up, release, migrate, roll back or refresh staging | [Release and recovery](/docs/admin/release-and-recovery) |
-| Import legacy shops/preferences or reconcile world edits | [ChestShop operations](/docs/admin/incidents#chestshop-cutover-and-registry-repair) |
+| Reconcile shop registry rows or diagnose shop settlement | [Elements shop operations](/docs/admin/incidents#elements-shop-settlement-and-registry-repair) |
 | Operate property sales, leases, offers and auctions | [Realty operations](/docs/admin/realty-operations) |
 
 ## Before opening a new or restored tenant
@@ -34,11 +34,11 @@ section; it does not grant the permissions needed to perform the procedures.
 1. Apply the release's Flyway migrations before starting matching application
    versions. Verify the target database explicitly; do not reuse another tenant's
    credentials or service identity. Follow [release and recovery](/docs/admin/release-and-recovery).
-2. Configure Treasury, Business, ChestShop and TreasuryAPI for the same economy
+2. Configure Treasury, Business, Elements and TreasuryAPI for the same economy
    schema. Realty has its own configured database. Preserve world UUIDs, region
    definitions and plugin files when restoring game state.
 3. Confirm Treasury starts, publishes its API and creates the configured primitive
-   accounts. Verify Business/ChestShop/Realty integrations and TreasuryAPI's
+   accounts. Verify Business/Elements/Realty integrations and TreasuryAPI's
    LuckPerms reconciliation in startup logs.
 4. Configure Explorer sign-in, link an operator account and grant its configured
    role through trusted console `/treasuryapi ui user add admin <player>`.

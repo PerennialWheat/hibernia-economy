@@ -67,8 +67,8 @@ that role before inviting anyone.
 | `account.alias` | Set or clear shop aliases |
 | `account.default` | Change the default firm account |
 | `account.archive` | Archive accounts and sweep their balance |
-| `chestshop.create` | Create shop signs for the firm |
-| `chestshop.destroy` | Remove shop signs and break protected shops |
+| `chestshop.create` | Create shops for the firm |
+| `chestshop.destroy` | Remove shops and break protected shop containers |
 | `chestshop.stock` | Open and restock shop containers |
 | `sales.read` | Inspect sales and customer details in game |
 | `sales.summary` | Read summary reports in game |

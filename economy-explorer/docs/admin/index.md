@@ -25,7 +25,7 @@ routine checklist and procedures by task.
 - **[Explorer administration](/docs/admin/explorer-administration)** — player investigations, account/firm changes and audit evidence.
 - **[Access and credentials](/docs/admin/access-and-credentials)** — login recovery, government key spending limits, direct debit disputes and SERVICE-token rotation.
 - **[Realty operations](/docs/admin/realty-operations)** — party/schema upgrades, lease controls, modules and property previews.
-- **[Incident procedures](/docs/admin/incidents)** — ledger, tax/payroll, Business, ChestShop and Realty diagnosis.
+- **[Incident procedures](/docs/admin/incidents)** — ledger, tax/payroll, Business, Elements shops and Realty diagnosis.
 - **[Release and recovery](/docs/admin/release-and-recovery)** — deployment, backups, migrations, rollback and staging refresh.
 
 - **[Managing Explorer access](/docs/admin/roles)** — grant or revoke admin, government,
@@ -40,7 +40,7 @@ routine checklist and procedures by task.
 - **[Operator commands](/docs/admin/operator-commands)** — `/eco` balance adjustments,
   `/tax` cycles, and where salaries are configured.
 - **[Plugin configuration](/docs/admin/configuration)** — every config setting across
-  Treasury, Business, ChestShop, and Realty, including the **property-tax formula** and
+  Treasury, Business, Elements shops, and Realty, including the **property-tax formula** and
   the income/balance taxes.
 - **[Webhooks](/docs/admin/webhooks)** — list, search, and manage every webhook on the
   server, and register one for any account.

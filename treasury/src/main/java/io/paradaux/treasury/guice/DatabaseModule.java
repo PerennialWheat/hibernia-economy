@@ -47,6 +47,7 @@ public class DatabaseModule extends AbstractModule {
                 addMapperClass(ChestShopMarketMapper.class);
                 addMapperClass(ChestShopSalesReadMapper.class);
                 addMapperClass(ShopQueryMapper.class);
+                addMapperClass(ElementsServerShopAccountMapper.class);
                 addMapperClass(ExplorerAuditMapper.class);
                 addMapperClass(EconomyConfigMapper.class);
 

@@ -251,9 +251,14 @@ public final class FindPresentation {
 
     /** Decodes a stored item preview from the item-data column, or falls back to the material. */
     public static ItemStack decodePreview(FoundShop shop, net.minecraft.server.MinecraftServer server) {
-        if (shop.itemData() != null && !shop.itemData().isBlank()) {
+        return decodeItem(shop.itemData(), shop.material(), server);
+    }
+
+    /** Decodes a serialized ItemStack (SNBT) from {@code item_data}, or falls back to the material id. */
+    public static ItemStack decodeItem(String itemData, String material, net.minecraft.server.MinecraftServer server) {
+        if (itemData != null && !itemData.isBlank() && server != null) {
             try {
-                net.minecraft.nbt.CompoundTag tag = net.minecraft.nbt.TagParser.parseTag(shop.itemData());
+                net.minecraft.nbt.CompoundTag tag = net.minecraft.nbt.TagParser.parseTag(itemData);
                 ItemStack parsed = ItemStack.parseOptional(server.registryAccess(), tag);
                 if (!parsed.isEmpty()) return parsed;
             } catch (Exception ignored) {
@@ -261,8 +266,8 @@ public final class FindPresentation {
             }
         }
         Item item = null;
-        if (shop.material() != null && !shop.material().isBlank()) {
-            String text = shop.material().trim().toLowerCase(Locale.ROOT);
+        if (material != null && !material.isBlank()) {
+            String text = material.trim().toLowerCase(Locale.ROOT);
             ResourceLocation id = text.contains(":")
                     ? ResourceLocation.tryParse(text)
                     : ResourceLocation.tryParse("minecraft:" + text);

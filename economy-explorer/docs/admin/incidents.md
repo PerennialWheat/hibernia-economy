@@ -65,63 +65,49 @@ access. `/business account sync <firm> <accountId>` is an operator command that
 recomputes access from staff roles; record manual grants before using it. Check
 Explorer LP reconciliation separately from in-game Business access.
 
-## ChestShop settlement and goods recovery
+## Elements shop settlement and goods recovery
 
-1. Record sign location/world UUID, owner/account, item metadata, quantity, direction,
-   trade ID and time. Compare actual chest/player inventories with primary settlement,
-   sales-tax and any reversal transactions.
-2. On failed goods restoration, preserve `plugins/ChestShop/users.db` and logs.
-   Its SQLite `trade_recovery` evidence is independent of sale logging:
-
-   ```sql
-   SELECT id, trade_id, recorded_at, evidence FROM trade_recovery ORDER BY id;
-   ```
-
-3. A row describes a failed attempt, not proven loss. Inspect serialized item
-   snapshots and any known settlement/reversal error before compensation. If
-   SQLite failed, serialized evidence may exist only in the server log.
+1. Record the shop location/world, owner account, item metadata, quantity, direction,
+   trade ID and time from `chestshop_sale`, the ledger transaction and Elements'
+   `logs/elements_economy` transaction log. Compare actual chest/player inventories
+   with the primary settlement, sales-tax and any reversal transactions.
+2. On failed goods restoration, preserve the server logs, the Elements data store
+   (`elements_economy/store` or the configured storage backend) and the matching
+   `chestshop_sale` row. There is no separate SQLite trade-recovery table in the
+   NeoForge deployment.
+3. A failed trade attempt is not proven loss. Inspect serialized item data
+   (`chestshop_sale.item_data`), the Elements transaction log and any settlement or
+   reversal error before compensating.
 4. Reconcile verified goods and money once, recording the outcome against the trade
    ID. There is no automatic retry/compensation command. Retain evidence until the
    case is resolved and archived under your retention policy.
 5. Verify a small staging buy and sell with realistic stock, capacity and metadata.
    Restore normal trading only when the original failure is understood.
 
-## ChestShop cutover and registry repair
+## Elements shop registry repair
 
-For a first legacy migration, follow the full
-[registry backfill](https://github.com/ParadauxIO/hibernia-economy/blob/develop/wiki/shop-registry-backfill.md)
-and [add-on cutover](https://github.com/ParadauxIO/hibernia-economy/blob/develop/wiki/chestshop-add-on-compatibility.md)
-procedures, using scripts from the same release revision.
+Elements: Economy is the source of truth for live shops, offers, prices and the
+visibility/hologram flags; Treasury mirrors them into `chestshop_shop` (and records
+sales in `chestshop_sale`). The mirror is refreshed on shop lifecycle events, on
+trades and by the periodic sync. There are no legacy `/chestshop importlegacy`,
+`importpreferences` or `/chestshop resync` commands in this deployment.
 
-1. Back up both databases, `users.db`/item-code data, configs, Nexo definitions and
-   worlds. Pause legacy registry writes; deploy compatible Treasury/ChestShop.
-2. Export `Shop` with `ops/export-legacy-shops.sql` and preferences with
-   `ops/export-legacy-preferences.sql`. Place the JSONL files in `plugins/ChestShop/`
-   as `legacy-shops.jsonl` and `legacy-preferences.jsonl`.
-3. Load source worlds with their original UUIDs; run `/chestshop importlegacy` and
-   `/chestshop importpreferences` from trusted console/admin. A rejected/stopped
-   import is incomplete. Fix the failing row/cause and rerun; existing rows/native
-   preferences are preserved, so rerunning does not overwrite differences.
-4. Compare source/destination location and UUID sets, items/metadata, owner mappings,
-   buy/sell prices, quantity, stock/capacity timestamps, visibility, holograms and
-   preferences. Equal row counts alone do not establish a faithful import.
-5. Retire the legacy ChestShopDatabase finder after verification. Keep add-ons still
-   supplying policy/hooks (including Utilities restrictions). Validate Bolt,
-   VaultStorage, BreweryX and WorldGuardExtraFlags behaviors that the server uses,
-   including Java/Bedrock navigation and preview persistence.
-
-For subsequent repairs, `/chestshop resync <chunks>` scans **loaded chunks in all
-loaded worlds**, from console or an admin player. The argument is the work budget in chunks per tick (clamped to
-1–64), not a radius; it does not load missing chunks. WorldEdit/FAWE
-cleanup drains in batches and waits for unloaded chunks; resync loaded areas after
-an interrupted cleanup. `/find resync` is not a supported repair command.
-World renames need explicit old/new-name registry reconciliation: UUID storage
-does not automatically remove stale name-keyed rows.
-
-`find.yml` controls finder materials/templates, transit/GPS actions and preview
-defaults. Existing native settings win over imported legacy settings. Keep original
-item databases and validate old aliases against installed Nexo IDs; do not guess
-replacements for missing item definitions. [Configuration details](/docs/admin/config-chestshop).
+1. Fix the underlying Elements shop data or configuration first (shop JSON/store,
+   `elements_economy/features.toml`, `elements_economy/shops.toml`).
+2. Inspect `chestshop_shop` for the affected location: one row per offer keyed by
+   `(world, sign_x, sign_y, sign_z, item_key)`, with `active`, `visible`, `hologram`,
+   owner/account fields and `world_uuid`. Rows for removed offers are deactivated by
+   the next sync; a restarted server also performs a full sync.
+3. For multi-offer shops, confirm every expected `item_key` is active and priced, and
+   that `shop_account_id`/`shop_account_type`/`shop_firm_id` match the Elements owner
+   (or the assigned government account for a server shop).
+4. `config/treasury/find.yml` controls finder icons, templates and transit/GPS
+   commands; `config/treasury/find-aliases.yml` maps typed aliases (a legacy
+   `config/ChestShopDatabase/item-code-groupings.yml` is imported once when the new
+   file is absent). Floating display scale and default preview visibility live in
+   `config/elements_economy/shops.toml` (`display.item_scale`,
+   `display.preview_default_visible`). See
+   [Shop configuration](/docs/admin/config-chestshop).
 
 ### Historical sales without transaction links
 

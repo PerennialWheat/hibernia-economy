@@ -93,14 +93,16 @@ open the shop again for a fresh quote.
 
 ## Finding shops with /find
 
-Run `/find` while holding an item, or `/find <item>` with a registry id, material name, alias or
-stored item key:
+Run `/find` while holding an item, or `/find <item>` with a readable potion/book name, registry
+id, material name, alias or stored item key:
 
 ```text
 /find
 /find diamond
 /find minecraft:diamond
 /find create:andesite_alloy
+/find Pot Healing
+/find Bk Mending
 ```
 
 The **Find Shops** menu opens:
@@ -131,8 +133,11 @@ with different components (different enchantments, names or contents) are separa
 
 ## Potions and enchanted books
 
-Potions, enchanted books and other component-heavy items are ordinary items to Elements. Hold
-the exact item for `/find` or pick it from the shop screen; there is no short sign name to type.
+Potions, enchanted books and other component-heavy items are ordinary items to Elements: their
+stored components are their identity. You can hold the exact item for `/find`, or type a
+readable name for plain potions and single-enchant books such as `Pot Healing`, `Spl Healing II`
+or `Bk Mending` / `Bk Sharpness V`; `/find` then includes every stored item key that goes by
+that name. Renamed potions and multi-enchant or over-levelled books stay separate listings.
 
 ## Check a shop
 
@@ -141,10 +146,11 @@ Look at a container and run `/shop manage` (owner) to see stock, prices and trad
 `/shop toggle hologram false` to hide the floating item/sign display above it. Customers can
 hide all floating displays for themselves with `/shop toggle preview false`.
 
-## Want the shop to pay your company?
+## Want the shop to pay your company or a government account?
 
-A shop normally pays the player who built it. To route sales to a **firm account**, see
-**[Shops for your firm](/docs/guides/chestshop-business)**.
+A player shop normally pays the player who built it. To route sales to a **firm or government
+account**, see **[Shops for your firm](/docs/guides/chestshop-business)**. Server shops can be
+pointed at a government account with `/chestshop server-account <shop> <account>`.
 
 ## Where to go next
 

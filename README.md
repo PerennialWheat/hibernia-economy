@@ -28,7 +28,10 @@ piece either records into that ledger through a published API, or reads from it.
   transaction.
 - **Business** lets players form companies, hire staff with roles, and hold
   company money.
-- **ChestShop** turns signs into automated shops that move money through Treasury.
+- **Elements: Economy** provides container shops, server shops, floating displays and `/find`
+  on NeoForge 1.21.1, settling through Treasury via Elements: Vault. (The upstream Paper
+  `chestshop/` sign plugin is kept for reference and excluded from the NeoForge build; Treasury
+  mirrors Elements shops into the `chestshop_shop` / `chestshop_sale` tables.)
 - **Realty** handles land — buying, renting, offers, and auctions.
 - **A REST API** exposes the ledger over HTTP for tooling and integrations.
 - **The Economy Explorer** is a public website to browse balances, prices, and
@@ -80,7 +83,8 @@ internals.
 | **`treasury-rest-api/`** | Spring Boot service | A REST/HTTP surface over the ledger for tooling and integrations, with API-key auth and rate limiting. Ships as a Docker image. |
 | **`economy-flyway/`** | Flyway migrations | The **authoritative shared database schema**. All schema changes are versioned migrations here; Treasury bundles and applies them before economy startup. |
 | **`common/`** | Library jar | Framework-free shared kernel used by the MariaDB-writing modules: `UuidBin` (UUID↔BINARY(16)), `JwtKeys` (the single source of the mint/verify HMAC key derivation), `DataSourceProvider`, `BalanceTaxBrackets`. |
-| **`chestshop/`** | Paper plugin (fork) | Sign-based automated shops, integrated with Treasury and Business. A vendored fork of ChestShop-3, built as a single Gradle module against the Paper 26.3 API (the old per-server-version adapter modules were folded into the core). |
+| **`chestshop/`** | Paper plugin (fork, legacy) | Upstream sign-based ChestShop fork, **not built in the NeoForge port** (excluded in `settings.gradle.kts`). On NeoForge, Elements: Economy + Elements: Vault replace it; Treasury's `elements` / `find` packages integrate them. |
+| **`treasury/` (Elements bridge)** | NeoForge integration | Binds the Elements currency backend, sale settlement handler, shop registry mirror, `/find` chest menus, visibility/hologram/preview toggles, server-shop account routing and the WorldGuard companion. |
 | **`economy-explorer/`** | Next.js app | The public, read-side web explorer (balances, prices, money flow) **and** the player/admin documentation site served at `/docs`. |
 | **`realty/`** | Paper plugin *(submodule)* | Property and land: buying, renting, offers, and auctions. Maintained upstream; consumed here. |
 | **`hibernia-framework/`** | Library *(submodule)* | The shared command (Brigadier-based `@Command`), type-safe configuration, and i18n framework the Paper plugins are built on. Published as `io.paradaux:hibernia-framework`. |
@@ -111,7 +115,7 @@ hibernia-economy/
 There are two audiences, two doc sets:
 
 - **Players & server admins → the User Guide.** A friendly, in-game-focused guide
-  to earning and spending money, running a business, selling through ChestShops,
+  to earning and spending money, running a business, selling through Elements shops,
   property, tax, and every command. It's served live at **`/docs`** on any Economy
   Explorer deployment, and the source lives in
   [`economy-explorer/docs/`](economy-explorer/docs/index.md).
@@ -169,8 +173,8 @@ Everything is one Gradle build, so you can build any artifact from the repo root
 ./gradlew :business:shadowJar
 ./gradlew :treasury-api-plugin:shadowJar
 
-# ChestShop  ->  chestshop/build/libs/chestshop-<version>.jar
-./gradlew :chestshop:shadowJar
+# Treasury (NeoForge mod, includes the Elements integration)
+./gradlew :treasury:shadowJar
 
 # REST API (Spring Boot)  ->  treasury-rest-api/build/libs/
 ./gradlew :treasury-rest-api:bootJar

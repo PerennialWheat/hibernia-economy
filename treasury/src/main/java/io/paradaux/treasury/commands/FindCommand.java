@@ -10,25 +10,33 @@ import io.paradaux.hibernia.framework.commander.annotations.Route;
 import io.paradaux.hibernia.framework.commander.annotations.Sender;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.treasury.api.ShopQueryApi;
+import io.paradaux.treasury.api.market.ShopResult;
+import io.paradaux.treasury.api.market.ShopSearchQuery;
 import io.paradaux.treasury.elements.ElementsIds;
 import io.paradaux.treasury.elements.ElementsItemMapper;
 import io.paradaux.treasury.elements.ShopToggleService;
 import io.paradaux.treasury.find.FindController;
+import io.paradaux.treasury.find.FindPresentation;
 import io.paradaux.treasury.find.FindState;
+import io.paradaux.treasury.find.ShorthandItemCodec;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * {@code /find} - search the live shop registry for shops trading an item and open the chest
  * finder (main screen, filters, sorting, results and preview). With no argument it uses the item
- * in the player's main hand; {@code /find <item>} resolves a registry id, a material name, an
- * alias or a stored shop item key.
+ * in the player's main hand; {@code /find <item>} resolves a readable potion/book shorthand, a
+ * registry id, a material name, an alias or a stored shop item key.
  */
 @Command("find")
 @Permission("ChestShop.find")
@@ -37,12 +45,15 @@ public final class FindCommand implements CommandHandler {
     private final FindController controller;
     private final ShopQueryApi shopQuery;
     private final ShopToggleService toggles;
+    private final ShorthandItemCodec shorthands;
 
     @Inject
-    public FindCommand(FindController controller, ShopQueryApi shopQuery, ShopToggleService toggles) {
+    public FindCommand(FindController controller, ShopQueryApi shopQuery, ShopToggleService toggles,
+                       ShorthandItemCodec shorthands) {
         this.controller = controller;
         this.shopQuery = shopQuery;
         this.toggles = toggles;
+        this.shorthands = shorthands;
     }
 
     @Route("")
@@ -50,11 +61,12 @@ public final class FindCommand implements CommandHandler {
     public void held(@Sender ServerPlayer player) {
         ItemStack item = player.getMainHandItem();
         if (item.isEmpty()) {
-            controller.send(player, "find.need-item", "item", "<item>");
+            controller.send(player, "find.need-item");
             return;
         }
-        ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
-        open(player, item.copyWithCount(1), id.itemKey(), item.getHoverName().getString());
+        ItemStack one = item.copyWithCount(1);
+        ElementsItemMapper.Identity id = ElementsItemMapper.identity(one);
+        open(player, one, id.itemKey(), displayNameForHeld(one, id));
     }
 
     @Route("<item>")
@@ -66,13 +78,12 @@ public final class FindCommand implements CommandHandler {
             return;
         }
         String code = controller.aliases().normalize(text);
-        Resolved resolved = resolve(code);
+        Resolved resolved = resolve(player, code);
         if (resolved == null) {
             controller.send(player, "find.unknown-item", "code", code);
             return;
         }
-        String display = resolved.stack().isEmpty() ? code : resolved.stack().getHoverName().getString();
-        open(player, resolved.stack(), resolved.key(), display);
+        open(player, resolved.stack(), resolved.key(), code);
     }
 
     @Route("toggle visibility <visible>")
@@ -106,12 +117,18 @@ public final class FindCommand implements CommandHandler {
                 player.blockPosition().getY(),
                 player.blockPosition().getZ(),
                 true);
+        // A plain potion or single-enchant book can be stored under several item keys; search them all.
+        state.setEquivalentKeys(equivalentKeys(player, stack));
         controller.openMain(player, state);
     }
 
     private record Resolved(ItemStack stack, String key) {}
 
-    private Resolved resolve(String text) {
+    private Resolved resolve(ServerPlayer player, String text) {
+        ItemStack shorthand = shorthands.decode(text);
+        if (shorthand != null && !shorthand.isEmpty()) {
+            return new Resolved(shorthand, ElementsItemMapper.identity(shorthand).itemKey());
+        }
         String lower = text.toLowerCase(Locale.ROOT);
         ItemStack direct = stackForId(lower);
         if (direct == null && !lower.contains(":")) {
@@ -128,11 +145,63 @@ public final class FindCommand implements CommandHandler {
         }
         List<String> keys = shopQuery.matchingItemKeys(text, 10);
         if (!keys.isEmpty()) {
-            String key = keys.get(0);
-            ItemStack stack = stackForKey(key);
+            String key = keys.contains(text) ? text : keys.get(0);
+            ItemStack stack = stackFromStoredKey(player, key);
+            if (stack == null || stack.isEmpty()) stack = stackForKey(key);
             return new Resolved(stack == null ? ItemStack.EMPTY : stack, key);
         }
         return null;
+    }
+
+    private ItemStack stackFromStoredKey(ServerPlayer player, String key) {
+        try {
+            List<ShopResult> rows = shopQuery.searchShops(ShopSearchQuery.builder()
+                    .itemKey(key)
+                    .allMatches(false)
+                    .limit(1)
+                    .build());
+            if (!rows.isEmpty()) {
+                ShopResult row = rows.get(0);
+                return FindPresentation.decodeItem(row.itemData(), row.material(), player.server);
+            }
+        } catch (RuntimeException ignored) {
+            // fall back to the material prefix
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private Set<String> equivalentKeys(ServerPlayer player, ItemStack stack) {
+        String shorthand = shorthands.encode(stack);
+        if (shorthand == null) return Set.of();
+        String prefix = ElementsItemMapper.identity(stack).material() + "#";
+        Set<String> keys = new HashSet<>();
+        try {
+            List<ShopResult> rows = shopQuery.searchShops(ShopSearchQuery.builder()
+                    .itemKey(prefix)
+                    .fuzzy(true)
+                    .allMatches(true)
+                    .build());
+            for (ShopResult row : rows) {
+                ItemStack item = FindPresentation.decodeItem(row.itemData(), row.material(), player.server);
+                if (!item.isEmpty() && shorthand.equalsIgnoreCase(shorthands.encode(item))) {
+                    keys.add(row.itemKey());
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // exact key search still works without equivalent keys
+        }
+        return keys;
+    }
+
+    private String displayNameForHeld(ItemStack item, ElementsItemMapper.Identity id) {
+        Component custom = item.get(DataComponents.CUSTOM_NAME);
+        if (custom != null) {
+            String name = custom.getString().trim();
+            if (!name.isEmpty()) return name;
+        }
+        String shorthand = shorthands.encode(item);
+        if (shorthand != null && !shorthand.isBlank()) return shorthand;
+        return id.itemKey();
     }
 
     private static ItemStack stackForId(String id) {

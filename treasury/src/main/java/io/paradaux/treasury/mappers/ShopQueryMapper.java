@@ -134,4 +134,18 @@ public interface ShopQueryMapper {
     /** Firm linked to a BUSINESS account, or null when the account is not linked to a firm. */
     @Select("SELECT firm_id FROM firm_accounts WHERE account_id = #{accountId} AND removed_at IS NULL LIMIT 1")
     Integer firmIdForAccount(@Param("accountId") int accountId);
+
+    /** Whether the player is a proprietor or current employee of the firm that owns the account. */
+    @Select("""
+            SELECT COUNT(*)
+            FROM firm f
+            LEFT JOIN firm_accounts fa ON fa.firm_id = f.firm_id
+                AND fa.account_id = #{accountId} AND fa.removed_at IS NULL
+            LEFT JOIN firm_employee fe ON fe.firm_id = f.firm_id
+                AND fe.player_uuid_bin = #{playerUuid,jdbcType=BINARY} AND fe.left_at IS NULL
+            WHERE f.is_archived = 0
+              AND (fa.account_id IS NOT NULL OR f.default_account_id = #{accountId})
+              AND (f.proprietor_uuid_bin = #{playerUuid,jdbcType=BINARY} OR fe.player_uuid_bin IS NOT NULL)
+            """)
+    int countFirmAccess(@Param("accountId") int accountId, @Param("playerUuid") UUID playerUuid);
 }

@@ -87,7 +87,10 @@ public final class LuckPermsGroupResolver implements GroupResolver {
                 options = contextual;
             }
         }
-        return user.getCachedData().getPermissionData(options).checkPermission(permission).asBoolean();
+        // LuckPerms stores permission nodes lower-case; normalise before querying.
+        return user.getCachedData().getPermissionData(options)
+                .checkPermission(permission.toLowerCase(Locale.ROOT))
+                .asBoolean();
     }
 
     @Override

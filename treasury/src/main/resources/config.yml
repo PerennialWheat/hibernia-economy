@@ -260,3 +260,29 @@ salaries:
     administrator: 0
     moderator: 0
     trialmoderator: 0
+
+# Elements: Economy shop integration.
+elements:
+  # Sales-tax percentage on player shop sales and server shop sales (0 = no tax).
+  tax-amount: 0
+  server-tax-amount: 0
+  # Account that funds/receives server shop trades: player name, government account name,
+  # #<base36 account id>, account:<id>, or a UUID. Empty uses the shared SYSTEM account.
+  server-economy-account: ""
+  # UUID fallback when server-economy-account is set but does not resolve by name.
+  server-economy-account-uuid: "00000000-0000-0000-0000-000000000000"
+  # Display name of the shared SYSTEM account behind server shops and Elements faucet/sink flows.
+  system-account-name: "ChestShop System"
+  # Mirror Elements: Economy's trades.allow_free_prices so zero-price offers sync and show in /find.
+  allow-free-prices: false
+  # Government accounts that may never own or back a shop (case-insensitive).
+  government-shop-blocked-accounts:
+    - starting-balances
+    - GovernmentFines
+    - TreasuryIngest
+  # WorldGuard companion: gate shop creation on regions / the allow-shop flag.
+  worldguard:
+    enabled: false
+    only-in-region: true
+    use-flag: false
+    use-protection: false

@@ -146,7 +146,7 @@ Staff can look up anyone's transaction history, by player or by account ID.
 
 ### `/sales [page|summary [days]]`
 
-Your own **ChestShop** sales — what sold (or what you bought) through shops you own,
+Your own **Elements shop** sales — what sold (or what you bought) through shops you own,
 drawn from Treasury's sale tracker. You only ever see your own sales.
 
 ```text

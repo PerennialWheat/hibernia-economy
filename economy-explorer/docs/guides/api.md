@@ -173,7 +173,7 @@ exact bodies, query filters and response schemas.
 | Firm public information | `GET /api/v1/firms/{firmName}` and `GET /api/v1/firms/{firmName}/balance`; authenticated access. |
 | Your firm | `GET /api/v1/firms/me`, `GET /api/v1/firms/me/accounts`, `GET /api/v1/firms/me/employees`, `GET /api/v1/firms/me/roles`; business key. `PATCH /api/v1/firms/me` and `PATCH /api/v1/firms/me/accounts/{accountId}/display-name` update allowed firm/account fields. |
 | Public market | `GET /api/v1/chestshop/shops`, `GET /api/v1/chestshop/items`, `GET /api/v1/chestshop/items/{itemKey}`, `GET /api/v1/chestshop/stats`; no token required, IP-rate-limited. |
-| Public tax rates | `GET /api/v1/config/tax`; published personal balance/source-income settings, no token required. These are not Realty or ChestShop rate settings. |
+| Public tax rates | `GET /api/v1/config/tax`; published personal balance/source-income settings, no token required. These are not Realty or shop rate settings. |
 | Webhooks | `/api/v1/webhooks`; authenticated subscriptions scoped to the key's account or firm. |
 
 The service administrative endpoints are for the Explorer backend and require a
@@ -239,23 +239,21 @@ normal access checks before spending.
 
 ### Reacting to a settled shop purchase
 
-ChestShop publishes `io.paradaux.chestshop.api.events.ChestShopPurchaseEvent`
-after a customer's successful **BUY**, including a free purchase. This synchronous,
-non-cancellable Bukkit event does not fire for SELL, cancelled or failed settlement.
-`getPlayer()` identifies the buyer; `getReceipt()` returns an immutable receipt with
-`tradeId()`, `buyerId()`, exact `price()` and `items()` containing material and actual
-quantity. It does not expose custom-item metadata, shop ownership or ledger linkage.
+Elements: Vault publishes `com.tac5studios.elementsvault.event.ShopSaleEvent.Post`
+on the NeoForge game bus after a shop trade's items and money have both moved
+(including free trades). `ShopSaleEvent.Pre` is cancellable before anything moves.
+`event.sale()` carries the `ShopSale` (`tradeId()`, `source()`, `shopId()`,
+`owner()`, `item()`, `quantity()`, `total()`, `customer()`, `customerBought()`);
+`event.receipt()` carries the `ShopSaleReceipt` (`tax()`, `reference()`,
+`postTradeStock()`, `occurredAt()`). Treasury separately dispatches
+`io.paradaux.treasury.events.ChestShopSaleBusEvent` after persisting the sale row.
 
-Use this single notification path for a purchase objective; also consuming legacy
-transaction or sale events can count the same purchase twice. The trade UUID can
-help a consumer deduplicate, but delivery is in-process with no durable replay or
-exactly-once reward guarantee. A listener failure cannot undo settled funds.
-
-Keep the integration optional and use a compile-only dependency. ChestShop does
-not install Typewriter quests: the separate consumer must check active quest
-criteria, persist completion and reset state for new attempts. See the
+Use `ShopSaleEvent.Post` for a purchase/sale objective and deduplicate on
+`tradeId()`; delivery is in-process with no durable replay or exactly-once reward
+guarantee, and a listener failure cannot undo settled funds. Keep the integration
+optional and use a compile-only dependency on Elements: Vault. See the
 [settled purchase API contract](https://github.com/ParadauxIO/hibernia-economy/blob/develop/wiki/integrations/settled-purchases.md)
-for receipt and consumer lifecycle details.
+for consumer lifecycle details.
 
 ## Request a direct debit
 

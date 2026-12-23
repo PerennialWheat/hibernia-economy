@@ -3,6 +3,12 @@
 Hibernia Economy is an ecosystem of plugins and services arranged around a single
 principle:
 
+> **NeoForge port:** the Paper `chestshop/` plugin is replaced by the **Elements: Economy** mod
+> (container shops, server shops, floating displays) plus **Elements: Vault**'s generic shop
+> registry/sale/account APIs. Treasury binds those APIs, settles trades through the ledger and
+> mirrors shops/sales into the `chestshop_shop` / `chestshop_sale` tables for `/find`, the REST API
+> and the Explorer. The Paper-specific sections below are kept for upstream context.
+
 > **There is exactly one ledger, and it is the source of truth.**
 
 Everything else either *records into* that ledger through a published API, or
@@ -42,8 +48,8 @@ API) can't drift.
 
 Consequences that shape everything else:
 
-- Business, ChestShop, and Realty **never** touch balances directly. They call
-  `TreasuryApi`. A firm "having money" means a Treasury account of type `BUSINESS`.
+- Business, Elements shops (via Elements: Vault's Treasury currency backend), and Realty
+  **never** touch balances directly. They call `TreasuryApi`. A firm "having money" means a Treasury account of type `BUSINESS`.
 - Idempotency keys on transactions make a re-submitted transfer a no-op rather than
   a double-spend — important because the same logical action can arrive from the
   plugin or over HTTP. A key names one retryable operation (a trade, a tax
@@ -79,9 +85,9 @@ its `io.paradaux.treasury.utils` package. Internal classes are not supported
 integration points. Each plugin's `ArchitectureTest` checks that its compiled
 packages never overlap those of its published API (ADT-177).
 
-ChestShop, for example, compiles against both and resolves them at runtime as
-Bukkit services — so it can route a shop sale into a firm's account without knowing
-anything about Business's internals.
+Elements: Economy, for example, talks to the currency backend and shop APIs registered by
+Elements: Vault; Treasury's backend resolves synthetic firm/government account UUIDs so a shop
+sale can route into a firm or government account without knowing Business's internals.
 
 ## The HTTP side
 

@@ -96,7 +96,7 @@ public final class FindController {
         long searchId = searchIds.incrementAndGet();
         latestSearch.put(player.getUUID(), searchId);
         player.closeContainer();
-        send(player, "find.querying");
+        send(player, "find.querying-chat");
         finder.find(state).whenComplete((results, error) -> {
             if (server == null) return;
             server.execute(() -> {

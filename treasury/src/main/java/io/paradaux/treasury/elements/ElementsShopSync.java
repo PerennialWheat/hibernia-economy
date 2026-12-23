@@ -133,7 +133,18 @@ public final class ElementsShopSync {
     private record OwnerFields(Integer accountId, String accountType, Integer firmId, UUID ownerUuid) {}
 
     private OwnerFields ownerFields(ShopInfo shop) {
-        if (shop.server() || shop.owner() == null) return new OwnerFields(null, null, null, null);
+        if (shop.server()) {
+            // Server shops have no owner line; a per-shop government account assignment is the
+            // equivalent of a G: shop owner and is recorded on the registry row when present.
+            int assigned = saleHandler.assignedServerAccountId(shop.id());
+            if (assigned < 0) return new OwnerFields(null, null, null, null);
+            Account acc = api.getAccountById(assigned);
+            if (acc == null) return new OwnerFields(assigned, null, null, null);
+            String type = acc.getAccountType() == null ? null : acc.getAccountType().name();
+            Integer firmId = acc.getAccountType() == AccountType.BUSINESS ? firmIdFor(assigned) : null;
+            return new OwnerFields(assigned, type, firmId, null);
+        }
+        if (shop.owner() == null) return new OwnerFields(null, null, null, null);
         int accountId = saleHandler.ownerAccountId(shop.owner());
         if (accountId < 0) return new OwnerFields(null, null, null, null);
         Account acc = api.getAccountById(accountId);

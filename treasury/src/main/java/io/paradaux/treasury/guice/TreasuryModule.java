@@ -9,6 +9,7 @@ import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.elements.ElementsBridge;
+import io.paradaux.treasury.elements.ServerShopAccounts;
 import io.paradaux.treasury.elements.ShopToggleService;
 import io.paradaux.treasury.events.FirstPlayerJoinEvent;
 import io.paradaux.treasury.events.OnlinePlayerRosterListener;
@@ -91,6 +92,7 @@ public class TreasuryModule extends AbstractModule {
         bind(SalesQueryApiImpl.class).in(Singleton.class);
         bind(SalesQueryApi.class).to(SalesQueryApiImpl.class).in(Singleton.class);
         bind(ElementsBridge.class).in(Singleton.class);
+        bind(ServerShopAccounts.class).in(Singleton.class);
         bind(ShopToggleService.class).in(Singleton.class);
 
         // Government salaries — permission-group-based payouts on a timer.
