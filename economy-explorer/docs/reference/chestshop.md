@@ -79,7 +79,7 @@ recipient. The `ChestShop.notax.buy` permission exempts the initiating player. S
 | `/shop manage` | Open the owner screen for the shop you are looking at. |
 | `/shop rename <name>` | Rename your shop. |
 | `/shop remove` | Remove the shop (the container stays). |
-| `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to any account UUID (including a firm/government account). |
+| `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to any account UUID (including a firm/government account). An untouched default name follows the new owner; custom names are kept. |
 | `/shop vault link` | Register the Create stock vault you are looking at. |
 | `/shop vault add` | Link the registered vault to the shop you are looking at. |
 | `/shop vault remove` | Unlink the shop's vault. |
@@ -137,7 +137,9 @@ Elements does not require the shop owner to be an online player. A shop's `owner
 account UUID the economy backend can resolve. Treasury maps a player's UUID to their personal
 account and synthetic account UUIDs to firm/government accounts. The sale handler resolves the
 owner to the right ledger account, and `/shop owner <uuid> [name]` (staff with
-`economy.shop.others`) transfers a shop to such an account. Staff can manage account-owned
+`economy.shop.others`) transfers a shop to such an account. If the shop still has its default
+`<owner>'s shop` name, the transfer updates it to the new owner's name; a custom name is kept.
+Staff can manage account-owned
 shops through the same owner screens; `ShopSale` events carry the owning UUID and the
 `shop_account_type`/`shop_account_id` fields are mirrored to the Explorer.
 
