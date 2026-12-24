@@ -20,8 +20,8 @@ answers to `/firm`, `/company`, `/db`, and `/democracybusiness`.
 > [!NOTE]
 > `<angle brackets>` are required, `[square brackets]` are optional — don't type the
 > brackets. Firm names are a **single word** of letters and digits (you can also use
-> `_`, `.`, or `-`) — e.g. `Acme`, `RedStone`, `North_Mining`. Spaces and other symbols
-> are stripped automatically, so they won't end up in the name. A name is 2–32 characters
+> `_`, `.`, or `-`) — e.g. `Acme`, `RedStone`, `North_Mining`. A name with spaces or other
+> symbols is refused rather than cleaned up. A name is 2–32 characters
 > and **can't start with a digit**. Where a command asks for `<accountId>`, use an ID from
 > `/business account list`.
 
@@ -189,10 +189,11 @@ and memo together, up to 255 characters in total.
 > Paying money **into** an account (`pay into`/`deposit`) is open to anyone. **Spending**
 > — `withdraw` and any `pay` *out* of the firm — needs the **money.spend** or **money.authorize**
 > permission. Role sync adds `money.spend`-role staff to every firm account as members and
-> `money.authorize`-role staff as members and authorizers; authorizer status only matters on an
-> account set to require authorization, which firm accounts aren't unless server staff
-> change it. Account access can't be edited by hand; give the player a role with the
-> right permission instead.
+> `money.authorize`-role staff as members and authorizers. For payments, authorizer status only
+> matters on an account set to require authorization, which firm accounts aren't unless server
+> staff change it; in [Realty](/docs/reference/realty#buying-for-a-firm-account-or-group), only
+> authorizers can buy, price or sell land for the firm. Account access can't be edited by hand;
+> give the player a role with the right permission instead.
 
 See the **[Business accounts guide](/docs/guides/business-accounts)** to put this
 together, and **[ChestShops for your firm](/docs/guides/chestshop-business)** to route
@@ -200,11 +201,12 @@ shop sales into an account.
 
 ## Quick money (default account)
 
-Shorthand that acts on the firm's **default** account, so you don't pass an ID:
+Shorthand that acts on the firm's **default** account, so you don't pass an ID
+(`balance` is the exception: it totals every account):
 
 | Command | What it does |
 |---|---|
-| `/business balance <firm>` | The default account's balance. |
+| `/business balance <firm>` | The combined balance of all the firm's accounts. |
 | `/business deposit <firm> <amount> [memo]` | Deposit into the default account; an optional memo is recorded on the transaction. |
 | `/business withdraw <firm> <amount> [memo]` | Withdraw from the default account. |
 | `/business pay into <firm> <amount> [memo]` | Pay your money into the default account. |

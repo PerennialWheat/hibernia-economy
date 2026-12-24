@@ -13,11 +13,12 @@ deciding who's allowed to spend. Examples use a firm called `Acme`.
 ## The default account
 
 When you created your firm it got one account automatically — its **corporate
-account**. The simple money commands act on whichever account is the **default**:
+account**. The simple deposit and withdraw commands act on whichever account is the
+**default**. `balance` shows the combined total of all the firm's accounts:
 
 ```text
 /business deposit Acme 5000     # move your money into the firm
-/business balance Acme          # what the firm is holding
+/business balance Acme          # what the firm is holding across all its accounts
 /business withdraw Acme 1000    # take money back out
 ```
 
@@ -46,6 +47,13 @@ use it to point an Elements shop at the account — see
 The proprietor can open accounts and choose a default. Staff need `account.create`
 to open an account and `account.default` to change the default.
 
+> [!NOTE]
+> Per-action permissions such as `account.create` are being rolled out. Until the
+> **Access** tab appears on your firm's page in Explorer, roles use three bundles
+> instead: `ADMIN`, `FINANCIAL` and `CHESTSHOP`, and role commands refuse individual
+> action names. See [Permissions and roles](/docs/concepts/permissions-and-roles#firm-roles)
+> for what each bundle covers.
+
 ```text
 /business account create Acme Wages
 /business account setdefault Acme <accountId>
@@ -55,8 +63,9 @@ Use the account ID from `account list` wherever a command asks for `<accountId>`
 Give `account.alias` to staff who manage shop aliases. Give `account.archive`
 only to staff trusted to close accounts and move balances to the default account.
 
-Account display names can repeat, including across firms. Choose a descriptive
-label such as `Wages`, then use the account's numeric ID to select the right wallet.
+Account display names can repeat across firms, but a firm can't open a second account
+under a name it already uses (capital letters don't count as a difference). Choose a
+descriptive label such as `Wages`, then use the account's numeric ID to select the right wallet.
 Labels do not reserve names across players, firms or shop aliases. Shop aliases
 have separate rules: clearing an old alias keeps it reserved to the same account
 so old signs cannot be redirected to someone else's wallet.
@@ -121,9 +130,11 @@ Financial permissions on a role apply across all current and future firm account
 
 - Staff whose role has **`money.spend`** become **members**: they can see the account
   and its history, and spend from it.
-- Staff whose role has **`money.authorize`** become members and **authorizers**. Being an
-  authorizer only adds something on an account set to require authorization, which
-  firm accounts aren't unless server staff change it.
+- Staff whose role has **`money.authorize`** become members and **authorizers**. For
+  payments, being an authorizer only adds something on an account set to require
+  authorization, which firm accounts aren't unless server staff change it. For land
+  it matters more: only authorizers can
+  [buy, price or sell plots for the firm](/docs/guides/property-realty#buy-for-your-firm).
 - `finance.read` grants read-only access, including Explorer statements and exports.
 - For narrower in-game access, grant `finance.balance` to check individual account
   balances or `finance.history` to read transactions.

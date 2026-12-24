@@ -8,12 +8,9 @@ import org.bukkit.command.CommandSender;
  * deactivates any previously-registered shop in that chunk whose sign is gone.
  * The {@code /find resync} maintenance command drives it (PAR-169/174).
  *
- * <p>Pragmatic for the single-host envelope: it scans only currently-loaded
- * chunks (no forced chunk loading) plus the chunks of known registry shops that
- * happen to be loaded, rate-limited to {@code chunksPerTick}. Chunk access and the
- * registry writes run on the main thread; the only off-thread step is the initial
- * enumeration of known shop locations. Vanished shops in unloaded chunks are left
- * untouched until a later scan reaches them.
+ * <p>Only loaded chunks are scanned. The command visits at most {@code chunksPerTick} chunks
+ * per tick and shares a sign-check limit with background discovery. Dense chunks can take
+ * several ticks. Chunk access runs on the main thread and registry lookups run off it.
  */
 public interface MarketResyncService {
 
@@ -25,6 +22,12 @@ public interface MarketResyncService {
 
     /** Queue a loaded chunk for bounded discovery and reconciliation without loading any chunks. */
     void discoverChunk(org.bukkit.Chunk chunk);
+
+    /**
+     * Discard queued and partially scanned work when a chunk unloads. The next load queues
+     * a fresh scan. Main thread only, like {@link #discoverChunk}.
+     */
+    void forgetChunk(org.bukkit.Chunk chunk);
 
     /** Queue chunks already loaded when ChestShop enables. */
     void discoverLoadedChunks();

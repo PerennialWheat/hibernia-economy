@@ -24,7 +24,7 @@ server-side files (`config/<component>/…` on NeoForge), edited on the host, no
 - **[Shop configuration](/docs/admin/config-chestshop)** — Elements trade limits, `/find`, WorldGuard and rules
   and sales-tax percentages (Treasury collects the resulting tax).
 - **[Realty configuration](/docs/admin/config-realty)** — property **tax** (the formula,
-  ordered rules and per-rule exemptions), plus leases, signs, and tags.
+  ordered rules and exemptions), sale levies and default parties, plus leases, signs, and tags.
 
 ## When changes take effect
 

@@ -301,9 +301,11 @@ runs the tests and tears everything down. Work files and logs go to
 - **Waiting in tests:** never `Thread.sleep` for the server. Poll converging state with
   `Await`, and before asserting that something did *not* happen use a positive barrier
   (`Barrier.sync` / `Barrier.settle`) — see the suite README.
-- **In CI:** the `Integration (live server)` job in `ci.yml` runs the same script
+- **In CI:** the `Integration (live server)` jobs in `ci.yml` run the same script
   on every push to `develop`/`main`, nightly, and on pull requests that touch a
   plugin, the REST API, `common`, the migrations, the build files or the suite.
+  The suite is split across parallel runners there
+  ([Split suites](ci-cd.md#split-suites)).
 
 ## The web app (`economy-explorer`)
 
@@ -359,6 +361,18 @@ A managed e2e run doesn't depend on third-party hosts: Chromium resolves only
 `playwright.config.ts`. `page.goto` waits for `load`, so otherwise one stalled
 external image times out an unrelated test. If a page gains a new external
 dependency, stub it there.
+
+Every e2e spec reads the same database, and the specs run at the same time (two
+workers in CI). While a row that one spec adds exists, it is in every list
+another spec reads. Two specs compare exact lists of the business and government
+accounts: `accounts-table.spec.ts` and the accounts export in `power.spec.ts`. So
+a spec does not add an account of either type. It borrows one from
+`test/e2e/gov-fixtures.ts`, as `account-redirects.spec.ts` does, and finds its
+own rows by keys that only it has. Two older specs still add one:
+`authorization.spec.ts`, whose test needs a government account with no other
+history, and `admin-operator-workflows.spec.ts`, which runs only against the REST
+stack and not in CI. In CI a test that passes only on its retry fails the run
+(`failOnFlakyTests`).
 
 `test:e2e` refuses a `DB_NAME` that doesn't contain `test`. Set `E2E_BASE_URL` to
 run only the public specs against an instance that is already running; nothing is

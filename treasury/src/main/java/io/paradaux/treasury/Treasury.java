@@ -38,8 +38,10 @@ import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.SalaryService;
 import io.paradaux.treasury.services.TaxCycleRegistry;
 import io.paradaux.treasury.services.TaxWebhookService;
+import io.paradaux.treasury.services.cache.AccountRedirectCache;
 import io.paradaux.treasury.services.impl.GroupResolvers;
 import io.paradaux.treasury.startup.SchemaMigrator;
+import io.paradaux.treasury.tasks.AccountRedirectRefreshTask;
 import io.paradaux.treasury.tasks.AccountResolutionAuditTask;
 import io.paradaux.treasury.tasks.SalaryTask;
 import io.paradaux.treasury.tasks.TaxCycleTask;
@@ -299,6 +301,7 @@ public class Treasury {
         scheduleTaxCycles();
         scheduleSalaries();
         scheduleAccountResolutionAudit();
+        scheduleAccountRedirectRefresh();
         io.paradaux.treasury.deployment.TasklieDeploymentListener.register(
                 frameworkMod, getConfig(), injector.getInstance(HiberniaScheduler.class), VERSION);
         logger.info("Treasury enabled (NeoForge port " + VERSION + ").");
@@ -318,6 +321,11 @@ public class Treasury {
 
     private void scheduleAccountResolutionAudit() {
         new AccountResolutionAuditTask(injector.getInstance(AccountResolutionAuditService.class))
+                .schedule(injector.getInstance(HiberniaScheduler.class));
+    }
+
+    private void scheduleAccountRedirectRefresh() {
+        new AccountRedirectRefreshTask(injector.getInstance(AccountRedirectCache.class))
                 .schedule(injector.getInstance(HiberniaScheduler.class));
     }
 

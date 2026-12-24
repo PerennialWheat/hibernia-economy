@@ -46,6 +46,13 @@ Sales tax is collected from the receiving account according to Treasury's
 a per-shop assigned government account uses `elements.tax-amount`). The
 `ChestShop.notax.buy` permission still exempts the initiating player.
 
+> [!NOTE]
+> Per-action permissions are being rolled out. Until the **Access** tab appears on your
+> firm's page in Explorer, role commands refuse individual action names such as
+> `chestshop.create`. Grant the `CHESTSHOP` bundle instead, which covers building,
+> stocking and removing shops. See
+> [Permissions and roles](/docs/concepts/permissions-and-roles#firm-roles).
+
 ## Running shops across several accounts
 
 Because each shop points at one account UUID, you can split your operation however you like:

@@ -5,15 +5,18 @@ import java.util.Map;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Preview item cache shared by the preview pump's worker, which decodes ahead (PAR-586), and the
- * main thread, which renders. Decoding runs outside the lock, so a render never waits on a worker.
+ * Preview items decoded by the registry worker and handed to the main thread for rendering.
+ * Decoding runs outside the lock so shutdown can clear the cache without waiting for YAML.
  * Content keys prevent stale metadata; callers receive independent stacks.
  */
 public final class ShopItemCache {
     private record Key(String material, String data) {}
 
-    private static final int MAX_ENTRIES = 256;
-    private static final int MAX_DATA_CHARS = 2 * 1024 * 1024;
+    // Sized to hold every distinct item on sale at once (PAR-621): production had 4,449 of them, 4.8 million
+    // characters in total, across 38,283 active shops in December 2026. A smaller cache evicts items whose
+    // shops are still loaded, and each one is parsed from YAML again the next time its chunk loads.
+    private static final int MAX_ENTRIES = 8_192;
+    private static final int MAX_DATA_CHARS = 16 * 1024 * 1024;
     private static final int MAX_ENTRY_CHARS = 64 * 1024;
     private final Map<Key, ItemStack> items = new LinkedHashMap<>(16, 0.75f, true);
     private int dataChars;
