@@ -1,6 +1,7 @@
 package io.paradaux.treasury.elements;
 
 import com.google.inject.Inject;
+import com.tac5studios.elementsvault.EconomyAPI;
 import com.tac5studios.elementsvault.event.RegisterCurrencyBackendsEvent;
 import com.tac5studios.elementsvault.event.RegisterShopSaleHandlersEvent;
 import com.tac5studios.elementsvault.event.ShopAccessEvent;
@@ -9,11 +10,14 @@ import com.tac5studios.elementsvault.event.ShopCreatedEvent;
 import com.tac5studios.elementsvault.event.ShopRemovedEvent;
 import com.tac5studios.elementsvault.event.ShopSaleEvent;
 import com.tac5studios.elementsvault.event.ShopUpdatedEvent;
+import com.tac5studios.elementsvault.shop.OfferStock;
 import com.tac5studios.elementsvault.shop.ShopInfo;
 import com.tac5studios.elementsvault.shop.ShopPosition;
+import com.tac5studios.elementsvault.shop.ShopRegistry;
 import com.tac5studios.elementsvault.shop.ShopSale;
 import com.tac5studios.elementsvault.shop.ShopSaleReceipt;
 import com.tac5studios.elementsvault.shop.ShopSource;
+import com.tac5studios.elementsvault.shop.StockSnapshot;
 import io.paradaux.treasury.api.MarketApi;
 import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
@@ -21,6 +25,7 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
 import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
+import io.paradaux.treasury.find.FindPresentation;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
@@ -48,13 +53,14 @@ public final class ElementsBridge {
     private final ElementsShopSync sync;
     private final MarketApi market;
     private final ShopQueryMapper shopQueryMapper;
+    private final FindPresentation findPresentation;
     private int ticks;
 
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
                           MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
                           ElementsConfiguration config, EconomyConfiguration economyConfig,
-                          ServerShopAccounts serverShopAccounts) {
+                          ServerShopAccounts serverShopAccounts, FindPresentation findPresentation) {
         this.api = api;
         this.config = config;
         this.groups = groups;
@@ -62,11 +68,12 @@ public final class ElementsBridge {
         this.serverShopAccounts = serverShopAccounts;
         this.market = market;
         this.shopQueryMapper = shopQueryMapper;
+        this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
         this.saleHandler = new ElementsSaleHandler(
                 api, accounts, taxApi, groups, config, currency, backend, serverShopAccounts);
-        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, saleHandler, config);
+        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, saleHandler);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
@@ -114,6 +121,7 @@ public final class ElementsBridge {
 
     private void onServerStarted(ServerStartedEvent event) {
         io.paradaux.treasury.integration.WorldGuardHook.onServerStarted(groups);
+        findPresentation.applyDisplayDefaults();
         sync.syncAll();
     }
 
@@ -155,12 +163,12 @@ public final class ElementsBridge {
     private void onSalePost(ShopSaleEvent.Post event) {
         ShopSale sale = event.sale();
         ShopSaleReceipt receipt = event.receipt();
-        boolean admin = sale.server();
+        boolean admin = sale.server() && saleHandler.assignedServerAccountId(sale.shopId()) < 0;
         Integer accountId = null;
         String accountType = null;
         Integer firmId = null;
         UUID ownerUuid = null;
-        int ownerAccount = admin
+        int ownerAccount = sale.server()
                 ? saleHandler.assignedServerAccountId(sale.shopId())
                 : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
         if (ownerAccount >= 0) {
@@ -189,7 +197,7 @@ public final class ElementsBridge {
         BigDecimal unit = quantity > 0 ? total.divide(BigDecimal.valueOf(quantity), 4, RoundingMode.HALF_UP) : total;
         BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
         Long txnId = parseLong(receipt.reference());
-        Integer shopStock = admin ? null : receipt.postTradeStock();
+        Integer shopStock = postTradeStock(sale, receipt);
         try {
             market.recordSale(new ChestShopSaleRecord(
                     txnId, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
@@ -200,6 +208,32 @@ public final class ElementsBridge {
             // analytics must never disrupt a trade
         }
         sync.syncShopById(sale.source(), sale.shopId());
+    }
+
+    /**
+     * Stock of the traded item after the trade. Player shops always report it; server shops only
+     * when their row has a finite stock limit (an unlimited server shop is like an admin shop and
+     * records NULL).
+     */
+    private Integer postTradeStock(ShopSale sale, ShopSaleReceipt receipt) {
+        if (!sale.server()) return receipt.postTradeStock();
+        try {
+            var eco = EconomyAPI.get();
+            if (eco.isEmpty()) return null;
+            var registry = eco.get().shopRegistry();
+            if (registry.isEmpty()) return null;
+            ShopRegistry reg = registry.get();
+            var shop = reg.serverShop(sale.shopId());
+            if (shop.isEmpty()) return null;
+            var stock = reg.stock(shop.get());
+            if (stock.isEmpty()) return null;
+            StockSnapshot snapshot = stock.get();
+            OfferStock os = snapshot.offer(sale.offerKey()).orElse(null);
+            if (os == null || os.inShop() == Integer.MAX_VALUE) return null;
+            return receipt.postTradeStock();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private Integer firmIdFor(int accountId) {

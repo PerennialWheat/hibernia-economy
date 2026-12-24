@@ -42,7 +42,8 @@ government account with `/chestshop server-account <shop> <account>` and clear i
 and `GovernmentFines`) cannot own or back a shop.
 
 Sales tax is collected from the receiving account according to Treasury's
-`elements.tax-amount` (or `elements.server-tax-amount` for server shops). The
+`elements.tax-amount` (or `elements.server-tax-amount` for the shared admin/server account;
+a per-shop assigned government account uses `elements.tax-amount`). The
 `ChestShop.notax.buy` permission still exempts the initiating player.
 
 ## Running shops across several accounts

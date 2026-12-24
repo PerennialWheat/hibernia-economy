@@ -21,10 +21,10 @@ import de.kuro.worldguard.api.WorldGuardNeoForge;
 import de.kuro.worldguard.platform.NeoForgeWorldGuardPlatform;
 import de.kuro.worldguard.platform.RegionPermissionResolver;
 import io.paradaux.treasury.elements.ElementsIds;
+import io.paradaux.treasury.elements.ShopMessages;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.services.GroupResolver;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -126,6 +126,34 @@ public final class WorldGuardHook {
 
         static void registerFlagListener() {
             NeoForge.EVENT_BUS.addListener(Api::onFlagRegistration);
+            NeoForge.EVENT_BUS.addListener(Api::onProtectionDecision);
+        }
+
+        /**
+         * Let Elements' own ShopAccessEvent decide and message shop-block interactions. The
+         * WorldGuard port's automatic chest/block protection would otherwise cancel the click with
+         * its generic message before Elements fires its access hook.
+         */
+        static void onProtectionDecision(de.kuro.worldguard.api.ProtectionDecisionEvent event) {
+            if (event.getLevel() == null || event.getActor() == null || event.getPos() == null) return;
+            var action = event.getAction();
+            if (action != de.kuro.worldguard.api.ProtectionDecisionEvent.Action.INVENTORY
+                    && action != de.kuro.worldguard.api.ProtectionDecisionEvent.Action.USE
+                    && action != de.kuro.worldguard.api.ProtectionDecisionEvent.Action.BREAK
+                    && action != de.kuro.worldguard.api.ProtectionDecisionEvent.Action.ITEM_ON_BLOCK) {
+                return;
+            }
+            try {
+                var eco = com.tac5studios.elementsvault.EconomyAPI.get();
+                if (eco.isEmpty()) return;
+                var registry = eco.get().shopRegistry();
+                if (registry.isEmpty()) return;
+                if (registry.get().at(event.getLevel().dimension(), event.getPos()).isPresent()) {
+                    event.setAllowed(true);
+                }
+            } catch (Throwable ignored) {
+                // Elements API unavailable; keep WorldGuard's own decision
+            }
         }
 
         static void onFlagRegistration(WorldGuardFlagRegistrationEvent event) {
@@ -192,6 +220,21 @@ public final class WorldGuardHook {
                         } catch (RuntimeException ignored) {
                             // fall through to the permission node check
                         }
+                        if (permission.startsWith("worldguard.region.bypass.")) {
+                            String suffix = permission.substring("worldguard.region.bypass.".length());
+                            if (!suffix.equals("*")) {
+                                var dimension = player.serverLevel().dimension();
+                                String dimKey = dimension.location().toString();
+                                String worldName = ElementsIds.worldName(dimension);
+                                String alternate = suffix.equals(dimKey) ? worldName
+                                        : suffix.equals(worldName) ? dimKey : null;
+                                if (alternate != null && !alternate.equals(suffix)
+                                        && groups.hasPermission(player.getUUID(),
+                                                "worldguard.region.bypass." + alternate)) {
+                                    return true;
+                                }
+                            }
+                        }
                         return groups.hasPermission(player.getUUID(), permission);
                     }
 
@@ -225,30 +268,33 @@ public final class WorldGuardHook {
             ServerLevel level = server.getLevel(event.dimension());
             if (level == null) {
                 if (config.isWorldguardUseFlag() || config.isWorldguardOnlyInRegion()) {
-                    event.cancel(Component.literal("You can't create shop here!"));
+                    event.cancel(ShopMessages.denial("You can't create shop here!"));
                 }
                 return;
             }
             RegionManager manager = manager(level);
             if (manager == null) {
                 if (config.isWorldguardUseFlag() || config.isWorldguardOnlyInRegion()) {
-                    event.cancel(Component.literal("You can't create shop here!"));
+                    event.cancel(ShopMessages.denial("You can't create shop here!"));
                 }
                 return;
             }
-            BlockPos pos = event.positions().get(0);
-            ApplicableRegionSet regions = manager.getApplicableRegions(BlockVector3.at(pos.getX(), pos.getY(), pos.getZ()));
             LocalPlayer local = WorldGuardNeoForge.player(player);
-            if (config.isWorldguardUseFlag()) {
-                if (regions.queryState(local, flag()) != StateFlag.State.ALLOW) {
-                    event.cancel(Component.literal("You can't create shop here!"));
+            for (BlockPos pos : event.positions()) {
+                ApplicableRegionSet regions =
+                        manager.getApplicableRegions(BlockVector3.at(pos.getX(), pos.getY(), pos.getZ()));
+                boolean allowed;
+                if (config.isWorldguardUseFlag()) {
+                    allowed = regions.queryState(local, flag()) == StateFlag.State.ALLOW;
+                } else if (config.isWorldguardOnlyInRegion()) {
+                    allowed = regions.size() > 0;
+                } else {
+                    allowed = regions.queryState(local, flag()) != StateFlag.State.DENY;
                 }
-            } else if (config.isWorldguardOnlyInRegion()) {
-                if (regions.size() == 0) {
-                    event.cancel(Component.literal("You can't create shop here!"));
+                if (!allowed) {
+                    event.cancel(ShopMessages.denial("You can't create shop here!"));
+                    return;
                 }
-            } else if (regions.queryState(local, flag()) == StateFlag.State.DENY) {
-                event.cancel(Component.literal("You can't create shop here!"));
             }
         }
 
@@ -274,10 +320,13 @@ public final class WorldGuardHook {
                 BlockPos pos = position.pos();
                 ApplicableRegionSet regions = manager.getApplicableRegions(BlockVector3.at(pos.getX(), pos.getY(), pos.getZ()));
                 if (new RegionPermissionModel(local).mayIgnoreRegionProtection(world)) continue;
-                if (regions.testState(local, Flags.BUILD) || regions.testState(local, Flags.CHEST_ACCESS)) continue;
+                StateFlag flag = level.getBlockEntity(pos) instanceof net.minecraft.world.Container
+                        ? Flags.CHEST_ACCESS
+                        : Flags.USE;
+                if (regions.testState(local, Flags.BUILD) || regions.testState(local, flag)) continue;
                 boolean trade = event.action() == ShopAccessEvent.Action.OPEN
                         || event.action() == ShopAccessEvent.Action.TRADE;
-                event.cancel(Component.literal(trade
+                event.cancel(ShopMessages.denial(trade
                         ? "You don't have permission to trade with that shop!"
                         : "You don't have permission to access that shop's storage container!"));
                 return;

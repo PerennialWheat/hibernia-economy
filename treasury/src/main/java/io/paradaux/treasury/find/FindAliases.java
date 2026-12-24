@@ -36,11 +36,8 @@ public final class FindAliases {
     public synchronized void reload() {
         Map<String, String> next = new LinkedHashMap<>();
         try {
-            Path legacy = file.getParent() == null || file.getParent().getParent() == null
-                    ? null
-                    : file.getParent().getParent().resolve("ChestShopDatabase").resolve("item-code-groupings.yml");
             boolean targetExists = Files.exists(file);
-            Path source = targetExists ? file : (legacy != null && Files.exists(legacy) ? legacy : null);
+            Path source = targetExists ? file : legacySource();
             if (source == null) {
                 Files.createDirectories(file.getParent());
                 Files.writeString(file, DEFAULT_YAML, StandardCharsets.UTF_8);
@@ -59,14 +56,13 @@ public final class FindAliases {
                             || !(map.get("aliases") instanceof List<?> names)) {
                         throw new IllegalArgumentException("Each search grouping requires item-code and aliases");
                     }
-                    String itemCode = code.trim();
                     for (Object name : names) {
                         if (!(name instanceof String alias) || alias.isBlank()) {
                             throw new IllegalArgumentException("Search aliases must be nonblank strings");
                         }
-                        String key = alias.trim().toLowerCase(Locale.ROOT);
-                        String previous = next.putIfAbsent(key, itemCode);
-                        if (previous != null && !previous.equals(itemCode)) {
+                        String key = alias.toLowerCase(Locale.ROOT);
+                        String previous = next.putIfAbsent(key, code);
+                        if (previous != null && !previous.equals(code)) {
                             throw new IllegalArgumentException("Conflicting search alias: " + alias);
                         }
                     }
@@ -82,10 +78,24 @@ public final class FindAliases {
             }
             aliases = Map.copyOf(next);
         } catch (IOException | RuntimeException ex) {
-            org.slf4j.LoggerFactory.getLogger(FindAliases.class)
-                    .warn("Could not read {}; /find aliases disabled", file, ex);
-            aliases = Map.of();
+            throw new IllegalStateException("Cannot load finder aliases; original files preserved", ex);
         }
+    }
+
+    private Path legacySource() {
+        Path parent = file.getParent() == null ? null : file.getParent().getParent();
+        if (parent != null) {
+            Path modern = parent.resolve("ChestShopDatabase").resolve("item-code-groupings.yml");
+            if (Files.exists(modern)) return modern;
+        }
+        try {
+            Path plugins = FMLPaths.GAMEDIR.get().resolve("plugins")
+                    .resolve("ChestShopDatabase").resolve("item-code-groupings.yml");
+            if (Files.exists(plugins)) return plugins;
+        } catch (RuntimeException ignored) {
+            // no game dir yet
+        }
+        return null;
     }
 
     /** Resolve a typed alias to its item code, or return the input unchanged. */

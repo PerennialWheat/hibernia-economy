@@ -72,8 +72,13 @@ recipient. The `ChestShop.notax.buy` permission exempts the initiating player. S
 a per-shop assigned government account when one is set with
 `/chestshop server-account <shop> <account>`, then `elements.server-economy-account` (with
 `elements.server-economy-account-uuid` as fallback), otherwise the shared system account.
+A per-shop government assignment behaves like a ChestShop `G:` shop: it uses the normal
+`elements.tax-amount` rate and the government account's own balance; the configured server
+economy account and the shared SYSTEM admin shop use `elements.server-tax-amount`. An assigned
+account that is later archived or blocked fails closed instead of falling back to SYSTEM.
 Government accounts listed in `elements.government-shop-blocked-accounts` (by default
-`starting-balances`, `GovernmentFines` and `TreasuryIngest`) can never back a shop.
+`starting-balances`, `GovernmentFines` and `TreasuryIngest`) can never back a shop. Archived
+shop accounts cannot trade and are excluded from shop spending power.
 
 ## Commands
 
@@ -88,10 +93,10 @@ Government accounts listed in `elements.government-shop-blocked-accounts` (by de
 | `/shop vault add` | Link the registered vault to the shop you are looking at. |
 | `/shop vault remove` | Unlink the shop's vault. |
 | `/shop toggle visibility <true\|false>` | Show or hide your shop in `/find` and the Explorer. |
-| `/shop toggle hologram <true\|false>` | Show or hide the floating display above your shop. |
-| `/shop toggle preview <true\|false>` | Show or hide floating shop displays for yourself. |
+| `/shop toggle hologram <true\|false>` | Show or hide the floating item display above your shop (the text sign stays). |
+| `/shop toggle preview <true\|false>` | Show or hide floating item displays for yourself (the text sign stays). |
 | `/find [item]` | Search shops in your current world and open the chest finder. |
-| `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. |
+| `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. When Treasury is installed both command families share ownership rules and `SHOP »` messages; linked server shops can be toggled with `/chestshop toggle`. |
 | `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. |
 | `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
 | `/economy shop edit <name>` | Staff: open the server shop editor. |
@@ -117,10 +122,13 @@ Server shops normally settle against the configured server economy account or th
 `ChestShop System` SYSTEM account. To make one server shop pay from or into a government
 account instead, run `/chestshop server-account <shop> <account>` (for example
 `/chestshop server-account testserver TestDept`). The account must be a live, non-blocked
-GOVERNMENT account; use `clear` to remove the assignment. Assigning an account requires
-`ChestShop.admin`, `economy.shop.others`, OP, or the account's
-`ChestShop.government.<name>` permission node. The registry and sale rows keep
-`is_admin_shop = 1` and record the assigned account id/type alongside it.
+GOVERNMENT account; use `clear` to remove the assignment. Assigning or clearing an account
+requires `ChestShop.admin`, `economy.shop.others`, OP, `ChestShop.government.*`, or (for
+clearing) the permission for the currently assigned account. An assigned shop is recorded like
+a ChestShop government-owned shop (`is_admin_shop = 0`, owner fields = the government account);
+its `/find` owner name and ledger memo use the government account name. Unassigned server shops
+remain admin shops (`is_admin_shop = 1`, owner `Admin Shop`). Linked server shops sync finite
+stock limits to the registry and sale rows; unlimited server shops record stock as `NULL`.
 
 ## Permissions
 
@@ -219,6 +227,8 @@ the old ChestShop finder settings:
 ```yaml
 shop-icon-left-click-command: "compass transit <x> <y> <z>"
 shop-icon-right-click-command: "compass <x> <y> <z>"
+shop-preview-scale: 0.5
+shop-preview-default-visibility: true
 
 shop-template-buy:
   material: CHEST
@@ -235,16 +245,19 @@ Templates are selected by derived shop type (`buy`, `sell`, `both`). Supported p
 `%owner%`, `%quantity%`, `%stock%`, `%capacity%`, `%buy-price%`, `%sell-price%`,
 `%buy-price-unit%`, `%sell-price-unit%`, `%account-balance%`, `%affordable-batches%`,
 `%affordable-items%`, `%distance%`, `%world%`, `%x%`, `%y%`, `%z%` and `%region-name%`.
-Missing stock/capacity/distance shows `∞`; missing prices show `—`; zero prices show `Free`;
-unlimited funds or affordability show `Unlimited`. `%account-balance%` is the shop account's spendable balance and
+Missing stock/capacity/distance shows `∞`; missing prices show `—`; prices are formatted as
+`$0.00` (including free prices); unlimited funds or affordability show `Unlimited`.
+`%account-balance%` is the shop account's spendable balance and
 `%affordable-batches%`/`%affordable-items%` show how much that account can still buy from you.
 When a result has a sell side (SELL or BOTH), account-balance and affordability lines are
 appended automatically if custom lore omits them. Templates and values are parsed as
 MiniMessage, with values escaped so names can't inject formatting or placeholders.
 
-Floating display scale and default preview visibility are Elements settings in
-`config/elements_economy/shops.toml` (`display.item_scale` and
-`display.preview_default_visible`), not `find.yml` keys.
+`shop-preview-scale` (0 < scale <= 4, default `0.5`) and
+`shop-preview-default-visibility` (default `true`) control the floating item preview and the
+default per-player preview preference. They override Elements' own
+`display.item_scale` / `display.preview_default_visible` in
+`config/elements_economy/shops.toml`, which remain the fallback when Treasury is absent.
 
 Navigation commands run with the player's own permissions, only when the shop is in the same
 world, with a leading `/` stripped and line breaks rejected. Both `find.yml` and
@@ -262,7 +275,9 @@ groupings:
 
 Aliases are case-insensitive and affect typed searches only; they do not change stored item
 keys. When `find-aliases.yml` does not exist yet, a legacy
-`config/ChestShopDatabase/item-code-groupings.yml` is imported once as the starting file.
+`config/ChestShopDatabase/item-code-groupings.yml` (or `plugins/ChestShopDatabase/item-code-groupings.yml`)
+is imported once as the starting file. Invalid groupings or conflicting aliases stop loading with
+an error and leave the original files untouched.
 
 ## WorldGuard companion
 
@@ -283,13 +298,17 @@ With `enabled: true` and `use-flag: false`, `only-in-region: true` requires a re
 `false` to allow shops outside regions while denying regions flagged `allow-shop: deny`. With
 `use-flag: true`, a region must explicitly grant `allow-shop: allow`; a missing region manager
 cannot grant it. `use-protection: true` denies opening, trading with, managing or breaking a
-shop when the player lacks WorldGuard build or chest-access permission at the shop block
-(bypassing region protection still works). `%region-name%` in `find.yml` uses the
-highest-priority non-global region id at the shop, breaking ties by alphabetical id.
+shop when the player lacks WorldGuard build or the relevant access flag at the shop block
+(`CHEST_ACCESS` for containers, `USE` for non-container linked blocks; bypassing region
+protection still works). Shop creation checks every block of a multi-block shop.
+`%region-name%` in `find.yml` uses the highest-priority non-global region id at the shop,
+breaking ties by alphabetical id. Shop interactions are decided and messaged through Elements'
+access hook, so denials use Treasury's `SHOP »` messages.
 
 The `allow-shop` flag is registered through WorldGuard's flag-registration event. When LuckPerms
 is installed, Treasury also installs a WorldGuard region permission resolver backed by LuckPerms,
-so bypass nodes (`worldguard.region.bypass.<world>`, `worldguard.build.*`), OP permissions and
+so bypass nodes (`worldguard.region.bypass.<world>` or the port's
+`worldguard.region.bypass.<namespace:path>`, and `worldguard.build.*`), OP permissions and
 group-based region owners/members work as on Paper; without LuckPerms WorldGuard's default
 resolver stays in place.
 

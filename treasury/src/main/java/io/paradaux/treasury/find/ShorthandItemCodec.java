@@ -1,6 +1,7 @@
 package io.paradaux.treasury.find;
 
 import com.google.inject.Singleton;
+import com.tac5studios.elementsvault.EconomyAPI;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
@@ -184,7 +185,11 @@ public final class ShorthandItemCodec {
         if (name == null) return null;
         if (one.is(Items.ENCHANTED_BOOK)) ensureEnchantments();
         ItemStack plain = plainItems.get(name.toLowerCase(Locale.ROOT));
-        return plain != null && ItemStack.isSameItemSameComponents(one, plain) ? name : null;
+        if (plain == null) return null;
+        boolean same = EconomyAPI.get()
+                .map(economy -> economy.sameItem(one, plain))
+                .orElseGet(() -> ItemStack.isSameItemSameComponents(one, plain));
+        return same ? name : null;
     }
 
     /** Whether items of {@code item} can have a shorthand at all (potions, tipped arrows, books). */

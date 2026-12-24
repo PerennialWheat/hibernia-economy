@@ -35,17 +35,14 @@ public final class ElementsShopSync {
     private final ShopQueryApi shopQuery;
     private final ShopQueryMapper shopQueryMapper;
     private final ElementsSaleHandler saleHandler;
-    private final io.paradaux.treasury.internal.model.config.ElementsConfiguration config;
 
     public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
-                            ElementsSaleHandler saleHandler,
-                            io.paradaux.treasury.internal.model.config.ElementsConfiguration config) {
+                            ElementsSaleHandler saleHandler) {
         this.api = api;
         this.market = market;
         this.shopQuery = shopQuery;
         this.shopQueryMapper = shopQueryMapper;
         this.saleHandler = saleHandler;
-        this.config = config;
     }
 
     public void syncAll() {
@@ -76,7 +73,9 @@ public final class ElementsShopSync {
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         StockSnapshot stock = registry.stock(shop).orElse(null);
         OwnerFields owner = ownerFields(shop);
-        boolean allowFree = config.isAllowFreePrices();
+        if (!shop.server() && shop.owner() != null && owner.accountId() == null) return;
+        boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
+        boolean adminShop = shop.server() && saleHandler.assignedServerAccountId(shop.id()) < 0;
 
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
@@ -94,15 +93,15 @@ public final class ElementsShopSync {
             }
             Integer currentStock = null;
             Integer capacity = null;
-            if (!shop.server() && stock != null) {
+            if (stock != null) {
                 OfferStock os = stock.offer(offer.key()).orElse(null);
                 if (os != null) {
-                    currentStock = os.inShop();
-                    capacity = os.capacity();
+                    currentStock = os.inShop() == Integer.MAX_VALUE ? null : os.inShop();
+                    capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
                 }
             }
             market.upsertShop(new ChestShopShopRecord(
-                    world, x, y, z, shop.server(),
+                    world, x, y, z, adminShop,
                     owner.accountId(), owner.accountType(), owner.firmId(), owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
                     buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));

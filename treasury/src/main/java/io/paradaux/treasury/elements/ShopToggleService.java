@@ -6,8 +6,10 @@ import com.tac5studios.elementsvault.EconomyService;
 import com.tac5studios.elementsvault.shop.ShopInfo;
 import com.tac5studios.elementsvault.shop.ShopRegistry;
 import com.tac5studios.elementsvault.shop.ShopSettings;
+import com.tac5studios.elementsvault.shop.ShopToggleHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.api.MarketApi;
+import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.model.economy.Account;
@@ -17,6 +19,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 import java.util.Locale;
 import java.util.Optional;
@@ -27,20 +31,59 @@ public final class ShopToggleService {
 
     private final ElementsBridge bridge;
     private final MarketApi market;
+    private final ShopQueryApi shopQuery;
     private final GroupResolver groups;
     private final TreasuryApi api;
     private final ShopQueryMapper shopQueryMapper;
     private final Message message;
 
     @Inject
-    public ShopToggleService(ElementsBridge bridge, MarketApi market, GroupResolver groups, TreasuryApi api,
-                             ShopQueryMapper shopQueryMapper, Message message) {
+    public ShopToggleService(ElementsBridge bridge, MarketApi market, ShopQueryApi shopQuery, GroupResolver groups,
+                             TreasuryApi api, ShopQueryMapper shopQueryMapper, Message message) {
         this.bridge = bridge;
         this.market = market;
+        this.shopQuery = shopQuery;
         this.groups = groups;
         this.api = api;
         this.shopQueryMapper = shopQueryMapper;
         this.message = message;
+        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+    }
+
+    private void onServerStarted(ServerStartedEvent event) {
+        try {
+            EconomyAPI.get().flatMap(EconomyService::shopSettings).ifPresent(settings -> {
+                settings.setToggleHandler(new ShopToggleHandler() {
+                    @Override
+                    public void visibility(ServerPlayer player, boolean visible) {
+                        ShopToggleService.this.visibility(player, visible);
+                    }
+
+                    @Override
+                    public void hologram(ServerPlayer player, boolean visible) {
+                        ShopToggleService.this.hologram(player, visible);
+                    }
+
+                    @Override
+                    public void preview(ServerPlayer player, boolean visible) {
+                        ShopToggleService.this.preview(player, visible);
+                    }
+                });
+                settings.setPreviewPreferenceStore(new ShopSettings.PreviewPreferenceStore() {
+                    @Override
+                    public Boolean get(java.util.UUID player) {
+                        return shopQuery.previewPreference(player);
+                    }
+
+                    @Override
+                    public void set(java.util.UUID player, boolean visible) {
+                        market.setPreviewPreference(player, visible);
+                    }
+                });
+            });
+        } catch (RuntimeException ignored) {
+            // Elements API disabled; /chestshop toggle still works against its own storage
+        }
     }
 
     public void visibility(ServerPlayer player, boolean visible) {
@@ -73,7 +116,7 @@ public final class ShopToggleService {
         }
         Optional<ShopSettings> settings = EconomyAPI.get().flatMap(EconomyService::shopSettings);
         if (settings.isEmpty()) {
-            send(player, "shop.settings-unavailable");
+            send(player, "find.no-search");
             return;
         }
         boolean changed = visibility ? settings.get().setVisible(shop.source(), shop.id(), value)
@@ -89,7 +132,8 @@ public final class ShopToggleService {
 
     private void send(ServerPlayer player, String key, Object... pairs) {
         player.sendSystemMessage(io.paradaux.hibernia.framework.platform.MinecraftText.toMinecraft(
-                message.componentOr(key, ShopMessages.fallback(key), pairs)));
+                message.componentOr(key, ShopMessages.fallback(key),
+                        ShopMessages.withPrefix(message, key, pairs))));
     }
 
     public void preview(ServerPlayer player, boolean visible) {
@@ -98,8 +142,8 @@ public final class ShopToggleService {
             send(player, "find.no-search");
             return;
         }
+        // Elements routes this through the registered preference store (the DB) when present.
         settings.get().setPreviewEnabled(player.getUUID(), visible);
-        market.setPreviewPreference(player.getUUID(), visible);
         send(player, "shop.preview-set", "value", visible ? "shown" : "hidden");
     }
 
@@ -116,7 +160,7 @@ public final class ShopToggleService {
         } catch (RuntimeException ex) {
             return false;
         }
-        if (account == null) return false;
+        if (account == null || account.isArchived()) return false;
         if (account.getOwnerUuid() != null && account.getOwnerUuid().equals(player.getUUID())) return true;
         if (account.getAccountType() == AccountType.GOVERNMENT) {
             String name = account.getDisplayName() == null ? "" : account.getDisplayName().toLowerCase(Locale.ROOT);
@@ -133,7 +177,7 @@ public final class ShopToggleService {
     }
 
     private static BlockPos target(ServerPlayer player) {
-        HitResult hit = player.pick(player.blockInteractionRange(), 0f, false);
+        HitResult hit = player.pick(5.0d, 0f, false);
         return hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK ? b.getBlockPos() : null;
     }
 }

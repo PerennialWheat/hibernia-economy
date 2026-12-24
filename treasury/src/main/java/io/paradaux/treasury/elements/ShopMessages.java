@@ -1,13 +1,20 @@
 package io.paradaux.treasury.elements;
 
+import io.paradaux.hibernia.framework.i18n.Message;
+
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 
 /** Built-in English text for shop toggles and server-shop account routing when messages.properties lacks a key. */
 public final class ShopMessages {
 
+    /** Main ChestShop's message prefix. */
+    public static final String SHOP_PREFIX = "<bold><#aabfff>SHOP</#aabfff></bold> <#b8b8b8>»</#b8b8b8>";
+
     private static final Map<String, String> DEFAULTS = Map.ofEntries(
             Map.entry("find.no-search", "{prefix}<#ff9999>Shop search is unavailable right now.</#ff9999>"),
-            Map.entry("shop.sign-target", "{prefix}<#b8b8b8>Look at one of your shop containers (within 5 blocks).</#b8b8b8>"),
+            Map.entry("shop.sign-target", "{prefix}<#b8b8b8>Look at one of your shop signs (within 5 blocks).</#b8b8b8>"),
             Map.entry("shop.sign-no-access", "{prefix}<#ff9999>That isn't your shop.</#ff9999>"),
             Map.entry("shop.not-registered", "{prefix}<#ff9999>That shop couldn't be registered for /find, so the setting wasn't saved.</#ff9999>"),
             Map.entry("shop.visibility-set", "{prefix}<#b8b8b8>Shop is now</#b8b8b8> {secbegin}{value}{secend} <#b8b8b8>in /find.</#b8b8b8>"),
@@ -27,5 +34,29 @@ public final class ShopMessages {
 
     public static String fallback(String key) {
         return DEFAULTS.getOrDefault(key, key);
+    }
+
+    /** A plain ChestShop denial line with the SHOP brand prefix. */
+    public static net.minecraft.network.chat.Component denial(String text) {
+        return io.paradaux.hibernia.framework.platform.MinecraftText.toMinecraft(
+                net.kyori.adventure.text.minimessage.MiniMessage.miniMessage()
+                        .deserialize(SHOP_PREFIX + text));
+    }
+
+    /**
+     * Ensure {@code {prefix}} in a shop/find message resolves to the SHOP brand. Shipped
+     * messages.properties define {@code find.placeholder.prefix}/{@code shop.placeholder.prefix};
+     * older config files that predate those keys fall back to the built-in SHOP prefix here.
+     */
+    public static Object[] withPrefix(Message message, String key, Object... pairs) {
+        int dot = key.indexOf('.');
+        String namespace = dot > 0 ? key.substring(0, dot) : "";
+        if (!namespace.isEmpty() && message.has(Locale.ROOT, namespace + ".placeholder.prefix")) {
+            return pairs;
+        }
+        Object[] out = Arrays.copyOf(pairs, pairs.length + 2);
+        out[pairs.length] = "prefix";
+        out[pairs.length + 1] = Message.rich(SHOP_PREFIX);
+        return out;
     }
 }

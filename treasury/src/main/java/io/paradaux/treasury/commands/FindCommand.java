@@ -145,7 +145,10 @@ public final class FindCommand implements CommandHandler {
         }
         List<String> keys = shopQuery.matchingItemKeys(text, 10);
         if (!keys.isEmpty()) {
-            String key = keys.contains(text) ? text : keys.get(0);
+            String key = keys.stream()
+                    .filter(k -> k.equalsIgnoreCase(text))
+                    .findFirst()
+                    .orElse(keys.get(0));
             ItemStack stack = stackFromStoredKey(player, key);
             if (stack == null || stack.isEmpty()) stack = stackForKey(key);
             return new Resolved(stack == null ? ItemStack.EMPTY : stack, key);

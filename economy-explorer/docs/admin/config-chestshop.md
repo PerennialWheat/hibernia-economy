@@ -72,6 +72,7 @@ hooks and account backend.
 | `player_shops.name_max_length` | `32` | Longest shop name. |
 | `player_shops.use_distance` | `8` | How far a player can move from a shop before its screen closes. |
 | `display.*` | — | Floating item/sign scale, cycle time, name/background and default preview visibility. |
+| `items.excluded_item_attributes` | `[]` | Item components ignored when deciding whether two items are the same for shop trading, e.g. `minecraft:repair_cost` (or `repair-cost`). `repair_cost` lets anvil-combined items trade as their plain equivalents and share their readable `/find` shorthand. |
 | `stock_vaults.vault_range` | `64` | Furthest linked shop from its vault. |
 | `stock_vaults.restock_below` | `16` | Refill a shop item below this count. |
 | `stock_vaults.restock_seconds` | `10` | Seconds between restock checks. |
@@ -86,14 +87,18 @@ hooks and account backend.
 | `server-tax-amount` | `0` | Sales-tax percentage on server shop sales. |
 | `server-economy-account` | `""` | Account funding/receiving server shop trades (player name, government account name, `#<base36 id>`, `account:<id>` or a UUID). Empty uses the shared system account. |
 | `server-economy-account-uuid` | `00000000-0000-0000-0000-000000000000` | UUID fallback when `server-economy-account` is set but does not resolve by name. |
-| `system-account-name` | `ChestShop System` | Display name of the shared SYSTEM account. |
-| `allow-free-prices` | `false` | Mirror of `trades.allow_free_prices`: syncs zero-price offers and shows them in `/find`. |
-| `government-shop-blocked-accounts` | `[starting-balances, GovernmentFines, TreasuryIngest]` | Government accounts that can never own or back a shop (case-insensitive). |
+| `system-account-name` | `ChestShop System` | Display name of the shared SYSTEM account. The account is identified by its fixed owner UUID, so renaming it renames the existing account instead of creating a new one. |
+| `government-shop-blocked-accounts` | `[starting-balances, GovernmentFines, TreasuryIngest]` | Government accounts that can never own or back a shop (case-insensitive). Defaults apply even when the key is missing from an older config. |
 
 Server shops can also be assigned a live government account individually with
 `/chestshop server-account <shop> <account>` (or `clear`); the assignment is stored in
 `elements_server_shop_account` and takes precedence over the configured server economy account.
-See [Elements shops](/docs/reference/chestshop#server-shops) for permissions and settlement rules.
+An assigned government account behaves like a ChestShop `G:` shop (owner shown in `/find`,
+government account named in the ledger memo, normal `tax-amount` rate, funds checked against the
+account); an unassigned server shop uses the configured server economy account or the shared
+SYSTEM admin shop and `server-tax-amount`. An assignment whose account is later archived or
+blocked fails closed instead of falling back to SYSTEM. See
+[Elements shops](/docs/reference/chestshop#server-shops) for permissions and settlement rules.
 
 Treasury records every trade in `chestshop_sale` and keeps the live shop registry in
 `chestshop_shop`; the Explorer reads those tables. Each shop row carries a deterministic
@@ -102,14 +107,16 @@ dimensionKey)`), so two worlds with the same legacy name never mix in `/find` or
 
 ## /find presentation
 
-`config/treasury/find.yml` controls result icons, names, lore and click commands, and
+`config/treasury/find.yml` controls result icons, names, lore, click commands,
+`shop-preview-scale` (0 < scale <= 4) and `shop-preview-default-visibility`, and
 `config/treasury/find-aliases.yml` maps typed aliases to item codes (importing a legacy
-`config/ChestShopDatabase/item-code-groupings.yml` once when the new file does not exist). Both
-files are re-read when `/find` runs. `/find` also resolves readable potion and single-enchant
-book names (`Pot Healing`, `Spl Healing II`, `Bk Mending`, `Bk Sharpness V`) and searches every
-stored key for the same plain item. Floating display scale and default preview visibility are
-Elements settings in `config/elements_economy/shops.toml` (`display.item_scale`,
-`display.preview_default_visible`). See the
+`config/ChestShopDatabase/item-code-groupings.yml` or `plugins/ChestShopDatabase/item-code-groupings.yml`
+once when the new file does not exist). Both files are re-read when `/find` runs. `/find` also
+resolves readable potion and single-enchant book names (`Pot Healing`, `Spl Healing II`,
+`Bk Mending`, `Bk Sharpness V`) and searches every stored key for the same plain item. The
+preview keys in `find.yml` are applied to Elements' display renderer; Elements' own
+`display.item_scale` / `display.preview_default_visible` in `shops.toml` are the fallback when
+Treasury is not driving the display. See the
 [Elements shops reference](/docs/reference/chestshop#find-chest-finder) for every key and
 placeholder.
 
@@ -130,11 +137,16 @@ With `enabled: true`, `only-in-region: true` requires a non-global region; set i
 allow shops outside regions while respecting `allow-shop: deny`. With `use-flag: true`, a region
 must explicitly set `allow-shop: allow`; a missing region manager cannot grant it.
 `use-protection: true` denies opening, trading, managing or breaking a shop when the player
-lacks WorldGuard build or chest-access permission there; region bypass still works.
-`%region-name%` in `find.yml` uses the highest-priority non-global region id. The `allow-shop`
-flag is registered through WorldGuard's flag-registration event, and when LuckPerms is installed
-Treasury installs a LuckPerms-backed region permission resolver so bypass nodes, OP permissions
-and group-based region owners/members behave as on Paper.
+lacks WorldGuard build or the relevant access flag there (`CHEST_ACCESS` for containers, `USE`
+for non-container linked blocks); region bypass still works with either the Paper world-name
+node (`worldguard.region.bypass.<world>`) or the NeoForge dimension-key node
+(`worldguard.region.bypass.<namespace:path>`). Creation checks every block of a multi-block
+shop. `%region-name%` in `find.yml` uses the highest-priority non-global region id. The
+`allow-shop` flag is registered through WorldGuard's flag-registration event, and when
+LuckPerms is installed Treasury installs a LuckPerms-backed region permission resolver so
+bypass nodes, OP permissions and group-based region owners/members behave as on Paper. Shop
+interactions are routed through Elements' access hook so denial messages use Treasury's
+`SHOP »` messages rather than the WorldGuard port's generic message.
 
 ## Permissions
 

@@ -52,7 +52,7 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
         }
         String token = accountArg == null ? "" : accountArg.trim();
         if (token.equalsIgnoreCase("clear") || token.equalsIgnoreCase("none") || token.equals("-")) {
-            if (!accounts.canClear(player)) {
+            if (!accounts.canClear(player, shopId)) {
                 send(player, "shop.server-account.no-access");
                 return;
             }
@@ -83,6 +83,7 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
 
     private void send(ServerPlayer player, String key, Object... pairs) {
         player.sendSystemMessage(io.paradaux.hibernia.framework.platform.MinecraftText.toMinecraft(
-                message.componentOr(key, ShopMessages.fallback(key), pairs)));
+                message.componentOr(key, ShopMessages.fallback(key),
+                        ShopMessages.withPrefix(message, key, pairs))));
     }
 }

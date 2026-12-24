@@ -27,7 +27,7 @@ final class FindPreviewMenu extends FindMenu {
     protected void draw() {
         fill(FindIcons.filler());
         set(13, preview.copy());
-        set(22, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
+        set(18, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
                 (p, click) -> {
                     returning = true;
                     controller.openResults(p, state, resultsPage);

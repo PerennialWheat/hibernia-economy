@@ -5,6 +5,7 @@ import io.paradaux.treasury.api.market.ShopResult;
 import io.paradaux.treasury.api.market.ShopSearchQuery;
 import java.util.List;
 import java.util.UUID;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Read access over the live shop registry ({@code chestshop_shop}) for the
@@ -49,4 +50,13 @@ public interface ShopQueryApi {
      * Returns {@code defaultVisible} when the player has no stored preference.
      */
     boolean previewVisible(UUID playerUuid, boolean defaultVisible);
+
+    /**
+     * The player's raw stored preview preference from {@code chestshop_preview_preference}, or
+     * null when they have none.
+     */
+    @Nullable
+    default Boolean previewPreference(UUID playerUuid) {
+        return null;
+    }
 }

@@ -76,4 +76,10 @@ public class ShopQueryApiImpl implements ShopQueryApi {
         Boolean stored = mapper.previewPreference(playerUuid);
         return stored == null ? defaultVisible : stored;
     }
+
+    @Override
+    @Transactional
+    public @org.jetbrains.annotations.Nullable Boolean previewPreference(UUID playerUuid) {
+        return mapper.previewPreference(playerUuid);
+    }
 }

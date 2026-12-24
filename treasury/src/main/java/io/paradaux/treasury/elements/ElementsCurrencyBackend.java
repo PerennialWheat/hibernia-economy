@@ -15,6 +15,8 @@ import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.AccountService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -28,6 +30,8 @@ import java.util.UUID;
  * Amounts are whole cents; the ledger stores DECIMAL(19,2).
  */
 public final class ElementsCurrencyBackend implements CurrencyBackend {
+
+    private static final Logger log = LoggerFactory.getLogger(ElementsCurrencyBackend.class);
 
     private final TreasuryApi api;
     private final AccountService accounts;
@@ -63,12 +67,44 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
         if (id < 0) {
             synchronized (this) {
                 if (systemAccountId < 0) {
-                    systemAccountId = accounts.getOrCreateSystemAccountId(config.getSystemAccountName(), ElementsIds.CHESTSHOP_SYSTEM_UUID);
+                    systemAccountId = resolveSystemAccountId();
                 }
                 id = systemAccountId;
             }
         }
         return id;
+    }
+
+    /**
+     * Main ChestShop finds its SYSTEM account by type + owner UUID, so its display name is only a
+     * label. Look up by that stable identity first, then reuse a plugin-keyed account, and only
+     * create one when neither exists.
+     */
+    private int resolveSystemAccountId() {
+        String configured = config.getSystemAccountName();
+        final String displayName = configured == null || configured.isBlank() ? "ChestShop System" : configured;
+        try {
+            List<io.paradaux.treasury.model.economy.Account> existing =
+                    api.getAccountsByTypeAndOwner(AccountType.SYSTEM, ElementsIds.CHESTSHOP_SYSTEM_UUID);
+            if (existing != null && !existing.isEmpty()) {
+                io.paradaux.treasury.model.economy.Account account = existing.stream()
+                        .filter(a -> displayName.equals(a.getDisplayName()))
+                        .findFirst()
+                        .orElse(existing.get(0));
+                if (!displayName.equals(account.getDisplayName())) {
+                    try {
+                        accounts.updateAccount(account.withDisplayName(displayName));
+                    } catch (RuntimeException ex) {
+                        log.warn("Could not rename SYSTEM account {} to '{}': {}",
+                                account.getAccountId(), displayName, ex.toString());
+                    }
+                }
+                return account.getAccountId();
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Could not look up the ChestShop SYSTEM account by owner: {}", ex.toString());
+        }
+        return accounts.getOrCreateSystemAccountId(displayName, ElementsIds.CHESTSHOP_SYSTEM_UUID);
     }
 
     /** Resolves a player or synthetic UUID to a Treasury account id, or -1 when unknown. */

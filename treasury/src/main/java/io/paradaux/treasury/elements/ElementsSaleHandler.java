@@ -62,12 +62,29 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     public Money maxSpend(ShopSale sale) {
         if (sale.customerBought()) return null; // customer pays, the shop does not spend
         boolean server = sale.server();
-        if (server && !serverEconomyConfigured(sale.shopId())) return null; // system account is an unlimited faucet
-        int accountId = server ? serverAccountId(sale.shopId()) : ownerAccountId(sale.owner());
+        if (server) {
+            Integer assigned = serverShopAccounts.rawAccountId(sale.shopId());
+            if (assigned != null) {
+                Account account = api.getAccountById(assigned);
+                return isUsableGovernmentAccount(account) ? spendable(account) : currency.of(BigInteger.ZERO);
+            }
+            int configured = resolveServerEconomyAccount();
+            if (configured < 0) return null; // system account is an unlimited faucet
+            Account account = api.getAccountById(configured);
+            if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
+            return spendable(account);
+        }
+        int accountId = ownerAccountId(sale.owner());
         if (accountId < 0) return currency.of(BigInteger.ZERO);
         Account account = api.getAccountById(accountId);
-        if (account == null) return currency.of(BigInteger.ZERO);
+        if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
+        return spendable(account);
+    }
+
+    private Money spendable(Account account) {
+        if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
         if (account.getAccountType() == AccountType.SYSTEM) return null;
+        int accountId = account.getAccountId();
         BigDecimal balance = api.getBalanceByAccountId(accountId);
         if (account.isAllowOverdraft()) {
             BigDecimal limit = account.getCreditLimit();
@@ -75,6 +92,13 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
             if (limit != null) balance = balance.add(limit.max(BigDecimal.ZERO));
         }
         return currency.of(ElementsIds.cents(balance.max(BigDecimal.ZERO)));
+    }
+
+    private boolean isUsableGovernmentAccount(Account account) {
+        return account != null
+                && account.getAccountType() == AccountType.GOVERNMENT
+                && !account.isArchived()
+                && !config.isGovernmentShopBlocked(account.getDisplayName());
     }
 
     @Override
@@ -85,8 +109,43 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         }
         BigDecimal amount = ElementsIds.amount(cents);
         boolean server = sale.server();
-        int shopAccount = server ? serverAccountId(sale.shopId()) : ownerAccountId(sale.owner());
-        if (shopAccount < 0) return ShopSaleSettlement.fail(Component.literal("Shop account not found"));
+        boolean assignedGovernmentShop = false;
+        int shopAccount;
+        if (server) {
+            Integer assigned = serverShopAccounts.rawAccountId(sale.shopId());
+            if (assigned != null) {
+                assignedGovernmentShop = true;
+                Account account = api.getAccountById(assigned);
+                if (account == null || account.getAccountType() != AccountType.GOVERNMENT) {
+                    return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
+                }
+                if (account.isArchived() || config.isGovernmentShopBlocked(account.getDisplayName())) {
+                    return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
+                }
+                shopAccount = assigned;
+            } else {
+                shopAccount = serverAccountId();
+                Account account = shopAccount >= 0 ? api.getAccountById(shopAccount) : null;
+                if (shopAccount < 0 || account == null) {
+                    return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
+                }
+                if (account.isArchived()) {
+                    return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
+                }
+            }
+        } else {
+            shopAccount = ownerAccountId(sale.owner());
+            if (shopAccount < 0) {
+                return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
+            }
+            Account account = api.getAccountById(shopAccount);
+            if (account == null) {
+                return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
+            }
+            if (account.isArchived()) {
+                return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
+            }
+        }
         int customerAccount = backend.resolveAccountId(sale.customer(), true);
         if (customerAccount < 0) return ShopSaleSettlement.fail(Component.literal("Customer account not found"));
 
@@ -115,15 +174,18 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         // An admin SELL shop pays the customer, so the customer is the taxed seller (server rate).
         boolean receiverIsAdmin = customerBought && server && !serverEconomyConfigured(sale.shopId());
         if (txnId > 0 && !receiverIsAdmin && receiver > 0) {
-            taxCharged = collectSalesTax(receiver, receiverInitiator, amount, server, sale, memo(sale));
+            taxCharged = collectSalesTax(receiver, receiverInitiator, amount, server, assignedGovernmentShop, sale, memo(sale));
         }
         String reference = txnId > 0 ? Long.toString(txnId) : null;
         return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), reference);
     }
 
     private BigDecimal collectSalesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,
-                                       boolean serverShop, ShopSale sale, String memo) {
-        double pct = serverShop ? config.getServerTaxAmount() : config.getTaxAmount();
+                                       boolean serverShop, boolean assignedGovernmentShop,
+                                       ShopSale sale, String memo) {
+        // A per-shop government account behaves like a G: sign shop (normal tax rate); the shared
+        // server-economy/SYSTEM admin shop uses the server tax rate.
+        double pct = (serverShop && !assignedGovernmentShop) ? config.getServerTaxAmount() : config.getTaxAmount();
         if (pct <= 0) return BigDecimal.ZERO;
         if (groups.hasPermission(sale.customer(), "ChestShop.notax.buy")) return BigDecimal.ZERO;
         BigDecimal rate = BigDecimal.valueOf(pct).divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
@@ -131,7 +193,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         try {
             byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
             String description = "ChestShop sales tax ("
-                    + rate.movePointRight(2).stripTrailingZeros().toPlainString() + "% of " + amount + ") - " + memo;
+                    + rate.movePointRight(2).stripTrailingZeros().toPlainString() + "% of " + amount + ") \u2014 " + memo;
             TaxResult result = taxApi.collectRateTax(receiverAccount, amount, rate, "chestshop-sales-tax",
                     description, receiverInitiator, "ChestShop", dedup);
             if (result instanceof TaxResult.Collected collected) return collected.amountCharged();
@@ -144,13 +206,24 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     private String memo(ShopSale sale) {
         String itemName = sale.item().isEmpty() ? sale.offerKey() : sale.item().getHoverName().getString();
         String customer = customerName(sale.customer());
-        String owner = sale.server() ? "Admin Shop" : ownerName(sale.owner());
+        String owner = sale.server() ? serverShopOwnerName(sale.shopId()) : ownerName(sale.owner());
         String prefix = customer + (sale.customerBought() ? " bought x" : " sold x") + sale.quantity() + " ";
         String suffix = (sale.customerBought() ? " from " : " to ") + owner;
         int room = MAX_MEMO - prefix.length() - suffix.length();
         if (room < 1) return (prefix + suffix).substring(0, Math.min(MAX_MEMO, (prefix + suffix).length()));
         if (itemName.length() > room) itemName = itemName.substring(0, room);
         return prefix + itemName + suffix;
+    }
+
+    private String serverShopOwnerName(String shopId) {
+        int assigned = assignedServerAccountId(shopId);
+        if (assigned >= 0) {
+            Account account = api.getAccountById(assigned);
+            if (account != null && account.getDisplayName() != null && !account.getDisplayName().isBlank()) {
+                return account.getDisplayName();
+            }
+        }
+        return "Admin Shop";
     }
 
     private static String customerName(UUID customer) {
@@ -179,9 +252,12 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return backend.resolveAccountId(owner, true);
     }
 
-    /** Assigned live government account id for a server shop, or -1 when none. */
+    /**
+     * Account id assigned to a server shop (raw mapping, even if the account later became invalid),
+     * or -1 when none. Invalid assignments must fail closed instead of falling back to SYSTEM.
+     */
     public int assignedServerAccountId(String shopId) {
-        Integer id = serverShopAccounts.accountId(shopId);
+        Integer id = serverShopAccounts.rawAccountId(shopId);
         return id == null ? -1 : id;
     }
 
@@ -238,7 +314,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 return api.hasAccountByAccountId(id) ? id : -1;
             }
             Account gov = api.getGovernmentAccountByName(token);
-            if (gov != null) return gov.getAccountId();
+            if (gov != null && !gov.isArchived()) return gov.getAccountId();
             UUID known = api.resolveKnownPlayerUuid(token);
             if (known != null) return accounts.getOrCreatePersonalAccountId(known);
             UUID uuid = parseUuid(token);

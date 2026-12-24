@@ -4,6 +4,7 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.hibernia.framework.platform.MinecraftText;
+import io.paradaux.treasury.elements.ShopMessages;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,7 +52,8 @@ public final class FindController {
     }
 
     Component text(String key, Object... pairs) {
-        return MinecraftText.toMinecraft(message.componentOr(key, FindMessages.fallback(key), pairs));
+        return MinecraftText.toMinecraft(message.componentOr(key, FindMessages.fallback(key),
+                ShopMessages.withPrefix(message, key, pairs)));
     }
 
     Component menuText(String key, Object... pairs) {

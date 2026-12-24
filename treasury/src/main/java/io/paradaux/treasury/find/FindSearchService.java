@@ -67,9 +67,8 @@ public final class FindSearchService {
                         Funds funds = funds(r);
                         balance = funds.balance();
                         unlimitedFunds = funds.unlimited();
-                        if (sellPrice.signum() > 0
-                                && !unlimitedFunds
-                                && (balance == null || balance.compareTo(sellPrice) < 0)) {
+                        if (!unlimitedFunds && (balance == null
+                                || (sellPrice.signum() > 0 && balance.compareTo(sellPrice) < 0))) {
                             sellPrice = null;
                         }
                     }
@@ -97,7 +96,7 @@ public final class FindSearchService {
     /** Available spending balance for a paying account, matching the sale handler's maxSpend rules. */
     private Funds spendable(int accountId) {
         Account account = api.getAccountById(accountId);
-        if (account == null) return new Funds(null, false);
+        if (account == null || account.isArchived()) return new Funds(null, false);
         if (account.getAccountType() == AccountType.SYSTEM) return new Funds(null, true);
         BigDecimal balance = api.getBalanceByAccountId(accountId);
         if (account.isAllowOverdraft()) {

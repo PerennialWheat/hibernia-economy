@@ -119,7 +119,8 @@ Results are scoped to your current world. Left-click a result to run the transit
 (`compass transit <x> <y> <z>` by default); right-click runs the GPS command
 (`compass <x> <y> <z>`), or opens the item preview when no right-click command is configured.
 Staff can change these commands and the result icons/templates in
-`config/treasury/find.yml`; see the [Elements shops reference](/docs/reference/chestshop#find-chest-finder).
+`config/treasury/find.yml` (including `shop-preview-scale` and `shop-preview-default-visibility`);
+see the [Elements shops reference](/docs/reference/chestshop#find-chest-finder).
 
 Sell offers the shop account cannot afford are hidden, so a shop that both buys and sells may
 appear as BUY when its balance is too low to buy from you. A new search checks the balance

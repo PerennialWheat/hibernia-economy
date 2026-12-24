@@ -148,6 +148,7 @@ public interface ChestShopMarketMapper {
     @Update("""
             UPDATE chestshop_shop SET visible = #{visible}
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
+               AND visible <> #{visible}
             """)
     void setShopVisibility(
             @Param("world") String world,
@@ -159,6 +160,7 @@ public interface ChestShopMarketMapper {
     @Update("""
             UPDATE chestshop_shop SET hologram = #{hologram}
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
+               AND hologram <> #{hologram}
             """)
     void setShopHologram(
             @Param("world") String world,

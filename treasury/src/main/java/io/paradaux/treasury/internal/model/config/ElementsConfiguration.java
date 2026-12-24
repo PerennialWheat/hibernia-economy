@@ -29,15 +29,12 @@ public class ElementsConfiguration {
 
     /** Government accounts that may never back a server shop (case-insensitive). */
     @ConfigurationValue(path = "elements.government-shop-blocked-accounts", defaultValue = "")
-    private volatile List<String> governmentShopBlockedAccounts;
+    private volatile List<String> governmentShopBlockedAccounts =
+            List.of("starting-balances", "GovernmentFines", "TreasuryIngest");
 
     /** Display name of the shared SYSTEM account that backs server shops and Elements faucet/sink operations. */
     @ConfigurationValue(path = "elements.system-account-name", defaultValue = "ChestShop System")
     private volatile String systemAccountName;
-
-    /** Mirror Elements: Economy's trades.allow_free_prices so zero-price offers sync and show in /find. */
-    @ConfigurationValue(path = "elements.allow-free-prices", defaultValue = "false")
-    private volatile boolean allowFreePrices;
 
     /** WorldGuard companion: gate shop creation on regions / the allow-shop flag. */
     @ConfigurationValue(path = "elements.worldguard.enabled", defaultValue = "false")

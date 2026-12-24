@@ -135,7 +135,10 @@ public interface ShopQueryMapper {
     @Select("SELECT firm_id FROM firm_accounts WHERE account_id = #{accountId} AND removed_at IS NULL LIMIT 1")
     Integer firmIdForAccount(@Param("accountId") int accountId);
 
-    /** Whether the player is a proprietor or current employee of the firm that owns the account. */
+    /**
+     * Whether the player may manage the firm-owned account: the proprietor, or a current employee
+     * whose role grants the CHESTSHOP/chestshop.stock permission (matching Business's STOCK action).
+     */
     @Select("""
             SELECT COUNT(*)
             FROM firm f
@@ -143,9 +146,18 @@ public interface ShopQueryMapper {
                 AND fa.account_id = #{accountId} AND fa.removed_at IS NULL
             LEFT JOIN firm_employee fe ON fe.firm_id = f.firm_id
                 AND fe.player_uuid_bin = #{playerUuid,jdbcType=BINARY} AND fe.left_at IS NULL
+            LEFT JOIN firm_role fr ON fr.role_id = fe.role_id
+                AND fr.firm_id = f.firm_id AND fr.deleted_at IS NULL
             WHERE f.is_archived = 0
               AND (fa.account_id IS NOT NULL OR f.default_account_id = #{accountId})
-              AND (f.proprietor_uuid_bin = #{playerUuid,jdbcType=BINARY} OR fe.player_uuid_bin IS NOT NULL)
+              AND (
+                f.proprietor_uuid_bin = #{playerUuid,jdbcType=BINARY}
+                OR (fe.player_uuid_bin IS NOT NULL AND fr.role_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM firm_active_permission rp
+                    WHERE rp.role_id = fr.role_id
+                      AND UPPER(REPLACE(rp.permission, '.', '_')) IN ('CHESTSHOP_STOCK', 'CHESTSHOP')
+                ))
+              )
             """)
     int countFirmAccess(@Param("accountId") int accountId, @Param("playerUuid") UUID playerUuid);
 }

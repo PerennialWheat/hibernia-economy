@@ -53,16 +53,20 @@ public final class ServerShopAccounts {
         return nameOrId.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "_");
     }
 
-    /** Assigned live GOVERNMENT account id for a server shop, or null when none is assigned. */
-    public Integer accountId(String shopId) {
+    /** The account id stored for this server shop, or null when none is assigned (no validation). */
+    public Integer rawAccountId(String shopId) {
         String id = normalizeShopId(shopId);
         if (id.isEmpty()) return null;
-        Integer stored;
         try {
-            stored = mapper.findAccountId(id);
+            return mapper.findAccountId(id);
         } catch (RuntimeException ex) {
             return null;
         }
+    }
+
+    /** Assigned live GOVERNMENT account id for a server shop, or null when none is usable. */
+    public Integer accountId(String shopId) {
+        Integer stored = rawAccountId(shopId);
         if (stored == null) return null;
         try {
             Account account = api.getAccountById(stored);
@@ -128,10 +132,24 @@ public final class ServerShopAccounts {
                 || groups.hasPermission(player.getUUID(), "economy.shop.others");
     }
 
-    /** Whether the player may clear an assigned server shop account. */
-    public boolean canClear(ServerPlayer player) {
-        return isStaff(player)
-                || (player != null && groups.hasPermission(player.getUUID(), "ChestShop.government.*"));
+    /** Whether the player may clear this server shop's assigned account. */
+    public boolean canClear(ServerPlayer player, String shopId) {
+        if (player == null) return false;
+        if (isStaff(player) || groups.hasPermission(player.getUUID(), "ChestShop.government.*")) {
+            return true;
+        }
+        Integer stored = rawAccountId(shopId);
+        if (stored == null) return false;
+        try {
+            Account account = api.getAccountById(stored);
+            if (account == null || account.getAccountType() != AccountType.GOVERNMENT) return false;
+            String name = account.getDisplayName() == null ? "" : account.getDisplayName();
+            return !name.isEmpty()
+                    && groups.hasPermission(player.getUUID(),
+                            "ChestShop.government." + name.toLowerCase(Locale.ROOT));
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     /**

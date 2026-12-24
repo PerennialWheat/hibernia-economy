@@ -273,8 +273,6 @@ elements:
   server-economy-account-uuid: "00000000-0000-0000-0000-000000000000"
   # Display name of the shared SYSTEM account behind server shops and Elements faucet/sink flows.
   system-account-name: "ChestShop System"
-  # Mirror Elements: Economy's trades.allow_free_prices so zero-price offers sync and show in /find.
-  allow-free-prices: false
   # Government accounts that may never own or back a shop (case-insensitive).
   government-shop-blocked-accounts:
     - starting-balances
