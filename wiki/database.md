@@ -302,13 +302,13 @@ shop offers), and the explorer as `current_space`. Both use `stock_at` as the
 observation timestamp. PAR-17 reuses V25 and the existing MarketApi capture path;
 no duplicate `current_space` database column or new migration is needed.
 
-### Elements shops mirror (V67/V68)
+### Elements shops mirror (V68/V69)
 
-- **V67** changes `chestshop_shop` from one row per sign location to one row per shop offer
+- **V68** changes `chestshop_shop` from one row per sign location to one row per shop offer
   (`UNIQUE (world, sign_x, sign_y, sign_z, item_key)`) because Elements shops can list several
   offers on one container, and widens `material` to `VARCHAR(190)` for modded registry ids
   (`modid:item`). Modded/custom items store a stable `item_key` and serialized `item_data`.
-- **V68** adds `elements_server_shop_account (shop_id, account_id)`, mapping an Elements server
+- **V69** adds `elements_server_shop_account (shop_id, account_id)`, mapping an Elements server
   shop to a live government account assigned with `/chestshop server-account <shop> <account>`.
   Unassigned server shops keep `shop_account_id = NULL` and route to the configured server
   economy account or the shared `ChestShop System` SYSTEM account.
