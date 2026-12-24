@@ -30,10 +30,17 @@ neoForge {
 dependencies {
     // Backend libraries. Bundled and relocated in the shadow jar so they cannot collide with
     // Treasury's or WorldGuard's bundled copies on the NeoForge module layer.
-    implementation("org.mybatis:mybatis:3.5.19")
+    implementation("org.mybatis:mybatis:3.6.0")
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.6")
     implementation("org.spongepowered:configurate-yaml:4.2.0")
     implementation("org.jetbrains:annotations:26.0.2-1")
+
+    // MiniMessage/Adventure text for messages.yml, sign lines and region profiles. Relocated in the
+    // shadow jar so it cannot collide with the Adventure bundled by Treasury/Business/framework.
+    implementation("net.kyori:adventure-api:4.26.1")
+    implementation("net.kyori:adventure-text-minimessage:4.26.1")
+    implementation("net.kyori:adventure-text-serializer-gson:4.26.1")
+    implementation("net.kyori:adventure-text-serializer-plain:4.26.1")
 
     // Provided at runtime by the WorldGuard / WorldEdit mods (optional soft dependencies).
     compileOnly("curse.maven:worldguard-neoforge-1706897:8944941")
@@ -43,6 +50,10 @@ dependencies {
     // snapshots of the monorepo's :treasury:treasury-api and :business:business-api outputs.
     compileOnly(files("libs/treasury-api-3.0.0-SNAPSHOT.jar"))
     compileOnly(files("libs/business-api-4.0.0-SNAPSHOT.jar"))
+    // NeoForge bus events posted by Treasury (TaxCycleBusEvent).
+    compileOnly(files("../treasury/build/libs/treasury-1.0.0-neoforge.jar"))
+    // Optional runtime soft-dependency: the LuckPerms NeoForge mod provides the API.
+    compileOnly("net.luckperms:api:5.4")
 }
 
 configurations.configureEach {
@@ -85,12 +96,13 @@ tasks.named<ShadowJar>("shadowJar") {
     relocate("org.jetbrains.annotations", "$base.org.jetbrains.annotations")
     relocate("org.intellij.lang", "$base.org.intellij.lang")
     relocate("com.fasterxml.jackson", "$base.com.fasterxml.jackson")
-    relocate("net.kyori.option", "$base.net.kyori.option")
+    relocate("net.kyori", "$base.net.kyori")
 
     // Libraries already on the NeoForge server module layer; shading copies would create split
     // packages.
     exclude(
         "com/google/common/**",
+        "com/google/gson/**",
         "com/google/errorprone/**",
         "com/google/j2objc/**",
         "com/google/thirdparty/**",

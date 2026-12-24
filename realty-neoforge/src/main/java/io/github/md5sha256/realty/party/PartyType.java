@@ -42,7 +42,9 @@ public enum PartyType {
 
     /** Matched without regard to case; empty if no type has this prefix. */
     public static @NotNull Optional<PartyType> byPrefix(@NotNull String prefix) {
-        return Arrays.stream(values()).filter(type -> type.prefix.equalsIgnoreCase(prefix)).findFirst();
+        return Arrays.stream(values())
+                .filter(type -> type.prefix.equalsIgnoreCase(prefix) || type.typeName.equalsIgnoreCase(prefix))
+                .findFirst();
     }
 
     public static @NotNull PartyType of(@NotNull AccountKind kind) {
@@ -55,7 +57,7 @@ public enum PartyType {
 
     /** What a sender types to name {@code name} as this type, such as {@code bus:"Acme Inc."}. */
     public @NotNull String typed(@NotNull String name) {
-        return label() + quoteIfNeeded(name);
+        return label() + PartyName.quoteIfNeeded(name);
     }
 
     private static @NotNull String quoteIfNeeded(@NotNull String name) {

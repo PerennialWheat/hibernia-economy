@@ -1,19 +1,48 @@
 package io.github.md5sha256.realty;
 
 import io.github.md5sha256.realty.api.DateTimeFormatters;
+import io.github.md5sha256.realty.api.ExecutorState;
 import io.github.md5sha256.realty.api.LevyCatalog;
+import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.Database;
 import io.github.md5sha256.realty.database.RealtyBackendImpl;
 import io.github.md5sha256.realty.database.maria.MariaDatabase;
 import io.github.md5sha256.realty.database.maria.MariaSchemaMigrator;
 import io.github.md5sha256.realty.database.migration.MigrationStep;
+import io.github.md5sha256.realty.economy.HoldingAccount;
+import io.github.md5sha256.realty.event.RealtyEvents;
+import io.github.md5sha256.realty.fees.ConfiguredLevyCatalog;
+import io.github.md5sha256.realty.localisation.MessageContainer;
+import io.github.md5sha256.realty.neoforge.ActorContexts;
+import io.github.md5sha256.realty.neoforge.Deadlines;
 import io.github.md5sha256.realty.neoforge.EconomyService;
+import io.github.md5sha256.realty.neoforge.FirmClosureService;
+import io.github.md5sha256.realty.neoforge.FirmLookupImpl;
+import io.github.md5sha256.realty.neoforge.FirmStaffImpl;
+import io.github.md5sha256.realty.neoforge.MainThreadExecutor;
+import io.github.md5sha256.realty.neoforge.NotificationService;
 import io.github.md5sha256.realty.neoforge.PartyNames;
+import io.github.md5sha256.realty.neoforge.PlotAccessService;
+import io.github.md5sha256.realty.neoforge.ProfileApplicator;
+import io.github.md5sha256.realty.neoforge.PropertyTaxService;
 import io.github.md5sha256.realty.neoforge.RealtyCommands;
+import io.github.md5sha256.realty.neoforge.RealtyListeners;
 import io.github.md5sha256.realty.neoforge.RegionOps;
+import io.github.md5sha256.realty.neoforge.RegionProfileService;
+import io.github.md5sha256.realty.neoforge.SignService;
+import io.github.md5sha256.realty.neoforge.SubregionWandService;
 import io.github.md5sha256.realty.neoforge.Sweeper;
 import io.github.md5sha256.realty.neoforge.TreasuryBridge;
+import io.github.md5sha256.realty.party.FirmLookup;
+import io.github.md5sha256.realty.party.FirmStaff;
+import io.github.md5sha256.realty.party.PartyResolver;
+import io.github.md5sha256.realty.party.PartyType;
+import io.github.md5sha256.realty.settings.DefaultParties;
+import io.github.md5sha256.realty.settings.PartySetting;
+import io.github.md5sha256.realty.settings.Settings;
+import io.github.md5sha256.realty.util.NewestWins;
+import io.paradaux.treasury.api.TreasuryApi;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -22,6 +51,8 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,50 +62,100 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * NeoForge entry point for Realty. Replaces the Paper {@code JavaPlugin} lifecycle: the mod
- * constructor loads {@code config/realty/config.yml}, extracts the backend's SQL migrations into
+ * constructor loads {@code config/realty/} configuration, extracts the backend's SQL migrations into
  * {@code config/realty/migrations}, migrates the MariaDB schema, builds the platform-neutral
- * {@link RealtyBackendImpl} and exposes it through {@link #backend()} / {@link #api()}.
+ * {@link RealtyBackendImpl} and wires the NeoForge glue services (economy, parties, plot access,
+ * profiles, signs, notifications, property tax, commands).
  */
 @Mod(Realty.MOD_ID)
 public class Realty {
 
     public static final String MOD_ID = "realty";
     public static final String VERSION = "1.0.0-neoforge";
+    public static final Logger LOGGER = Logger.getLogger("Realty");
 
     private static volatile Realty instance;
 
-    private final Logger logger = Logger.getLogger("Realty");
+    private final Logger logger = LOGGER;
+    private final Path configDir;
+    private final MainThreadExecutor mainThread = new MainThreadExecutor();
+    private final ExecutorState executors;
+    private final RealtyEvents events = new RealtyEvents();
     private final PartyNames partyNames = new PartyNames();
+    private final SubregionWandService subregionWand = new SubregionWandService();
+    private final FirmLookup firmLookup = new FirmLookupImpl();
+    private final FirmStaff firmStaff = new FirmStaffImpl();
+    private final AtomicReference<LevyCatalog> levyCatalog = new AtomicReference<>(LevyCatalog.EMPTY);
+    private final AtomicReference<DefaultParties> defaultParties = new AtomicReference<>(DefaultParties.unresolved());
+    private final NewestWins levyCompiles = new NewestWins();
+    private final NewestWins defaultPartyResolutions = new NewestWins();
+
     private final Sweeper sweeper;
     private volatile RealtyConfig config;
     private volatile MariaDatabase database;
     private volatile RealtyBackendImpl backend;
     private volatile EconomyService economy;
+    private volatile ActorContexts actors;
+    private volatile RegionProfileService regionProfiles;
+    private volatile SignService signs;
+    private volatile ProfileApplicator profiles;
+    private volatile PlotAccessService plotAccess;
+    private volatile FirmClosureService firmClosure;
+    private volatile NotificationService notifications;
+    private volatile PartyResolver partyResolver;
+    private volatile RealtyListeners listeners;
     private volatile boolean ready;
+    private volatile boolean taxRegistered;
 
     public Realty(IEventBus modEventBus) {
         instance = this;
+        this.configDir = FMLPaths.CONFIGDIR.get().resolve(MOD_ID);
+        this.mainThread.attach(null);
+        ThreadFactory threadFactory = runnable -> {
+            Thread thread = new Thread(runnable, "Realty-Worker-" + WORKER_IDS.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+        ExecutorService dbExec = Executors.newFixedThreadPool(4, threadFactory);
+        ExecutorService networkExec = Executors.newCachedThreadPool(threadFactory);
+        this.executors = new ExecutorState(mainThread, dbExec, networkExec);
         this.sweeper = new Sweeper(this, logger);
-        Path configDir = FMLPaths.CONFIGDIR.get().resolve(MOD_ID);
         try {
             this.config = RealtyConfig.load(configDir);
+            this.regionProfiles = new RegionProfileService(logger);
+            this.regionProfiles.configure(config.regionProfileSettings());
+            this.signs = new SignService(this);
+            this.profiles = new ProfileApplicator(this);
+            this.plotAccess = new PlotAccessService(this);
+            this.firmClosure = new FirmClosureService(this);
+            this.notifications = new NotificationService(this);
             initializeBackend(configDir);
         } catch (Throwable failure) {
             this.ready = false;
-            logger.log(Level.SEVERE, "Realty failed to start; fix the database configuration and restart "
+            logger.log(Level.SEVERE, "Realty failed to start; fix the configuration and restart "
                     + "(or run /realty reload). Commands will report that the backend is unavailable.", failure);
         }
         logOptionalMods();
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(this::onServerTick);
     }
+
+    private static final AtomicInteger WORKER_IDS = new AtomicInteger();
 
     private synchronized void initializeBackend(@NotNull Path configDir) throws IOException, SQLException {
         String configuredPassword = config.database().password();
@@ -101,13 +182,20 @@ public class Realty {
         this.backend = new RealtyBackendImpl(
                 maria,
                 party -> CompletableFuture.completedFuture(partyNames.display(party)),
-                DateTimeFormatters.DATE_TIME::format,
-                () -> currentConfig.defaults().offerPaymentDurationSeconds(),
-                () -> LevyCatalog.EMPTY,
-                () -> currentConfig.holdingEnabled() && economy != null && economy.holdingUsable(),
+                dateTime -> Deadlines.format(currentConfig.settings().dateFormat(), dateTime),
+                () -> currentConfig.settings().offerPaymentDurationSeconds(),
+                this.levyCatalog::get,
+                () -> {
+                    EconomyService currentEconomy = this.economy;
+                    return currentEconomy != null && currentEconomy.holdingUsable();
+                },
                 logger
         );
-        this.economy = new EconomyService(this.backend, currentConfig.holdingEnabled(), logger);
+        this.economy = new EconomyService(this.backend, currentConfig.holdingEnabled(), events, logger);
+        this.actors = new ActorContexts(this::treasury, () -> this.config.settings(), this.backend);
+        if (this.notifications == null) {
+            this.notifications = new NotificationService(this);
+        }
         this.ready = true;
         logger.info("Realty backend ready (database " + currentConfig.database().jdbcUrl() + ", "
                 + (economy.available() ? "Treasury economy connected" : "Treasury economy NOT available yet")
@@ -116,19 +204,16 @@ public class Realty {
 
     private void logOptionalMods() {
         if (!RegionOps.worldGuardAvailable()) {
-            logger.warning("WorldGuard mod is not loaded: Realty's WorldGuard commands (create, register, delete, "
-                    + "teleport) and WorldGuard ownership sync are disabled. Regions registered in the database "
-                    + "can still be inspected and traded.");
+            logger.warning("WorldGuard mod is not loaded: Realty's WorldGuard commands and ownership sync are disabled.");
         }
         if (!RegionOps.worldEditAvailable()) {
-            logger.info("WorldEdit mod is not loaded: /realty create uses a fallback box around the player "
-                    + "instead of a WorldEdit selection.");
+            logger.info("WorldEdit mod is not loaded: /realty create uses a fallback box around the player.");
         }
         if (!net.neoforged.fml.ModList.get().isLoaded("business")) {
-            logger.info("Business mod is not loaded: business firm names and business parties are unavailable.");
+            logger.info("Business mod is not loaded: business firm names and firm parties are unavailable.");
         }
         if (!net.neoforged.fml.ModList.get().isLoaded("luckperms")) {
-            logger.info("LuckPerms mod is not loaded: operator permission level checks are used for admin commands.");
+            logger.info("LuckPerms mod is not loaded: operator permission level checks are used for command permissions.");
         }
     }
 
@@ -180,6 +265,14 @@ public class Realty {
         return config;
     }
 
+    public @NotNull MessageContainer messages() {
+        return config.messages();
+    }
+
+    public @NotNull Path configDir() {
+        return configDir;
+    }
+
     public @Nullable Database database() {
         return database;
     }
@@ -192,32 +285,117 @@ public class Realty {
         return economy;
     }
 
+    public @Nullable TreasuryApi treasury() {
+        EconomyService current = economy;
+        return current == null ? TreasuryBridge.api() : current.treasury();
+    }
+
     public @NotNull PartyNames partyNames() {
         return partyNames;
+    }
+
+    public @NotNull SubregionWandService subregionWand() {
+        return subregionWand;
+    }
+
+    public @NotNull FirmLookup firmLookup() {
+        return firmLookup;
+    }
+
+    public @NotNull FirmStaff firmStaff() {
+        return firmStaff;
+    }
+
+    public @NotNull ExecutorState executors() {
+        return executors;
+    }
+
+    public @NotNull MainThreadExecutor mainThread() {
+        return mainThread;
+    }
+
+    public @NotNull RealtyEvents events() {
+        return events;
+    }
+
+    public @NotNull RegionProfileService regionProfiles() {
+        return regionProfiles;
+    }
+
+    public @NotNull SignService signs() {
+        return signs;
+    }
+
+    public @NotNull ProfileApplicator profiles() {
+        return profiles;
+    }
+
+    public @NotNull PlotAccessService plotAccess() {
+        return plotAccess;
+    }
+
+    public @NotNull FirmClosureService firmClosure() {
+        return firmClosure;
+    }
+
+    public @NotNull NotificationService notifications() {
+        return notifications;
+    }
+
+    public @Nullable ActorContexts actors() {
+        return actors;
+    }
+
+    public @Nullable PartyResolver partyResolver() {
+        return partyResolver;
+    }
+
+    public @NotNull DefaultParties defaultParties() {
+        return defaultParties.get();
+    }
+
+    public @NotNull LevyCatalog levyCatalog() {
+        return levyCatalog.get();
+    }
+
+    public @Nullable MinecraftServer currentServer() {
+        return ServerLifecycleHooks.getCurrentServer();
     }
 
     public @NotNull Logger logger() {
         return logger;
     }
 
-    /** Reloads config.yml; also retries backend startup if the initial startup failed. */
+    /** Reloads all config files; also retries backend startup if the initial startup failed. */
     public synchronized String reload() {
         try {
             if (config == null) {
-                config = RealtyConfig.load(FMLPaths.CONFIGDIR.get().resolve(MOD_ID));
+                config = RealtyConfig.load(configDir);
             } else {
                 config.reload();
             }
+            if (regionProfiles != null) {
+                regionProfiles.configure(config.regionProfileSettings());
+            }
             if (backend == null) {
-                initializeBackend(FMLPaths.CONFIGDIR.get().resolve(MOD_ID));
-                MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+                initializeBackend(configDir);
+                MinecraftServer server = currentServer();
                 if (server != null) {
-                    partyNames.attach(server, backend);
+                    attachServer(server);
                 }
                 return "Configuration reloaded and backend started.";
             }
             TreasuryBridge.reset();
-            return "Configuration reloaded. Database connection changes take effect after a restart.";
+            MinecraftServer server = currentServer();
+            if (server != null) {
+                attachPartyResolver(server);
+                reresolveParties();
+                compileLevyCatalog(false);
+                if (profiles != null) {
+                    profiles.applyAll();
+                }
+            }
+            return "Configuration reloaded.";
         } catch (Throwable failure) {
             logger.log(Level.SEVERE, "Realty reload failed", failure);
             return "Reload failed: " + failure.getMessage();
@@ -230,10 +408,16 @@ public class Realty {
         new RealtyCommands(this).register(event.getDispatcher());
     }
 
+    private void onServerTick(ServerTickEvent.Post event) {
+        mainThread.drain();
+    }
+
     private void onServerStarted(ServerStartedEvent event) {
         MinecraftServer server = event.getServer();
+        attachServer(server);
         if (backend != null) {
-            partyNames.attach(server, backend);
+            compileLevyCatalog(false);
+            reresolveParties();
         }
         if (database != null) {
             RegionOps.syncWorlds(database, server);
@@ -241,10 +425,55 @@ public class Realty {
         if (config != null) {
             sweeper.start(server, config.sweepIntervalTicks());
         }
+        if (profiles != null) {
+            profiles.applyAll();
+        }
+        if (firmClosure != null && plotAccess != null) {
+            firmClosure.passOn().thenCompose(ignored -> plotAccess.syncAll())
+                    .whenComplete((report, failure) -> {
+                        if (failure != null) {
+                            logger.log(Level.WARNING, "Initial plot access sync failed; it will be retried", failure);
+                        } else if (report != null && !report.problems().isEmpty()) {
+                            report.problems().forEach(problem -> logger.warning("Plot access: " + problem));
+                        }
+                    });
+        }
+        if (!taxRegistered) {
+            taxRegistered = true;
+            try {
+                new PropertyTaxService(this).register();
+            } catch (Throwable failure) {
+                logger.log(Level.WARNING, "Could not register the property tax listener", failure);
+            }
+        }
+        if (RegionOps.worldEditAvailable()) {
+            try {
+                io.github.md5sha256.realty.schematic.Occlusion.learnEveryMaterial();
+            } catch (Throwable failure) {
+                logger.log(Level.FINE, "Could not pre-learn WorldEdit block materials", failure);
+            }
+        }
+    }
+
+    private void attachServer(@NotNull MinecraftServer server) {
+        mainThread.attach(server);
+        attachPartyResolver(server);
+        if (listeners == null) {
+            listeners = new RealtyListeners(this);
+        }
+        listeners.attach(server);
+    }
+
+    private void attachPartyResolver(@NotNull MinecraftServer server) {
+        HoldingAccount holding = economy == null ? HoldingAccount.none("Treasury is not available") : economy.holding();
+        this.partyResolver = new PartyResolver(server, treasury(), backend, firmLookup, holding);
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
         sweeper.stop();
+        if (listeners != null) {
+            listeners.detach();
+        }
         MariaDatabase maria = this.database;
         if (maria != null) {
             try {
@@ -255,5 +484,98 @@ public class Realty {
         }
         this.database = null;
         TreasuryBridge.reset();
+    }
+
+    // --- Levies and default parties ---
+
+    /** Compiles fees.yml into the levy catalog; logs what is wrong unless {@code quiet}. */
+    private void compileLevyCatalog(boolean quiet) {
+        PartyResolver resolver = this.partyResolver;
+        if (resolver == null || config == null) {
+            return;
+        }
+        long ticket = levyCompiles.start();
+        Runnable compile = () -> {
+            ConfiguredLevyCatalog.Compiled compiled;
+            try {
+                compiled = ConfiguredLevyCatalog.compile(config.feeSettings(), resolver);
+            } catch (RuntimeException failure) {
+                logger.log(Level.SEVERE, "Failed to compile the levies of fees.yml; the levies in use are kept", failure);
+                return;
+            }
+            boolean newest = levyCompiles.applyIfNewest(ticket, () -> {
+                levyCatalog.set(compiled.catalog());
+                return compiled;
+            }).isPresent();
+            if (newest && !quiet) {
+                compiled.errors().forEach(logger::severe);
+                compiled.warnings().forEach(logger::warning);
+                try {
+                    for (String name : ConfiguredLevyCatalog.missingChoices(compiled.catalog(),
+                            backend.listChosenLevyNames())) {
+                        logger.warning("The levy '" + name + "' is chosen for some plots or authorities, but fees.yml"
+                                + " no longer defines it. They use their authority's choice or the default levy instead"
+                                + " until the choice is changed.");
+                    }
+                } catch (RuntimeException failure) {
+                    logger.log(Level.WARNING, "Could not check the levy choices against fees.yml", failure);
+                }
+            }
+        };
+        if (quiet) {
+            compile.run();
+        } else {
+            executors.dbExec().execute(compile);
+        }
+    }
+
+    private void reresolveParties() {
+        Settings current = config.settings();
+        PartyResolver resolver = this.partyResolver;
+        if (resolver == null) {
+            return;
+        }
+        long ticket = defaultPartyResolutions.start();
+        executors.dbExec().execute(() -> {
+            DefaultParties resolved;
+            try {
+                resolved = resolveDefaults(current, resolver);
+            } catch (RuntimeException failure) {
+                logger.log(Level.SEVERE, "Failed to resolve the default parties", failure);
+                resolved = DefaultParties.unresolved();
+            }
+            DefaultParties finalResolved = resolved;
+            defaultPartyResolutions.applyIfNewest(ticket, () -> {
+                defaultParties.set(finalResolved);
+                return finalResolved;
+            }).ifPresent(previous -> {
+                finalResolved.errors().forEach(logger::severe);
+                finalResolved.warnings().forEach(logger::warning);
+            });
+        });
+    }
+
+    private static DefaultParties resolveDefaults(Settings settings, PartyResolver resolver) {
+        List<String> errors = new java.util.ArrayList<>();
+        List<String> warnings = new java.util.ArrayList<>();
+        Party authority = resolveRequired("default-freehold-authority", settings.defaultFreeholdAuthority(), resolver,
+                errors, warnings);
+        Party landlord = resolveRequired("default-leasehold-landlord", settings.defaultLeaseholdLandlord(), resolver,
+                errors, warnings);
+        PartySetting titleSetting = settings.defaultFreeholdTitleholder();
+        Party titleholder = titleSetting == null ? null
+                : resolveRequired("default-freehold-titleholder", titleSetting, resolver, errors, warnings);
+        boolean titleUnresolved = titleSetting != null && titleholder == null;
+        return new DefaultParties(authority, landlord, titleholder, titleUnresolved, null,
+                List.copyOf(errors), List.copyOf(warnings));
+    }
+
+    private static @Nullable Party resolveRequired(String key, @Nullable PartySetting setting, PartyResolver resolver,
+                                                   List<String> errors, List<String> warnings) {
+        if (setting == null) {
+            errors.add(key + " is not set");
+            return null;
+        }
+        return setting.resolve(key, name -> resolver.resolve(name, PartyType.ALL, null), errors, warnings).orElse(null);
     }
 }

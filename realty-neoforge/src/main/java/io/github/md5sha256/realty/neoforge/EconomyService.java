@@ -5,23 +5,24 @@ import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.economy.EconomyProvider;
 import io.github.md5sha256.realty.economy.HoldingAccount;
+import io.github.md5sha256.realty.economy.HoldingWatch;
 import io.github.md5sha256.realty.economy.PartyWallets;
 import io.github.md5sha256.realty.economy.PaymentResult;
+import io.github.md5sha256.realty.economy.SaleSettlement;
 import io.github.md5sha256.realty.economy.TreasuryEconomyProvider;
 import io.github.md5sha256.realty.economy.TreasuryHoldingAccount;
+import io.github.md5sha256.realty.event.RealtyEvents;
 import io.paradaux.treasury.api.TreasuryApi;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * Economy plumbing for the NeoForge layer: wraps the copied Treasury-backed
- * {@link EconomyProvider}, Realty's holding account and the due payout/refund settlement.
+ * {@link EconomyProvider}, Realty's holding account, and the due payout/refund settlement.
  * Treasury is resolved lazily so Realty can still start (and retry later) if Treasury's API is not
  * ready at construction time.
  */
@@ -30,15 +31,21 @@ public final class EconomyService {
     private final RealtyBackend backend;
     private final Logger logger;
     private final boolean holdingEnabled;
+    private final RealtyEvents events;
     private volatile @Nullable TreasuryApi treasury;
     private volatile @Nullable EconomyProvider economy;
     private volatile @Nullable PartyWallets wallets;
     private volatile HoldingAccount holding = HoldingAccount.none("Treasury is not available");
+    private volatile @Nullable String holdingFailure;
+    private volatile @Nullable SaleSettlement settlement;
+    private volatile @Nullable HoldingWatch holdingWatch;
 
-    public EconomyService(@NotNull RealtyBackend backend, boolean holdingEnabled, @NotNull Logger logger) {
+    public EconomyService(@NotNull RealtyBackend backend, boolean holdingEnabled, @NotNull RealtyEvents events,
+                          @NotNull Logger logger) {
         this.backend = backend;
         this.logger = logger;
         this.holdingEnabled = holdingEnabled;
+        this.events = events;
         tryInitialize();
     }
 
@@ -54,18 +61,24 @@ public final class EconomyService {
         this.wallets = new PartyWallets(api);
         this.economy = new TreasuryEconomyProvider(api, this.wallets);
         if (holdingEnabled) {
-            HoldingAccount account;
             try {
-                account = TreasuryHoldingAccount.create(api, logger);
+                this.holding = TreasuryHoldingAccount.create(api, logger);
             } catch (Throwable failure) {
+                this.holdingFailure = failure.getMessage() != null ? failure.getMessage() : failure.toString();
                 logger.log(Level.WARNING, "Could not set up Realty's Treasury holding account: "
-                        + failure.getMessage());
-                account = HoldingAccount.none("the holding account could not be set up: " + failure.getMessage());
+                        + this.holdingFailure);
+                this.holding = HoldingAccount.none("the holding account could not be set up: " + this.holdingFailure);
             }
-            this.holding = account;
         } else {
             this.holding = HoldingAccount.none("the holding account is disabled in config/realty/config.yml");
         }
+        this.settlement = new SaleSettlement(this.economy, this.backend, this.holding, this.events, logger);
+        this.holdingWatch = new HoldingWatch(this.holding, this.backend, logger);
+    }
+
+    /** Re-checks Treasury availability (after a reload or Treasury becoming ready later). */
+    public void refresh() {
+        tryInitialize();
     }
 
     public boolean available() {
@@ -82,11 +95,22 @@ public final class EconomyService {
         return treasury;
     }
 
+    public @Nullable EconomyProvider provider() {
+        if (economy == null) {
+            tryInitialize();
+        }
+        return economy;
+    }
+
     public @NotNull HoldingAccount holding() {
         if (economy == null) {
             tryInitialize();
         }
         return holding;
+    }
+
+    public @Nullable String holdingFailure() {
+        return holdingFailure;
     }
 
     public boolean holdingUsable() {
@@ -96,6 +120,20 @@ public final class EconomyService {
     public @NotNull String holdingProblem() {
         HoldingAccount.Status status = holding().usable();
         return status instanceof HoldingAccount.Unusable unusable ? unusable.reason() : "";
+    }
+
+    public @Nullable SaleSettlement settlement() {
+        if (economy == null) {
+            tryInitialize();
+        }
+        return settlement;
+    }
+
+    public @Nullable HoldingWatch holdingWatch() {
+        if (economy == null) {
+            tryInitialize();
+        }
+        return holdingWatch;
     }
 
     public double balance(@NotNull Party party) {
@@ -122,65 +160,19 @@ public final class EconomyService {
         }
     }
 
+    public @NotNull PaymentResult transferAuctionProceeds(@NotNull Party from, @NotNull Party to, double amount,
+                                                          @NotNull String memo, @Nullable UUID initiator) {
+        if (!available() || economy == null) {
+            return new PaymentResult.Failure("Treasury is not available");
+        }
+        try {
+            return economy.transferAuctionProceeds(from, to, amount, memo, initiator);
+        } catch (RuntimeException failure) {
+            return new PaymentResult.Failure(failure.getMessage() != null ? failure.getMessage() : failure.toString());
+        }
+    }
+
     public static @NotNull String format(double amount) {
         return CurrencyFormatter.format(amount);
-    }
-
-    /** Pays every due sale payout line from the holding account, claiming each line first. */
-    public void payDuePayouts() {
-        if (!available() || !holdingUsable()) {
-            return;
-        }
-        Optional<Party> from = holding.party();
-        if (from.isEmpty()) {
-            return;
-        }
-        for (RealtyBackend.DuePayout payout : backend.duePayouts()) {
-            try {
-                OptionalInt claimed = backend.claimPayout(payout.id());
-                if (claimed.isEmpty()) {
-                    continue;
-                }
-                PaymentResult result = payout.amount() > 0
-                        ? transfer(from.get(), payout.recipient(), payout.amount(),
-                        "Sale payout (" + payout.source() + "): " + payout.regionName(), payout.placedBy())
-                        : new PaymentResult.Success();
-                switch (result) {
-                    case PaymentResult.Success ignored -> backend.markPayoutPaid(payout.id());
-                    case PaymentResult.Failure failure ->
-                            backend.markPayoutFailed(payout.id(), failure.errorMessage());
-                }
-            } catch (RuntimeException failure) {
-                logger.log(Level.WARNING, "Sale payout #" + payout.id() + " failed and will be retried", failure);
-            }
-        }
-    }
-
-    /** Pays every due refund from the holding account, claiming each refund first. */
-    public void payDueRefunds() {
-        if (!available() || !holdingUsable()) {
-            return;
-        }
-        Optional<Party> from = holding.party();
-        if (from.isEmpty()) {
-            return;
-        }
-        for (RealtyBackend.DueRefund refund : backend.dueRefunds()) {
-            try {
-                OptionalInt claimed = backend.claimRefund(refund.id());
-                if (claimed.isEmpty()) {
-                    continue;
-                }
-                PaymentResult result = transfer(from.get(), refund.buyer(), refund.amount(),
-                        "Refund (" + refund.reason() + "): " + refund.regionName(), refund.placedBy());
-                switch (result) {
-                    case PaymentResult.Success ignored -> backend.markRefundPaid(refund.id());
-                    case PaymentResult.Failure failure ->
-                            backend.markRefundFailed(refund.id(), failure.errorMessage());
-                }
-            } catch (RuntimeException failure) {
-                logger.log(Level.WARNING, "Refund #" + refund.id() + " failed and will be retried", failure);
-            }
-        }
     }
 }

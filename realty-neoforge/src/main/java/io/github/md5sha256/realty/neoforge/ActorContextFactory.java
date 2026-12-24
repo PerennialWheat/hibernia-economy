@@ -1,5 +1,6 @@
 package io.github.md5sha256.realty.neoforge;
 
+import io.github.md5sha256.realty.Realty;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
@@ -31,6 +32,10 @@ public final class ActorContextFactory {
 
     public static @NotNull ActorContext forPlayer(@NotNull UUID playerId, boolean bypass,
                                                   @NotNull Collection<Party> candidates) {
+        Realty current = Realty.instance();
+        if (current != null && current.actors() != null) {
+            return current.actors().of(playerId, bypass, candidates);
+        }
         TreasuryApi treasury = TreasuryBridge.api();
         Set<Party> manages = new HashSet<>();
         Set<Party> reassigns = new HashSet<>();
@@ -82,6 +87,18 @@ public final class ActorContextFactory {
                                                   @NotNull RealtyBackend backend,
                                                   @NotNull String regionId, @NotNull UUID worldId,
                                                   @NotNull Party... extra) {
+        Realty current = Realty.instance();
+        if (current != null && current.actors() != null) {
+            LeaseholdContractEntity lease = null;
+            FreeholdContractEntity freehold = null;
+            try {
+                lease = backend.getLeaseholdContract(regionId, worldId);
+                freehold = backend.getFreeholdContract(regionId, worldId);
+            } catch (RuntimeException ignored) {
+                // Region may not be registered; the extra candidates still apply.
+            }
+            return current.actors().forContracts(playerId, bypass, freehold, lease, extra);
+        }
         List<Party> candidates = new ArrayList<>();
         try {
             LeaseholdContractEntity lease = backend.getLeaseholdContract(regionId, worldId);
@@ -91,6 +108,7 @@ public final class ActorContextFactory {
             FreeholdContractEntity freehold = backend.getFreeholdContract(regionId, worldId);
             if (freehold != null) {
                 candidates.add(freehold.authority());
+                freehold.titleHolder().ifPresent(candidates::add);
             }
         } catch (RuntimeException ignored) {
             // Region may not be registered; the extra candidates still apply.

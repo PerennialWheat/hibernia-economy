@@ -1,0 +1,88 @@
+# Region flag profiles
+# Flags and priority are applied to WorldGuard regions based on their realty state.
+#
+# "global" applies profiles to ALL realty regions.
+# "grouped" is a list of entries, each targeting specific WG regions by name.
+# Grouped profiles override global profiles when both are configured.
+#
+# The ALL state is applied as a base to every region, then the state-specific
+# profile (FOR_SALE, SOLD, FOR_LEASE, LEASED) is layered on top.
+#
+# Each state profile can include:
+#   priority: <number>  (optional) — sets the WorldGuard region priority
+#   flags:              (required) — map of WorldGuard flag names to values
+#   sign:               (optional) — sign template for region signs
+#     lines:            — list of up to 4 lines (MiniMessage format, supports placeholders)
+#     right-click-commands: — commands run as the clicking player on right-click
+#     left-click-commands:  — commands run as the clicking player on left-click
+#
+# Flag values support region groups via the -g suffix:
+#   damage-animals: "deny -g NON_MEMBERS"
+#
+# Flag values support placeholders using angle brackets:
+#   greeting: "Welcome to <region>!"
+#
+# Available states: ALL, FOR_SALE, SOLD, FOR_LEASE, LEASED
+#
+# Example:
+# global:
+#   ALL:
+#     flags:
+#       pvp: deny
+#   FOR_SALE:
+#     priority: 5
+#     flags:
+#       greeting: "This region is for sale!"
+#   SOLD:
+#     priority: 10
+#     flags:
+#       pvp: "deny -g NON_MEMBERS"
+#       greeting: "This region is owned."
+#   FOR_LEASE:
+#     priority: 5
+#     flags:
+#       pvp: deny
+#     sign:
+#       lines:
+#         - "<blue><bold>[For Lease]"
+#         - "<region>"
+#         - "<duration>"
+#         - "<price>"
+#       right-click-commands:
+#         - "realty rent <region>"
+#       left-click-commands:
+#         - "realty info <region>"
+#   LEASED:
+#     priority: 10
+#     flags:
+#       pvp: "deny -g NON_MEMBERS"
+#       chest-access: "deny -g NON_MEMBERS"
+#     sign:
+#       lines:
+#         - "<dark_red><bold>[Leased]"
+#         - "<region>"
+#         - "<tenant>"
+#         - "<time_left>"
+#       left-click-commands:
+#         - "realty info <region>"
+# grouped:
+#   - regions:
+#       - market_stall_1
+#       - market_stall_2
+#     states:
+#       FOR_SALE:
+#         priority: 15
+#         flags:
+#           pvp: deny
+#           interact: "deny -g NON_MEMBERS"
+#       SOLD:
+#         priority: 20
+#         flags:
+#           pvp: deny
+#           interact: allow
+#   - regions:
+#       - apartment_101
+#     states:
+#       LEASED:
+#         flags:
+#           use: allow

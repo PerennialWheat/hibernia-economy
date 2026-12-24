@@ -1,28 +1,26 @@
 package io.github.md5sha256.realty.neoforge;
 
+import io.github.md5sha256.realty.Realty;
 import com.mojang.authlib.GameProfile;
-import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
-import io.github.md5sha256.realty.api.RealtyBackend;
-import io.github.md5sha256.realty.party.AccountProblem;
-import io.github.md5sha256.realty.party.TreasuryAccountKinds;
-import io.paradaux.business.model.Firm;
+import io.github.md5sha256.realty.party.PartyType;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Resolves party names for display and parses party arguments typed into commands.
- * Display names come from online players / the server profile cache, Treasury account names,
- * Business firm names and group names.
+ * The one place that turns a {@link Party} into the text shown in messages, info, history and signs.
+ * Account names are read from Treasury and cached for 60 seconds, as messages are often built on the
+ * server thread.
  */
 public final class PartyNames {
 
@@ -32,15 +30,28 @@ public final class PartyNames {
         }
     }
 
-    private volatile @Nullable MinecraftServer server;
-    private volatile @Nullable RealtyBackend backend;
+    private static final long ACCOUNT_NAME_TTL_NANOS = 60_000_000_000L;
 
-    public void attach(@NotNull MinecraftServer server, @NotNull RealtyBackend backend) {
-        this.server = server;
-        this.backend = backend;
+    private record CachedName(@Nullable String name, long expiresAt) {
+    }
+
+    private final Map<Integer, CachedName> accountNames = new ConcurrentHashMap<>();
+
+    public void attach(@NotNull MinecraftServer server) {
+        // Server is resolved dynamically; kept for API symmetry with the old glue.
     }
 
     public @NotNull String display(@NotNull Party party) {
+        return switch (party) {
+            case Party.Personal personal -> playerName(personal.playerUuid());
+            case Party.Account account ->
+                    accountName(account.accountId()) + " (" + PartyType.of(account.kind()).typeName() + ")";
+            case Party.Group group -> group(group.groupName());
+        };
+    }
+
+    /** The bare name, without the kind suffix. */
+    public @NotNull String plainName(@NotNull Party party) {
         return switch (party) {
             case Party.Personal personal -> playerName(personal.playerUuid());
             case Party.Account account -> accountName(account.accountId());
@@ -48,8 +59,45 @@ public final class PartyNames {
         };
     }
 
+    public @NotNull String display(@NotNull UUID playerId) {
+        return playerName(playerId);
+    }
+
+    public static @NotNull String group(@NotNull String groupName) {
+        return groupName + " (" + PartyType.GROUP.typeName() + ")";
+    }
+
+    /** An account's name in Treasury, or {@code #<id>} when Treasury no longer knows it or it has none. */
+    public @NotNull String accountName(int accountId) {
+        long now = System.nanoTime();
+        CachedName cached = accountNames.get(accountId);
+        if (cached != null && now < cached.expiresAt()) {
+            return cached.name() != null && !cached.name().isBlank() ? cached.name() : "#" + accountId;
+        }
+        String name = lookUpAccountName(accountId);
+        accountNames.put(accountId, new CachedName(name, now + ACCOUNT_NAME_TTL_NANOS));
+        return name != null && !name.isBlank() ? name : "#" + accountId;
+    }
+
+    private static @Nullable String lookUpAccountName(int accountId) {
+        TreasuryApi treasury = TreasuryBridge.api();
+        if (treasury == null) {
+            return null;
+        }
+        try {
+            Account account = treasury.getAccountById(accountId);
+            return account != null ? account.getDisplayName() : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    public void invalidateAccountName(int accountId) {
+        accountNames.remove(accountId);
+    }
+
     public @NotNull String playerName(@NotNull UUID playerId) {
-        MinecraftServer current = server;
+        MinecraftServer current = ServerLifecycleHooks.getCurrentServer();
         if (current != null) {
             ServerPlayer online = current.getPlayerList().getPlayer(playerId);
             if (online != null) {
@@ -70,43 +118,26 @@ public final class PartyNames {
         return playerId.toString();
     }
 
-    public @NotNull String accountName(int accountId) {
-        if (ModList.get().isLoaded("business")) {
-            try {
-                Firm firm = BusinessBridge.firmByAccountId(accountId);
-                if (firm != null && firm.getDisplayName() != null) {
-                    return firm.getDisplayName();
-                }
-            } catch (Throwable ignored) {
-                // Business unavailable; fall back to Treasury
-            }
-        }
-        TreasuryApi api = TreasuryBridge.api();
-        if (api != null) {
-            try {
-                Account account = api.getAccountById(accountId);
-                if (account != null) {
-                    if (account.getDisplayName() != null && !account.getDisplayName().isBlank()) {
-                        return account.getDisplayName();
-                    }
-                    return account.getAccountType() + " #" + accountId;
-                }
-            } catch (RuntimeException ignored) {
-                // fall through
-            }
-        }
-        return "Account #" + accountId;
-    }
-
     public @Nullable UUID findPlayer(@Nullable String name) {
         if (name == null || name.isBlank()) {
             return null;
         }
-        MinecraftServer current = server;
+        MinecraftServer current = ServerLifecycleHooks.getCurrentServer();
         if (current != null) {
             ServerPlayer online = current.getPlayerList().getPlayerByName(name);
             if (online != null) {
                 return online.getUUID();
+            }
+            try {
+                var cache = current.getProfileCache();
+                if (cache != null) {
+                    Optional<GameProfile> profile = cache.get(name);
+                    if (profile.isPresent() && profile.get().getId() != null) {
+                        return profile.get().getId();
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // fall through
             }
         }
         TreasuryApi api = TreasuryBridge.api();
@@ -135,157 +166,33 @@ public final class PartyNames {
         return id;
     }
 
-    public @NotNull Party resolveParty(@NotNull String raw, @Nullable RealtyBackend backendArg) {
-        RealtyBackend target = backendArg != null ? backendArg : backend;
-        String input = raw.trim();
-        if (input.isEmpty()) {
-            throw new PartyResolutionException("Party name is empty.");
+    /**
+     * Resolves a party argument (player name, {@code gov:}, {@code bus:}, {@code group:}, {@code #id})
+     * through the shared {@link io.github.md5sha256.realty.party.PartyResolver}.
+     */
+    public @NotNull Party resolveParty(@NotNull String raw, @Nullable io.github.md5sha256.realty.api.RealtyBackend backend) {
+        Realty current = Realty.instance();
+        var resolver = current == null ? null : current.partyResolver();
+        if (resolver == null) {
+            throw new PartyResolutionException("Party resolution is not ready yet; try again shortly.");
         }
-        String prefix = null;
-        String body = input;
-        int colon = input.indexOf(':');
-        if (colon > 0 && !input.startsWith("\"")) {
-            String candidate = input.substring(0, colon).toLowerCase(Locale.ROOT);
-            if (isPrefix(candidate)) {
-                prefix = candidate;
-                body = input.substring(colon + 1);
-            }
+        String trimmed = raw.trim();
+        io.github.md5sha256.realty.party.PartyName name;
+        var parsedName = io.github.md5sha256.realty.party.PartyName.parse(trimmed);
+        if (parsedName instanceof io.github.md5sha256.realty.party.PartyName actual) {
+            name = actual;
+        } else if (parsedName instanceof io.github.md5sha256.realty.party.PartyRefusal refusal) {
+            throw new PartyResolutionException(refusal.describe());
+        } else {
+            throw new PartyResolutionException("Invalid party name '" + trimmed + "'.");
         }
-        if (body.length() >= 2 && body.startsWith("\"") && body.endsWith("\"")) {
-            body = body.substring(1, body.length() - 1);
+        var resolution = resolver.resolve(name, io.github.md5sha256.realty.party.PartyType.ALL, null);
+        if (resolution instanceof io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved resolved) {
+            return resolved.party();
         }
-        if (body.isBlank()) {
-            throw new PartyResolutionException("Party name is empty.");
+        if (resolution instanceof io.github.md5sha256.realty.party.PartyRefusal refusal) {
+            throw new PartyResolutionException(refusal.describe());
         }
-        if (body.startsWith("#")) {
-            int accountId;
-            try {
-                accountId = Integer.parseInt(body.substring(1));
-            } catch (NumberFormatException ex) {
-                throw new PartyResolutionException("Account id must be a number: '" + body + "'.");
-            }
-            return accountById(accountId, prefix);
-        }
-        if (prefix == null) {
-            UUID player = findPlayer(body);
-            if (player != null) {
-                return Party.personal(player);
-            }
-            TreasuryApi api = TreasuryBridge.api();
-            if (api != null) {
-                try {
-                    Account gov = api.getGovernmentAccountByName(body);
-                    if (gov != null) {
-                        return Party.account(gov.getAccountId(), AccountKind.GOVERNMENT);
-                    }
-                } catch (RuntimeException ignored) {
-                    // continue
-                }
-            }
-            if (ModList.get().isLoaded("business")) {
-                try {
-                    Firm firm = BusinessBridge.firmByName(body);
-                    if (firm != null && firm.getDefaultAccountId() != null) {
-                        return Party.account(firm.getDefaultAccountId(), AccountKind.BUSINESS);
-                    }
-                } catch (Throwable ignored) {
-                    // continue
-                }
-            }
-            if (target != null) {
-                Party.Group group = target.findGroupParty(body);
-                if (group != null) {
-                    return group;
-                }
-            }
-            throw new PartyResolutionException("Unknown party '" + raw
-                    + "'. Use a player name, gov:<name>, bus:<name>, group:<name> or #<accountId>.");
-        }
-        return switch (prefix) {
-            case "plr", "player" -> {
-                UUID player = findPlayer(body);
-                if (player == null) {
-                    throw new PartyResolutionException("Unknown player '" + body + "'.");
-                }
-                yield Party.personal(player);
-            }
-            case "gov", "government" -> {
-                TreasuryApi api = requireTreasury();
-                Account account = api.getGovernmentAccountByName(body);
-                if (account == null) {
-                    throw new PartyResolutionException("No government account named '" + body + "'.");
-                }
-                yield Party.account(account.getAccountId(), AccountKind.GOVERNMENT);
-            }
-            case "bus", "business" -> {
-                if (!ModList.get().isLoaded("business")) {
-                    throw new PartyResolutionException("The Business mod is not installed; business parties are unavailable.");
-                }
-                Firm firm = BusinessBridge.firmByName(body);
-                if (firm == null) {
-                    throw new PartyResolutionException("No firm named '" + body + "'.");
-                }
-                if (firm.getDefaultAccountId() == null) {
-                    throw new PartyResolutionException("Firm '" + body + "' has no default Treasury account.");
-                }
-                yield Party.account(firm.getDefaultAccountId(), AccountKind.BUSINESS);
-            }
-            case "sys", "system" -> throw new PartyResolutionException(
-                    "System parties can only be named by account id, e.g. sys:#12.");
-            case "grp", "group" -> {
-                Party.Group group = target == null ? null : target.findGroupParty(body);
-                if (group == null) {
-                    throw new PartyResolutionException("No mapped group party named '" + body + "'.");
-                }
-                yield group;
-            }
-            default -> throw new PartyResolutionException("Unknown party prefix '" + prefix + "'.");
-        };
-    }
-
-    private static boolean isPrefix(String candidate) {
-        return switch (candidate) {
-            case "plr", "player", "gov", "government", "bus", "business", "sys", "system", "grp", "group" -> true;
-            default -> false;
-        };
-    }
-
-    private static TreasuryApi requireTreasury() {
-        TreasuryApi api = TreasuryBridge.api();
-        if (api == null) {
-            throw new PartyResolutionException("Treasury is not available.");
-        }
-        return api;
-    }
-
-    private static Party.Account accountById(int accountId, @Nullable String prefix) {
-        TreasuryApi api = requireTreasury();
-        Account account = api.getAccountById(accountId);
-        if (account == null) {
-            throw new PartyResolutionException("No Treasury account with id #" + accountId + ".");
-        }
-        AccountKind kind = TreasuryAccountKinds.of(account.getAccountType()).orElseThrow(() ->
-                new PartyResolutionException("Account #" + accountId + " is a personal account; name the player instead."));
-        if (prefix != null) {
-            AccountKind expected = switch (prefix) {
-                case "gov", "government" -> AccountKind.GOVERNMENT;
-                case "bus", "business" -> AccountKind.BUSINESS;
-                case "sys", "system" -> AccountKind.SYSTEM;
-                default -> null;
-            };
-            if (expected != null && expected != kind) {
-                throw new PartyResolutionException("Account #" + accountId + " is a " + kind + " account, not " + expected + ".");
-            }
-        }
-        Optional<AccountProblem> problem = AccountProblem.of(account, kind);
-        if (problem.isPresent()) {
-            String reason = switch (problem.get()) {
-                case WRONG_KIND -> "is no longer a " + kind + " account";
-                case ARCHIVED -> "is archived";
-                case REQUIRES_AUTHORIZATION -> "requires authorization, which Realty cannot provide";
-            };
-            throw new PartyResolutionException("Account #" + accountId + " " + reason + ".");
-        }
-        return Party.account(accountId, kind);
+        throw new PartyResolutionException("Could not resolve party '" + trimmed + "'.");
     }
 }
