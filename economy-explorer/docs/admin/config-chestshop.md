@@ -101,9 +101,12 @@ blocked fails closed instead of falling back to SYSTEM. See
 [Elements shops](/docs/reference/chestshop#server-shops) for permissions and settlement rules.
 
 Treasury records every trade in `chestshop_sale` and keeps the live shop registry in
-`chestshop_shop`; the Explorer reads those tables. Each shop row carries a deterministic
-`world_uuid` derived from the dimension key (`UUID.nameUUIDFromBytes("elements_economy:dimension:" +
-dimensionKey)`), so two worlds with the same legacy name never mix in `/find` or previews.
+`chestshop_shop`; the Explorer reads those tables. Structural changes sync from Elements shop
+events, and stock updates on trades/refills/vault moves; a stock-only fallback sweep refreshes
+loaded shops every 20 seconds for hopper/other-mod/direct chest edits and skips unchanged rows.
+Each shop row carries a deterministic `world_uuid` derived from the dimension key
+(`UUID.nameUUIDFromBytes("elements_economy:dimension:" + dimensionKey)`), so two worlds with the
+same legacy name never mix in `/find` or previews.
 
 ## /find presentation
 

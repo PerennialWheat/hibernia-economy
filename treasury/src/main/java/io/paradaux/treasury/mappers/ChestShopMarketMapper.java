@@ -108,6 +108,8 @@ public interface ChestShopMarketMapper {
                    stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END,
                    last_seen = NOW()
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
+               AND NOT (current_stock <=> #{stock,jdbcType=INTEGER}
+                        AND estimated_capacity <=> #{capacity,jdbcType=INTEGER})
             """)
     void updateShopStock(
             @Param("world") String world,
@@ -135,6 +137,8 @@ public interface ChestShopMarketMapper {
                    stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END,
                    last_seen = NOW()
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z} AND item_key = #{itemKey}
+               AND NOT (current_stock <=> #{stock,jdbcType=INTEGER}
+                        AND estimated_capacity <=> #{capacity,jdbcType=INTEGER})
             """)
     void updateShopOfferStock(
             @Param("world") String world,

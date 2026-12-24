@@ -128,7 +128,7 @@ public final class ElementsBridge {
     private void onServerTick(ServerTickEvent.Post event) {
         if (++ticks < 20 * 20) return;
         ticks = 0;
-        sync.syncAll();
+        sync.refreshAllStock();
     }
 
     private void onShopCreated(ShopCreatedEvent event) {
@@ -147,7 +147,11 @@ public final class ElementsBridge {
     }
 
     private void onShopUpdated(ShopUpdatedEvent event) {
-        sync.syncShopById(event.shop().source(), event.shop().id());
+        if (event.change() == ShopUpdatedEvent.Change.STOCK_CHANGED) {
+            sync.syncStockById(event.shop().source(), event.shop().id());
+        } else {
+            sync.syncShopById(event.shop().source(), event.shop().id());
+        }
     }
 
     private void onShopCreatePolicy(ShopCreateEvent event) {
@@ -207,7 +211,8 @@ public final class ElementsBridge {
         } catch (RuntimeException ignored) {
             // analytics must never disrupt a trade
         }
-        sync.syncShopById(sale.source(), sale.shopId());
+        // Elements fires ShopUpdatedEvent(STOCK_CHANGED) after the trade, which refreshes only
+        // the stock columns for this shop.
     }
 
     /**

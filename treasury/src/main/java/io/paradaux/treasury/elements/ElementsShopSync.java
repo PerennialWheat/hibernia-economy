@@ -21,13 +21,22 @@ import net.minecraft.world.item.ItemStack;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** Mirrors Elements shops into the chestshop_shop registry and keeps multi-offer rows in step. */
+/**
+ * Mirrors Elements shops into the chestshop_shop registry and keeps multi-offer rows in step.
+ * Structural changes are event-driven ({@link #syncShopById}); live stock changes use
+ * {@link #syncStockById} and a lightweight stock-only fallback sweep ({@link #refreshAllStock})
+ * for container edits that Elements cannot observe (hoppers, direct chest edits).
+ */
 public final class ElementsShopSync {
 
     private final TreasuryApi api;
@@ -35,6 +44,7 @@ public final class ElementsShopSync {
     private final ShopQueryApi shopQuery;
     private final ShopQueryMapper shopQueryMapper;
     private final ElementsSaleHandler saleHandler;
+    private final Map<String, ShopPosition> lastPositions = new ConcurrentHashMap<>();
 
     public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
                             ElementsSaleHandler saleHandler) {
@@ -45,6 +55,7 @@ public final class ElementsShopSync {
         this.saleHandler = saleHandler;
     }
 
+    /** Initial full structural sync (server start). */
     public void syncAll() {
         Optional<EconomyService> eco = EconomyAPI.get();
         if (eco.isEmpty()) return;
@@ -55,6 +66,7 @@ public final class ElementsShopSync {
         for (ShopInfo shop : registry.serverShops()) syncShop(shop, registry);
     }
 
+    /** Full structural sync for one shop after a create/link/owner/offer/flag change. */
     public void syncShopById(ShopSource source, String id) {
         Optional<EconomyService> eco = EconomyAPI.get();
         if (eco.isEmpty()) return;
@@ -65,9 +77,44 @@ public final class ElementsShopSync {
         shop.ifPresent(s -> syncShop(s, registry));
     }
 
+    /** Stock-only update for one shop after an Elements trade/refill/vault move. */
+    public void syncStockById(ShopSource source, String id) {
+        Optional<EconomyService> eco = EconomyAPI.get();
+        if (eco.isEmpty()) return;
+        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
+        if (registryOpt.isEmpty()) return;
+        ShopRegistry registry = registryOpt.get();
+        Optional<ShopInfo> shop = source == ShopSource.SERVER ? registry.serverShop(id) : registry.playerShop(id);
+        shop.ifPresent(s -> syncStock(s, registry));
+    }
+
+    /**
+     * Fallback stock-only sweep. Hoppers, other mods and direct chest edits do not emit Elements
+     * events; this refreshes only current_stock/estimated_capacity, skips unloaded shops, and the
+     * mapper skips rows whose values are unchanged.
+     */
+    public void refreshAllStock() {
+        Optional<EconomyService> eco = EconomyAPI.get();
+        if (eco.isEmpty()) return;
+        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
+        if (registryOpt.isEmpty()) return;
+        ShopRegistry registry = registryOpt.get();
+        for (ShopInfo shop : registry.playerShops()) syncStock(shop, registry);
+        for (ShopInfo shop : registry.serverShops()) syncStock(shop, registry);
+    }
+
     public void syncShop(ShopInfo shop, ShopRegistry registry) {
-        if (shop.positions().isEmpty()) return;
+        String shopKey = key(shop);
+        if (shop.positions().isEmpty()) {
+            ShopPosition previous = lastPositions.remove(shopKey);
+            if (previous != null) {
+                market.deactivateShop(ElementsIds.worldName(previous.dimension()),
+                        previous.pos().getX(), previous.pos().getY(), previous.pos().getZ());
+            }
+            return;
+        }
         ShopPosition main = shop.positions().get(0);
+        lastPositions.put(shopKey, main);
         String world = ElementsIds.worldName(main.dimension());
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
@@ -76,6 +123,9 @@ public final class ElementsShopSync {
         if (!shop.server() && shop.owner() != null && owner.accountId() == null) return;
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
         boolean adminShop = shop.server() && saleHandler.assignedServerAccountId(shop.id()) < 0;
+        List<ShopResult> existingRows = existingRows(world, x, y, z);
+        Map<String, ShopResult> existingByKey = new HashMap<>();
+        for (ShopResult row : existingRows) existingByKey.putIfAbsent(row.itemKey(), row);
 
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
@@ -93,11 +143,21 @@ public final class ElementsShopSync {
             }
             Integer currentStock = null;
             Integer capacity = null;
+            boolean measured = false;
             if (stock != null) {
                 OfferStock os = stock.offer(offer.key()).orElse(null);
                 if (os != null) {
+                    measured = true;
                     currentStock = os.inShop() == Integer.MAX_VALUE ? null : os.inShop();
                     capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
+                }
+            }
+            if (!measured) {
+                // Unloaded player shop: preserve the last known stock instead of wiping it to NULL.
+                ShopResult existing = existingByKey.get(id.itemKey());
+                if (existing != null) {
+                    currentStock = existing.currentStock();
+                    capacity = existing.estimatedCapacity();
                 }
             }
             market.upsertShop(new ChestShopShopRecord(
@@ -110,23 +170,62 @@ public final class ElementsShopSync {
         market.setShopHologram(world, x, y, z, shop.hologram());
 
         // Deactivate offers that no longer exist on this shop.
-        try {
-            List<ShopResult> rows = shopQuery.shopsInChunk(world, x >> 4, z >> 4);
-            for (ShopResult row : rows) {
-                if (row.signX() == x && row.signY() == y && row.signZ() == z
-                        && world.equals(row.world()) && !currentKeys.contains(row.itemKey())) {
-                    market.deactivateShopOffer(world, x, y, z, row.itemKey());
-                }
+        for (ShopResult row : existingRows) {
+            if (!currentKeys.contains(row.itemKey())) {
+                market.deactivateShopOffer(world, x, y, z, row.itemKey());
             }
-        } catch (RuntimeException ignored) {
-            // best effort cleanup; the next full sync retries
+        }
+    }
+
+    /** Update only the live stock/capacity columns of a shop's existing offer rows. */
+    private void syncStock(ShopInfo shop, ShopRegistry registry) {
+        if (shop.positions().isEmpty()) return;
+        StockSnapshot stock = registry.stock(shop).orElse(null);
+        if (stock == null) return; // unloaded chunk: keep the last measured stock
+        ShopPosition main = shop.positions().get(0);
+        String world = ElementsIds.worldName(main.dimension());
+        int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
+        Set<String> seen = new HashSet<>();
+        for (ShopOffer offer : shop.offers()) {
+            if (offer.item().isEmpty()) continue;
+            String itemKey = ElementsItemMapper.identity(offer.item()).itemKey();
+            if (!seen.add(itemKey)) continue;
+            OfferStock os = stock.offer(offer.key()).orElse(null);
+            if (os == null) continue;
+            Integer currentStock = os.inShop() == Integer.MAX_VALUE ? null : os.inShop();
+            Integer capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
+            market.updateShopOfferStock(world, x, y, z, itemKey, currentStock, capacity);
         }
     }
 
     public void deactivate(ShopInfo shop) {
-        if (shop.positions().isEmpty()) return;
-        ShopPosition main = shop.positions().get(0);
-        market.deactivateShop(ElementsIds.worldName(main.dimension()), main.pos().getX(), main.pos().getY(), main.pos().getZ());
+        String shopKey = key(shop);
+        ShopPosition pos = shop.positions().isEmpty()
+                ? lastPositions.remove(shopKey)
+                : shop.positions().get(0);
+        if (!shop.positions().isEmpty()) lastPositions.remove(shopKey);
+        if (pos == null) return;
+        market.deactivateShop(ElementsIds.worldName(pos.dimension()),
+                pos.pos().getX(), pos.pos().getY(), pos.pos().getZ());
+    }
+
+    private List<ShopResult> existingRows(String world, int x, int y, int z) {
+        try {
+            List<ShopResult> rows = shopQuery.shopsInChunk(world, x >> 4, z >> 4);
+            List<ShopResult> out = new ArrayList<>();
+            for (ShopResult row : rows) {
+                if (row.signX() == x && row.signY() == y && row.signZ() == z && world.equals(row.world())) {
+                    out.add(row);
+                }
+            }
+            return out;
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+    }
+
+    private static String key(ShopInfo shop) {
+        return shop.source().name() + ":" + shop.id();
     }
 
     private record OwnerFields(Integer accountId, String accountType, Integer firmId, UUID ownerUuid) {}

@@ -88,25 +88,29 @@ Explorer LP reconciliation separately from in-game Business access.
 
 Elements: Economy is the source of truth for live shops, offers, prices and the
 visibility/hologram flags; Treasury mirrors them into `chestshop_shop` (and records
-sales in `chestshop_sale`). The mirror is refreshed on shop lifecycle events, on
-trades and by the periodic sync. There are no legacy `/chestshop importlegacy`,
-`importpreferences` or `/chestshop resync` commands in this deployment.
+sales in `chestshop_sale`). Structural changes (create/remove/offers/prices/flags/
+owner/links) sync on shop lifecycle events; stock refreshes on trades, server-shop
+refills and vault restocks, with a stock-only periodic fallback (loaded shops only,
+unchanged values skipped) for hopper/other-mod/direct chest edits. There are no
+legacy `/chestshop importlegacy`, `importpreferences` or `/chestshop resync` commands
+in this deployment.
 
 1. Fix the underlying Elements shop data or configuration first (shop JSON/store,
    `elements_economy/features.toml`, `elements_economy/shops.toml`).
 2. Inspect `chestshop_shop` for the affected location: one row per offer keyed by
    `(world, sign_x, sign_y, sign_z, item_key)`, with `active`, `visible`, `hologram`,
    owner/account fields and `world_uuid`. Rows for removed offers are deactivated by
-   the next sync; a restarted server also performs a full sync.
+   the offer/update event; a restarted server also performs a full structural sync.
 3. For multi-offer shops, confirm every expected `item_key` is active and priced, and
    that `shop_account_id`/`shop_account_type`/`shop_firm_id` match the Elements owner
    (or the assigned government account for a server shop).
 4. `config/treasury/find.yml` controls finder icons, templates and transit/GPS
    commands; `config/treasury/find-aliases.yml` maps typed aliases (a legacy
    `config/ChestShopDatabase/item-code-groupings.yml` is imported once when the new
-   file is absent). Floating display scale and default preview visibility live in
+   file is absent). `find.yml` also controls floating display scale and default
+   preview visibility (`shop-preview-scale`, `shop-preview-default-visibility`);
    `config/elements_economy/shops.toml` (`display.item_scale`,
-   `display.preview_default_visible`). See
+   `display.preview_default_visible`) is the fallback when Treasury is absent. See
    [Shop configuration](/docs/admin/config-chestshop).
 
 ### Historical sales without transaction links
