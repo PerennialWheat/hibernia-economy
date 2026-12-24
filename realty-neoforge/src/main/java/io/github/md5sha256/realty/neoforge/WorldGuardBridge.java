@@ -116,10 +116,53 @@ public final class WorldGuardBridge {
             return false;
         }
         region.getOwners().clear();
-        region.getMembers().clear();
         if (owner != null) {
             region.getOwners().addPlayer(owner);
+        } else {
+            // A vacant/unrented region no longer has a tenant or agent members.
+            region.getMembers().clear();
         }
+        manager.save();
+        return true;
+    }
+
+    /** Adds/removes a player or group from a region's WorldGuard members list. */
+    public static boolean addMember(ServerLevel level, String id, UUID player) throws Exception {
+        RegionManager manager = manager(level);
+        if (manager == null) return false;
+        ProtectedRegion region = manager.getRegion(id);
+        if (region == null) return false;
+        region.getMembers().addPlayer(player);
+        manager.save();
+        return true;
+    }
+
+    public static boolean removeMember(ServerLevel level, String id, UUID player) throws Exception {
+        RegionManager manager = manager(level);
+        if (manager == null) return false;
+        ProtectedRegion region = manager.getRegion(id);
+        if (region == null) return false;
+        region.getMembers().removePlayer(player);
+        manager.save();
+        return true;
+    }
+
+    public static boolean addGroup(ServerLevel level, String id, String group) throws Exception {
+        RegionManager manager = manager(level);
+        if (manager == null) return false;
+        ProtectedRegion region = manager.getRegion(id);
+        if (region == null) return false;
+        region.getMembers().addGroup(group);
+        manager.save();
+        return true;
+    }
+
+    public static boolean removeGroup(ServerLevel level, String id, String group) throws Exception {
+        RegionManager manager = manager(level);
+        if (manager == null) return false;
+        ProtectedRegion region = manager.getRegion(id);
+        if (region == null) return false;
+        region.getMembers().removeGroup(group);
         manager.save();
         return true;
     }
@@ -156,7 +199,7 @@ public final class WorldGuardBridge {
         BlockVector3 max = region.getMaximumPoint();
         ProtectedRegion parent = region.getParent();
         return new RegionBounds(region.getId(),
-                min.getBlockX(), min.getBlockY(), min.getBlockZ(), max.getBlockX(), max.getBlockY(), max.getBlockZ(),
+                min.getX(), min.getY(), min.getZ(), max.getX(), max.getY(), max.getZ(),
                 region.getPriority(), parent == null ? null : parent.getId(),
                 Set.copyOf(region.getOwners().getUniqueIds()),
                 Set.copyOf(region.getMembers().getUniqueIds()));

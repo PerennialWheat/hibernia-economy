@@ -135,10 +135,14 @@ session on the database server's SYSTEM zone (which matches on the test server).
     `create leasehold <id> [price] [duration] [maxRenewals] [landlord]`
   - `register freehold <id> [price] [authority]`,
     `register leasehold <id> [price] [duration] [maxRenewals] [landlord]`
-  - `delete <id>` / `remove <id>`
+  - `delete <id> [includeworldguard]` (removes the Realty registration; `includeworldguard=true`
+    also removes the WorldGuard region)
+  - `add <player|group:name> [region]`, `remove <player|group:name> [region]` (WorldGuard members;
+    region owner/tenant or operator)
+  - `transfer <player> [region]` (transfers freehold title and clears the price)
   - `set price|rent <id> <amount>`, `set duration <id> <duration>`,
-    `set max-renewals <id> <count>`, `set authority <id> <party>`,
-    `set titleholder <id> <player|none>`, `set landlord <id> <party>`
+    `set max-renewals|maxextensions <id> <count>`, `set tenant <id> <player|none>`,
+    `set authority <id> <party>`, `set titleholder <id> <player|none>`, `set landlord <id> <party>`
   - `unset price|rent <id>`
   - `buy [region]`, `rent [region]`, `unrent [region]`, `extend [region]`
   - `offer send <price> <region>`, `offer accept <player> <region>`,
@@ -184,8 +188,9 @@ session on the database server's SYSTEM zone (which matches on the test server).
   off-thread.
 - **Sweep notifications**: expired auctions/payments/leases are logged and settled; players are not
   proactively notified, and a winning bidder simply pays with `/realty auction paybid`.
-- **`delete`/`remove`** is a raw admin delete (`deleteRegion`) that removes the contract/region and
-  the WorldGuard region; it does not refuse occupied leaseholds the way `deleteVacantLeasehold` does.
+- **`delete`** is a raw admin delete (`deleteRegion`) that removes the Realty registration (and the
+  WorldGuard region only with `includeworldguard=true`); it does not refuse occupied leaseholds the
+  way `deleteVacantLeasehold` does.
 - **`search`** filters `getAllRegionsWithState()` by region id and placeholder values instead of
   using the backend `SearchMapper` (which is not exposed on `RealtyBackend`).
 - **`agent list`** is not implemented (no backend listing API for sanctioned auctioneers/invites).

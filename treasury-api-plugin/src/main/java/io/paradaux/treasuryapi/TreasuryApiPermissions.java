@@ -30,7 +30,6 @@ final class TreasuryApiPermissions {
 
     private static final PermissionChecker DEFAULTS = PermissionChecker.defaults(DEFAULT_TRUE);
     private static volatile LuckPerms luckPerms;
-    private static volatile boolean checked;
 
     private TreasuryApiPermissions() {}
 
@@ -62,17 +61,16 @@ final class TreasuryApiPermissions {
     private static LuckPerms luckPerms() {
         LuckPerms current = luckPerms;
         if (current != null) return current;
-        if (checked) return null;
         synchronized (TreasuryApiPermissions.class) {
-            if (!checked) {
+            if (luckPerms == null) {
                 try {
                     if (ModList.get() != null && ModList.get().isLoaded("luckperms")) {
+                        // Retry on later calls: the provider registers during startup.
                         luckPerms = LuckPermsProvider.get();
                     }
                 } catch (RuntimeException | LinkageError notReady) {
-                    luckPerms = null;
+                    return null;
                 }
-                checked = true;
             }
             return luckPerms;
         }

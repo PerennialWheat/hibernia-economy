@@ -134,6 +134,24 @@ public final class RegionOps {
         }
     }
 
+    public static void addMember(@NotNull ServerLevel level, @NotNull String id, @NotNull UUID player) {
+        if (!worldGuardAvailable()) return;
+        try {
+            WorldGuardBridge.addMember(level, id, player);
+        } catch (Throwable failure) {
+            LOG.log(Level.WARNING, "Could not add WorldGuard member to region '" + id + "'", failure);
+        }
+    }
+
+    public static void removeMember(@NotNull ServerLevel level, @NotNull String id, @NotNull UUID player) {
+        if (!worldGuardAvailable()) return;
+        try {
+            WorldGuardBridge.removeMember(level, id, player);
+        } catch (Throwable failure) {
+            LOG.log(Level.WARNING, "Could not remove WorldGuard member from region '" + id + "'", failure);
+        }
+    }
+
     public static void updateChildLandlords(@NotNull ServerLevel level, @NotNull String parentId,
                                             @NotNull RealtyBackend backend, @NotNull UUID newLandlord) {
         if (!worldGuardAvailable()) {

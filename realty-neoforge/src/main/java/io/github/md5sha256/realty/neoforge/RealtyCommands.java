@@ -112,9 +112,26 @@ public final class RealtyCommands {
                 .then(createNode(false))
                 .then(createNode(true))
                 .then(Commands.literal("delete")
-                        .then(regionArg().executes(ctx -> deleteRegion(ctx, s(ctx, "region")))))
+                        .then(regionArg()
+                                .executes(ctx -> deleteRegion(ctx, s(ctx, "region"), false))
+                                .then(Commands.argument("includeworldguard", BoolArgumentType.bool())
+                                        .executes(ctx -> deleteRegion(ctx, s(ctx, "region"),
+                                                BoolArgumentType.getBool(ctx, "includeworldguard"))))))
+                .then(Commands.literal("add")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(PLAYER_SUGGESTIONS)
+                                .executes(ctx -> addMember(ctx, s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> addMember(ctx, s(ctx, "player"), s(ctx, "region"))))))
                 .then(Commands.literal("remove")
-                        .then(regionArg().executes(ctx -> deleteRegion(ctx, s(ctx, "region")))))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(PLAYER_SUGGESTIONS)
+                                .executes(ctx -> removeMember(ctx, s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> removeMember(ctx, s(ctx, "player"), s(ctx, "region"))))))
+                .then(Commands.literal("transfer")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(PLAYER_SUGGESTIONS)
+                                .executes(ctx -> transferTitleHolder(ctx, s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> transferTitleHolder(ctx, s(ctx, "player"), s(ctx, "region"))))))
                 .then(setNode())
                 .then(unsetNode())
                 .then(Commands.literal("buy")
@@ -200,6 +217,13 @@ public final class RealtyCommands {
                 .then(Commands.literal("max-renewals")
                         .then(idArg().then(Commands.argument("count", IntegerArgumentType.integer(-1))
                                 .executes(ctx -> setMaxRenewals(ctx, s(ctx, "id"), i(ctx, "count"))))))
+                .then(Commands.literal("maxextensions")
+                        .then(idArg().then(Commands.argument("count", IntegerArgumentType.integer(-1))
+                                .executes(ctx -> setMaxRenewals(ctx, s(ctx, "id"), i(ctx, "count"))))))
+                .then(Commands.literal("tenant")
+                        .then(idArg().then(Commands.argument("player", StringArgumentType.word())
+                                .suggests(PLAYER_SUGGESTIONS)
+                                .executes(ctx -> setTenant(ctx, s(ctx, "id"), s(ctx, "player"))))))
                 .then(Commands.literal("authority")
                         .then(idArg().then(Commands.argument("party", StringArgumentType.word())
                                 .executes(ctx -> setAuthority(ctx, s(ctx, "id"), s(ctx, "party"))))))
@@ -473,12 +497,12 @@ public final class RealtyCommands {
     private int help(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         Permissions.info(source, "Realty " + Realty.VERSION + " - WorldGuard real estate (NeoForge port)");
-        Permissions.info(source, "Info: /realty info [region] | list [owned|authority|landlord|rented] [page] | search <query> | history <region> [page] | teleport <region>");
+        Permissions.info(source, "Info: /realty info [region] | list [owned|authority|landlord|rented] [page] | search <query> | history <region> [page] | teleport <region> | add|remove <player|group:name> [region] | transfer <player> [region]");
         Permissions.info(source, "Trade: /realty buy [region] | rent [region] | unrent [region] | extend [region]");
         Permissions.info(source, "Offers: /realty offer send <price> <region> | accept <player> <region> | reject <player> <region> | withdraw [region] | pay <amount> [region] | toggle <true|false> [region] | list [region]");
         Permissions.info(source, "Auctions: /realty auction create <region> [bidDuration] [paymentDuration] [minBid] [minStep] | bid <amount> [region] | paybid <amount> [region] | cancel [region] | list | info [region]");
         Permissions.info(source, "Agents: /realty agent invite <region> <player> | accept [region] | reject [region] | withdraw <region> <player> | remove <region> <player>");
-        Permissions.info(source, "Admin: /realty create|register freehold|leasehold ... | delete|remove <region> | set price|rent|duration|max-renewals|authority|titleholder|landlord <region> ... | unset price|rent <region> | reload | version");
+        Permissions.info(source, "Admin: /realty create|register freehold|leasehold ... | delete <region> [includeworldguard] | set price|rent|duration|max-renewals|tenant|authority|titleholder|landlord <region> ... | unset price|rent <region> | reload | version");
         return 1;
     }
 
@@ -936,7 +960,7 @@ public final class RealtyCommands {
         }
     }
 
-    private int deleteRegion(CommandContext<CommandSourceStack> ctx, String regionArg) {
+    private int deleteRegion(CommandContext<CommandSourceStack> ctx, String regionArg, boolean includeWorldGuard) {
         CommandSourceStack source = ctx.getSource();
         if (!Permissions.requireAdmin(source, "delete regions")) {
             return 0;
@@ -955,7 +979,7 @@ public final class RealtyCommands {
             return 0;
         }
         boolean removedWorldGuard = false;
-        if (ref.bounds() != null && RegionOps.worldGuardAvailable()) {
+        if (includeWorldGuard && ref.bounds() != null && RegionOps.worldGuardAvailable()) {
             try {
                 removedWorldGuard = WorldGuardBridge.remove(ref.level(), ref.id());
             } catch (Throwable failure) {
@@ -964,6 +988,169 @@ public final class RealtyCommands {
         }
         Permissions.info(source, "Deleted region '" + ref.id() + "' from Realty"
                 + (removedWorldGuard ? " and removed it from WorldGuard." : "."));
+        return 1;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Region members / title transfer / tenant
+    // ---------------------------------------------------------------------------------------------
+
+    private boolean canEditMembers(CommandSourceStack source, RegionOps.RegionRef ref) {
+        if (Permissions.isAdmin(source)) return true;
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return false;
+        if (ref.bounds() != null && ref.bounds().owners().contains(player.getUUID())) return true;
+        RealtyBackend backend = backendOrNull();
+        if (backend == null) return false;
+        FreeholdContractEntity freehold = backend.getFreeholdContract(ref.id(), ref.worldId());
+        if (freehold != null && player.getUUID().equals(freehold.titleHolderId())) return true;
+        LeaseholdContractEntity lease = backend.getLeaseholdContract(ref.id(), ref.worldId());
+        return lease != null && player.getUUID().equals(lease.tenantId());
+    }
+
+    private int addMember(CommandContext<CommandSourceStack> ctx, String targetArg, @Nullable String regionArg) {
+        return editMember(ctx, targetArg, regionArg, true);
+    }
+
+    private int removeMember(CommandContext<CommandSourceStack> ctx, String targetArg, @Nullable String regionArg) {
+        return editMember(ctx, targetArg, regionArg, false);
+    }
+
+    private int editMember(CommandContext<CommandSourceStack> ctx, String targetArg, @Nullable String regionArg, boolean add) {
+        CommandSourceStack source = ctx.getSource();
+        RealtyBackend backend = backend(source);
+        if (backend == null) return 0;
+        RegionOps.RegionRef ref = resolveRegion(source, regionArg, true);
+        if (ref == null) return 0;
+        if (!canEditMembers(source, ref)) {
+            Permissions.error(source, "Only the region owner/tenant or an operator may edit members of '" + ref.id() + "'.");
+            return 0;
+        }
+        if (targetArg.regionMatches(true, 0, "group:", 0, 6)) {
+            String group = targetArg.substring(6);
+            if (group.isBlank()) {
+                Permissions.error(source, "Group name is empty.");
+                return 0;
+            }
+            try {
+                boolean changed = add
+                        ? WorldGuardBridge.addGroup(ref.level(), ref.id(), group)
+                        : WorldGuardBridge.removeGroup(ref.level(), ref.id(), group);
+                if (!changed) {
+                    Permissions.error(source, "WorldGuard region '" + ref.id() + "' no longer exists.");
+                    return 0;
+                }
+            } catch (Throwable failure) {
+                Permissions.error(source, "Could not update WorldGuard members: " + failure.getMessage());
+                return 0;
+            }
+            Permissions.info(source, (add ? "Added group '" : "Removed group '") + group + (add ? "' to '" : "' from '")
+                    + ref.id() + "'.");
+            return 1;
+        }
+        UUID targetId;
+        try {
+            targetId = realty.partyNames().requirePlayer(targetArg);
+        } catch (PartyNames.PartyResolutionException failure) {
+            Permissions.error(source, failure.getMessage());
+            return 0;
+        }
+        try {
+            boolean changed = add
+                    ? WorldGuardBridge.addMember(ref.level(), ref.id(), targetId)
+                    : WorldGuardBridge.removeMember(ref.level(), ref.id(), targetId);
+            if (!changed) {
+                Permissions.error(source, "WorldGuard region '" + ref.id() + "' no longer exists.");
+                return 0;
+            }
+        } catch (Throwable failure) {
+            Permissions.error(source, "Could not update WorldGuard members: " + failure.getMessage());
+            return 0;
+        }
+        String name = realty.partyNames().playerName(targetId);
+        Permissions.info(source, (add ? "Added " : "Removed ") + name + (add ? " to '" : " from '") + ref.id() + "'.");
+        return 1;
+    }
+
+    private int transferTitleHolder(CommandContext<CommandSourceStack> ctx, String playerArg, @Nullable String regionArg) {
+        CommandSourceStack source = ctx.getSource();
+        RealtyBackend backend = backend(source);
+        if (backend == null) return 0;
+        RegionOps.RegionRef ref = resolveRegion(source, regionArg, false);
+        if (ref == null) return 0;
+        if (!canEditMembers(source, ref)) {
+            Permissions.error(source, "Only the title holder or an operator may transfer '" + ref.id() + "'.");
+            return 0;
+        }
+        UUID newHolder;
+        try {
+            newHolder = realty.partyNames().requirePlayer(playerArg);
+        } catch (PartyNames.PartyResolutionException failure) {
+            Permissions.error(source, failure.getMessage());
+            return 0;
+        }
+        RealtyBackend.SetTitleHolderResult result = backend.transferTitleHolder(ref.id(), ref.worldId(), newHolder);
+        switch (result) {
+            case RealtyBackend.SetTitleHolderResult.Success success -> {
+                if (ref.bounds() != null) {
+                    RegionOps.syncOwner(ref.level(), ref.id(), newHolder);
+                    RegionOps.updateChildLandlords(ref.level(), ref.id(), backend, newHolder);
+                }
+                Permissions.info(source, "Transferred '" + ref.id() + "' from "
+                        + (success.previousTitleHolder() == null ? "none" : realty.partyNames().playerName(success.previousTitleHolder()))
+                        + " to " + realty.partyNames().playerName(newHolder) + " and cleared its price.");
+            }
+            case RealtyBackend.SetTitleHolderResult.NoFreeholdContract ignored ->
+                    Permissions.error(source, "Region '" + ref.id() + "' has no freehold contract.");
+            case RealtyBackend.SetTitleHolderResult.UpdateFailed ignored ->
+                    Permissions.error(source, "The transfer could not be completed; try again.");
+            case RealtyBackend.SetTitleHolderResult.NotAuthorized ignored ->
+                    Permissions.error(source, "You are not allowed to transfer '" + ref.id() + "'.");
+            case RealtyBackend.SetTitleHolderResult.NoChange ignored ->
+                    Permissions.error(source, realty.partyNames().playerName(newHolder) + " already holds the title to '" + ref.id() + "'.");
+            case RealtyBackend.SetTitleHolderResult.SaleInPayment ignored ->
+                    Permissions.error(source, "A buyer is paying for '" + ref.id() + "'; the title cannot change until that sale finishes or falls through.");
+        }
+        return 1;
+    }
+
+    private int setTenant(CommandContext<CommandSourceStack> ctx, String regionArg, String playerArg) {
+        CommandSourceStack source = ctx.getSource();
+        RealtyBackend backend = backend(source);
+        if (backend == null) return 0;
+        RegionOps.RegionRef ref = resolveRegion(source, regionArg, false);
+        if (ref == null) return 0;
+        UUID tenantId = null;
+        if (!playerArg.equalsIgnoreCase("none") && !playerArg.equalsIgnoreCase("clear")) {
+            try {
+                tenantId = realty.partyNames().requirePlayer(playerArg);
+            } catch (PartyNames.PartyResolutionException failure) {
+                Permissions.error(source, failure.getMessage());
+                return 0;
+            }
+        }
+        RealtyBackend.SetTenantResult result = backend.setTenant(ref.id(), ref.worldId(), tenantId,
+                actor(source, backend, ref), false);
+        switch (result) {
+            case RealtyBackend.SetTenantResult.Success success -> {
+                if (ref.bounds() != null) {
+                    RegionOps.syncOwner(ref.level(), ref.id(), tenantId);
+                }
+                Permissions.info(source, "Tenant of '" + ref.id() + "' changed from "
+                        + (success.previousTenant() == null ? "none" : realty.partyNames().playerName(success.previousTenant()))
+                        + " to " + (tenantId == null ? "none" : realty.partyNames().playerName(tenantId)) + ".");
+            }
+            case RealtyBackend.SetTenantResult.NoLeaseholdContract ignored ->
+                    Permissions.error(source, "Region '" + ref.id() + "' has no leasehold contract.");
+            case RealtyBackend.SetTenantResult.UpdateFailed ignored ->
+                    Permissions.error(source, "The tenant could not be updated; try again.");
+            case RealtyBackend.SetTenantResult.NotAuthorized ignored ->
+                    Permissions.error(source, "You are not allowed to change the tenant of '" + ref.id() + "'.");
+            case RealtyBackend.SetTenantResult.Occupied ignored ->
+                    Permissions.error(source, "Region '" + ref.id() + "' is occupied; the tenant cannot be changed.");
+            case RealtyBackend.SetTenantResult.NoChange ignored ->
+                    Permissions.info(source, "The tenant of '" + ref.id() + "' is already unchanged.");
+        }
         return 1;
     }
 
@@ -2156,9 +2343,13 @@ public final class RealtyCommands {
         RealtyBackend.AcceptAgentInviteResult result = backend.acceptAgentInvite(ref.id(), ref.worldId(),
                 invitee, Permissions.isAdmin(source));
         switch (result) {
-            case RealtyBackend.AcceptAgentInviteResult.Success success ->
-                    Permissions.info(source, "You are now an agent for '" + ref.id() + "' (invited by "
-                            + realty.partyNames().playerName(success.inviterId()) + ").");
+            case RealtyBackend.AcceptAgentInviteResult.Success success -> {
+                if (ref.bounds() != null) {
+                    RegionOps.addMember(ref.level(), ref.id(), player.getUUID());
+                }
+                Permissions.info(source, "You are now an agent for '" + ref.id() + "' (invited by "
+                        + realty.partyNames().playerName(success.inviterId()) + ").");
+            }
             case RealtyBackend.AcceptAgentInviteResult.NotFound ignored ->
                     Permissions.error(source, "You have no pending agent invite for '" + ref.id() + "'.");
             case RealtyBackend.AcceptAgentInviteResult.AlreadyAgent ignored ->
@@ -2246,6 +2437,9 @@ public final class RealtyCommands {
         }
         int removed = backend.removeSanctionedAuctioneer(ref.id(), ref.worldId(), auctioneerId, player.getUUID());
         if (removed > 0) {
+            if (ref.bounds() != null) {
+                RegionOps.removeMember(ref.level(), ref.id(), auctioneerId);
+            }
             Permissions.info(source, "Removed " + realty.partyNames().playerName(auctioneerId)
                     + " as an agent for '" + ref.id() + "'.");
         } else {

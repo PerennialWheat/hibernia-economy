@@ -45,7 +45,6 @@ public final class BusinessPermissions {
     private static final PermissionChecker DEFAULTS = PermissionChecker.defaults(DEFAULT_TRUE);
 
     private static volatile LuckPerms luckPerms;
-    private static volatile boolean luckPermsChecked;
 
     private BusinessPermissions() {}
 
@@ -103,19 +102,16 @@ public final class BusinessPermissions {
         if (current != null) {
             return current;
         }
-        if (luckPermsChecked) {
-            return null;
-        }
         synchronized (BusinessPermissions.class) {
-            if (!luckPermsChecked) {
+            if (luckPerms == null) {
                 try {
                     if (ModList.get() != null && ModList.get().isLoaded("luckperms")) {
+                        // Retry on later calls: the provider registers during startup.
                         luckPerms = LuckPermsProvider.get();
                     }
                 } catch (RuntimeException | LinkageError notReady) {
-                    luckPerms = null;
+                    return null;
                 }
-                luckPermsChecked = true;
             }
             return luckPerms;
         }

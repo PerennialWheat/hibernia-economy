@@ -26,6 +26,6 @@ public class DerivedGroupReconciliationTask implements Runnable {
 
     public void schedule(HiberniaScheduler scheduler, long intervalSeconds) {
         long periodTicks = Math.max(20L, Math.min(intervalSeconds, 1800L) * 20L);
-        scheduler.runTimer(20L, periodTicks, this);
+        scheduler.runTimer(200L, periodTicks, this);
     }
 }
