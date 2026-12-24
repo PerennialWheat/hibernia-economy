@@ -2,15 +2,13 @@ package io.paradaux.treasury.tasks;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.internal.model.economy.AccountRedirect;
 import io.paradaux.treasury.mappers.AccountRedirectMapper;
 import io.paradaux.treasury.services.cache.AccountRedirectCache;
@@ -19,10 +17,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitScheduler;
-import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.Test;
 
 class AccountRedirectRefreshTaskTest {
@@ -42,15 +36,9 @@ class AccountRedirectRefreshTaskTest {
 
     @Test
     void schedulesOffThreadEveryThirtySeconds() {
-        var scheduler = mock(BukkitScheduler.class);
-        var plugin = mock(Plugin.class);
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
-            when(scheduler.runTaskTimerAsynchronously(eq(plugin), any(Runnable.class), eq(600L), eq(600L)))
-                    .thenReturn(mock(BukkitTask.class));
-            task.schedule(plugin);
-            verify(scheduler).runTaskTimerAsynchronously(eq(plugin), any(Runnable.class), eq(600L), eq(600L));
-        }
+        var scheduler = mock(HiberniaScheduler.class);
+        task.schedule(scheduler);
+        verify(scheduler).runTimer(600L, 600L, task);
     }
 
     @Test
