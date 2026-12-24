@@ -95,6 +95,7 @@ public class Treasury {
     private DataSource dataSource;
     private FeatureFlagRuntime featureFlags;
     private io.paradaux.treasury.services.cache.BalanceDisplayCache displayBalances;
+    private io.paradaux.treasury.integration.TreasuryPlaceholders placeholders;
     private boolean enabled;
 
     public Treasury(IEventBus modEventBus) {
@@ -140,6 +141,11 @@ public class Treasury {
     /** Demand-driven, eventually consistent balances for displays/placeholders. */
     public static io.paradaux.treasury.api.BalanceDisplayApi balanceDisplayApi() {
         return requireInstance().displayBalances;
+    }
+
+    /** Platform-neutral placeholder resolver (balance, balance_commas). */
+    public static io.paradaux.treasury.integration.TreasuryPlaceholders placeholders() {
+        return requireInstance().placeholders;
     }
 
     /** Live release-flag view; missing/disabled flags fail closed. */
@@ -286,6 +292,7 @@ public class Treasury {
 
         displayBalances = new io.paradaux.treasury.services.cache.BalanceDisplayCache(
                 injector.getInstance(io.paradaux.treasury.services.AccountService.class)::getDisplayBalances, logger);
+        placeholders = new io.paradaux.treasury.integration.TreasuryPlaceholders(displayBalances);
         injector.getInstance(HiberniaScheduler.class).runTimer(20L, 20L, displayBalances);
 
         enabled = true;
