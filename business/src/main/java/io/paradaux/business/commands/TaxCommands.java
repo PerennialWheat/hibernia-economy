@@ -13,7 +13,7 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.treasury.api.TreasuryApi;
 import java.math.BigDecimal;
 import java.util.Locale;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})
@@ -45,7 +45,7 @@ public class TaxCommands implements CommandHandler {
     @Permission("business.tax.exempt")
     @Async
     @Description("Set or clear the balance-tax exemption for a firm")
-    public void setExempt(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("exempt") String exempt) {
+    public void setExempt(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("exempt") String exempt) {
         String firm = firmRef.value();
         Firm f = firmService.getFirmByNameOrId(firm);
         if (f == null) {
@@ -73,7 +73,7 @@ public class TaxCommands implements CommandHandler {
     @Permission("business.tax.info")
     @Async
     @Description("Show tax status and estimated weekly tax for a firm")
-    public void taxInfo(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void taxInfo(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
         Firm f = firmService.getFirmByNameOrId(firm);
         if (f == null) {

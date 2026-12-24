@@ -8,7 +8,7 @@ import io.paradaux.business.threading.BusinessMessages;
 import java.util.List;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Default {@link FirmNotificationService}: fans a message out to the firm's online
@@ -37,8 +37,8 @@ public class FirmNotificationServiceImpl implements FirmNotificationService {
     @Override
     public void notifyFirmExcept(int firmId, UUID excluded, String messageKey, Object... placeholders) {
         try {
-            List<Player> recipients = staff.getOnlineEmployees(firmId).stream()
-                    .filter(p -> excluded == null || !p.getUniqueId().equals(excluded))
+            List<ServerPlayer> recipients = staff.getOnlineEmployees(firmId).stream()
+                    .filter(p -> excluded == null || !p.getUUID().equals(excluded))
                     .toList();
             if (recipients.isEmpty()) {
                 return;

@@ -13,9 +13,9 @@ Do not edit a generated Kubernetes Secret and assume the change will persist.
 
 ## TreasuryAPI plugin
 
-`plugins/TreasuryAPI/config.yml` controls the in-game key issuer and web identity
-integration. There is no TreasuryAPI reload command; restart after configuration
-changes. Its complete template is
+`plugins/TreasuryAPI/config.yml` on Paper, or `config/treasuryapi/config.yml` on
+NeoForge, controls the in-game key issuer and web identity integration. There is no
+TreasuryAPI reload command; restart after configuration changes. Its complete template is
 [config.yml](https://github.com/ParadauxIO/hibernia-economy/blob/develop/treasury-api-plugin/src/main/resources/config.yml).
 
 | Settings | Required behavior |

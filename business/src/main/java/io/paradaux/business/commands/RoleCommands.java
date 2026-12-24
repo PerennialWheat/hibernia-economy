@@ -15,7 +15,7 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.treasury.api.FeatureFlagApi;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})
@@ -46,12 +46,12 @@ public class RoleCommands implements CommandHandler {
     @Async
     @Description("Creates a role with default permissions")
     public void createRole(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("role") String role,
             @Arg("order") Integer order) {
         String firm = firmRef.value();
-        UUID actor = sender.getUniqueId();
+        UUID actor = sender.getUUID();
         roles.createRole(firm, role, order, actor);
         message.send(sender, "business.staff.role.create.sender", "role", role, "firm", firm);
     }
@@ -61,12 +61,12 @@ public class RoleCommands implements CommandHandler {
     @Async
     @Description("Rename an existing role")
     public void renameRole(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("role") String oldName,
             @Arg("newname") String newName) {
         String firm = firmRef.value();
-        UUID actor = sender.getUniqueId();
+        UUID actor = sender.getUUID();
         roles.renameRole(firm, oldName, newName, actor);
         message.send(sender, "business.staff.role.rename.sender", "oldRole", oldName, "newRole", newName, "firm", firm);
     }
@@ -75,9 +75,9 @@ public class RoleCommands implements CommandHandler {
     @Permission("business.staff.role.delete")
     @Async
     @Description("Deletes a role and associated permissions")
-    public void deleteRole(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("role") String role) {
+    public void deleteRole(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("role") String role) {
         String firm = firmRef.value();
-        UUID actor = sender.getUniqueId();
+        UUID actor = sender.getUUID();
         roles.deleteRole(firm, role, actor);
         message.send(sender, "business.staff.role.delete.sender", "role", role, "firm", firm);
     }
@@ -87,12 +87,12 @@ public class RoleCommands implements CommandHandler {
     @Async
     @Description("Add a permission to a role")
     public void addRolePermission(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("role") String role,
             @Arg("permission") RolePermission permission) {
         String firm = firmRef.value();
-        UUID actor = sender.getUniqueId();
+        UUID actor = sender.getUUID();
         roles.addRolePermission(firm, role, permission.getNode(), actor);
         message.send(
                 sender,
@@ -110,12 +110,12 @@ public class RoleCommands implements CommandHandler {
     @Async
     @Description("Remove a permission from a role")
     public void removeRolePermission(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("role") String role,
             @Arg("permission") RolePermission permission) {
         String firm = firmRef.value();
-        UUID actor = sender.getUniqueId();
+        UUID actor = sender.getUUID();
         roles.removeRolePermission(firm, role, permission.getNode(), actor);
         message.send(
                 sender,
@@ -131,9 +131,9 @@ public class RoleCommands implements CommandHandler {
     @Route("staff role list <firm>")
     @Permission("business.staff.role.list")
     @Async
-    public void listFirmRoles(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void listFirmRoles(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
-        List<FirmRole> firmRoles = roles.getFirmRoles(firm, sender.getUniqueId());
+        List<FirmRole> firmRoles = roles.getFirmRoles(firm, sender.getUUID());
         message.send(sender, "business.staff.role.list.header", "firm", firm);
 
         if (flags.isEnabled("business.permissions.enabled") && config.hasSalesExplorerUrl()) {
@@ -163,9 +163,9 @@ public class RoleCommands implements CommandHandler {
     @Permission("business.staff.role.permission.list")
     @Async
     public void listFirmRolePermissions(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("role") String role) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("role") String role) {
         String firm = firmRef.value();
-        List<FirmRolePermission> permissions = roles.getFirmRolePermissions(firm, role, sender.getUniqueId());
+        List<FirmRolePermission> permissions = roles.getFirmRolePermissions(firm, role, sender.getUUID());
         message.send(sender, "business.staff.role.permission.list.header", "role", role, "firm", firm);
 
         for (int i = 0; i < permissions.size(); i++) {

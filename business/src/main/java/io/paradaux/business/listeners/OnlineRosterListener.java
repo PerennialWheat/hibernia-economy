@@ -5,19 +5,13 @@ import com.google.inject.Singleton;
 import io.paradaux.business.services.FirmPlayerNameIndex;
 import io.paradaux.business.services.FirmSuggestionCache;
 import io.paradaux.business.services.OnlineRosterCache;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
-/**
- * Maintains {@link OnlineRosterCache} on the main thread so the online-firm
- * tab-completer ({@code OnlineFirmNameResolver}) can read the roster off the
- * suggestion thread without touching live Bukkit state. (business/plugin-architecture/0003)
- */
+/** Maintains the online roster, firm-name suggestions and player name index on login/logout. */
 @Singleton
-public class OnlineRosterListener implements Listener {
+public class OnlineRosterListener {
 
     private final OnlineRosterCache roster;
     private final FirmSuggestionCache firmNames;
@@ -31,17 +25,16 @@ public class OnlineRosterListener implements Listener {
         this.playerNames = playerNames;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onJoin(PlayerJoinEvent event) {
-        roster.add(event.getPlayer().getUniqueId());
-        // Both are in-memory/async: warm the joiner's firm names and make their current name
-        // completable immediately, without waiting for the next index refresh (PAR-592).
-        firmNames.warm(event.getPlayer().getUniqueId());
-        playerNames.record(event.getPlayer().getUniqueId(), event.getPlayer().getName());
+    @SubscribeEvent
+    public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        roster.add(player.getUUID());
+        firmNames.warm(player.getUUID());
+        playerNames.record(player.getUUID(), player.getGameProfile().getName());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onQuit(PlayerQuitEvent event) {
-        roster.remove(event.getPlayer().getUniqueId());
+    @SubscribeEvent
+    public void onQuit(PlayerEvent.PlayerLoggedOutEvent event) {
+        roster.remove(event.getEntity().getUUID());
     }
 }

@@ -3,17 +3,12 @@ package io.paradaux.business.listeners;
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.business.services.FirmSalesNotificationService;
-import io.paradaux.treasury.event.ChestShopSaleEvent;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
+import io.paradaux.treasury.events.ChestShopSaleBusEvent;
+import net.neoforged.bus.api.SubscribeEvent;
 
-/**
- * Buffers Treasury's {@link ChestShopSaleEvent} into the firm sale-notification
- * digest (PAR-179). Fires on the main thread; recording is in-memory and fast,
- * so it never blocks the trade that produced the event.
- */
+/** Buffers Treasury's {@link ChestShopSaleEvent} into the firm sale-notification digest. */
 @Singleton
-public class ChestShopSaleListener implements Listener {
+public class ChestShopSaleListener {
 
     private final FirmSalesNotificationService salesNotifications;
 
@@ -22,8 +17,8 @@ public class ChestShopSaleListener implements Listener {
         this.salesNotifications = salesNotifications;
     }
 
-    @EventHandler
-    public void onSale(ChestShopSaleEvent event) {
+    @SubscribeEvent
+    public void onSale(ChestShopSaleBusEvent event) {
         salesNotifications.record(event.getSale());
     }
 }

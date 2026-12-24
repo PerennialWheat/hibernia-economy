@@ -25,7 +25,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})
@@ -80,7 +80,7 @@ public class AccountCommands implements CommandHandler {
     @Permission("business.account.create")
     @Async
     @Description("Create a new Treasury account for your firm")
-    public void createAccount(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("name") String accountName) {
+    public void createAccount(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("name") String accountName) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -88,7 +88,7 @@ public class AccountCommands implements CommandHandler {
             return;
         }
 
-        Account account = accounts.createAccount(firm.getFirmId(), accountName, sender.getUniqueId());
+        Account account = accounts.createAccount(firm.getFirmId(), accountName, sender.getUUID());
         message.send(
                 sender,
                 "business.account.create.success",
@@ -105,7 +105,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Set a short shop alias for a firm account")
     public void setShopAlias(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("alias") String alias) {
@@ -117,17 +117,17 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Clear a firm account's shop alias")
     public void clearShopAlias(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         updateShopAlias(sender, firmRef, accountId, null);
     }
 
-    private void updateShopAlias(Player sender, FirmName firmRef, int accountId, String alias) {
+    private void updateShopAlias(ServerPlayer sender, FirmName firmRef, int accountId, String alias) {
         Firm firm = firms.getFirmByNameOrId(firmRef.value());
         if (firm == null) {
             message.send(sender, "business.general.firm-not-found");
             return;
         }
-        accounts.setShopAlias(firm.getFirmId(), accountId, alias, sender.getUniqueId());
+        accounts.setShopAlias(firm.getFirmId(), accountId, alias, sender.getUUID());
         if (alias == null) {
             message.send(sender, "business.account.alias.cleared", "accountId", accountId);
         } else {
@@ -139,7 +139,7 @@ public class AccountCommands implements CommandHandler {
     @Permission("business.account.list")
     @Async
     @Description("List all Treasury accounts for a firm")
-    public void listAccounts(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void listAccounts(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -187,7 +187,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Set the default Treasury account for a firm")
     public void setDefaultAccount(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -195,7 +195,7 @@ public class AccountCommands implements CommandHandler {
             return;
         }
 
-        accounts.setDefaultAccount(firm.getFirmId(), accountId, sender.getUniqueId());
+        accounts.setDefaultAccount(firm.getFirmId(), accountId, sender.getUUID());
         message.send(
                 sender, "business.account.setdefault.success", "firm", firm.getDisplayName(), "accountId", accountId);
     }
@@ -205,7 +205,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Archive a Treasury account for a firm")
     public void archiveAccount(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -213,7 +213,7 @@ public class AccountCommands implements CommandHandler {
             return;
         }
 
-        accounts.archiveAccount(firm.getFirmId(), accountId, sender.getUniqueId());
+        accounts.archiveAccount(firm.getFirmId(), accountId, sender.getUUID());
         message.send(sender, "business.account.archive.success", "firm", firm.getDisplayName(), "accountId", accountId);
     }
 
@@ -221,7 +221,7 @@ public class AccountCommands implements CommandHandler {
     @Permission("business.account.sync")
     @Async
     @Description("Manually sync firm staff to a Treasury account based on their roles")
-    public void syncAccount(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+    public void syncAccount(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -237,7 +237,7 @@ public class AccountCommands implements CommandHandler {
     @Permission("business.account.members")
     @Async
     @Description("List all members of a firm's Treasury account")
-    public void listMembers(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+    public void listMembers(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -275,7 +275,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("List all authorizers of a firm's Treasury account")
     public void listAuthorizers(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         String firmName = firmRef.value();
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
@@ -325,7 +325,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Show the balance of a specific firm account")
     public void accountBalance(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         var resolved = firmGate.resolveForAction(sender, firmRef.value(), RolePermission.FINANCE_BALANCE);
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
@@ -349,7 +349,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Deposit from your personal account into a specific firm account")
     public void accountDeposit(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount) {
@@ -361,7 +361,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Deposit from your personal account into a specific firm account with a memo")
     public void accountDeposit(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount,
@@ -372,7 +372,7 @@ public class AccountCommands implements CommandHandler {
 
         // The service throws framework semantic exceptions that the ErrorRenderer maps
         // to the player's locale via each exception's key (plugin-architecture/0002).
-        audit.depositToAccount(firm.getFirmId(), accountId, sender.getUniqueId(), amount, memo);
+        audit.depositToAccount(firm.getFirmId(), accountId, sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -392,7 +392,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Withdraw from a specific firm account into your personal account")
     public void accountWithdraw(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount) {
@@ -404,7 +404,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Withdraw from a specific firm account into your personal account with a memo")
     public void accountWithdraw(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount,
@@ -413,7 +413,7 @@ public class AccountCommands implements CommandHandler {
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
 
-        audit.withdrawFromAccount(firm.getFirmId(), accountId, sender.getUniqueId(), amount, memo);
+        audit.withdrawFromAccount(firm.getFirmId(), accountId, sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -431,7 +431,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Move money directly between two accounts belonging to the same firm")
     public void accountTransfer(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("fromAccountId") Integer fromAccountId,
             @Arg("toAccountId") Integer toAccountId,
@@ -444,7 +444,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Move money between the firm's accounts with a memo recorded in the ledger")
     public void accountTransfer(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("fromAccountId") Integer fromAccountId,
             @Arg("toAccountId") Integer toAccountId,
@@ -454,7 +454,7 @@ public class AccountCommands implements CommandHandler {
     }
 
     private void doAccountTransfer(
-            Player sender,
+            ServerPlayer sender,
             FirmName firmRef,
             Integer fromAccountId,
             Integer toAccountId,
@@ -463,7 +463,7 @@ public class AccountCommands implements CommandHandler {
         var resolved = firmGate.resolveForFinances(sender, firmRef.value());
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
-        audit.transferBetweenAccounts(firm.getFirmId(), fromAccountId, toAccountId, sender.getUniqueId(), amount, memo);
+        audit.transferBetweenAccounts(firm.getFirmId(), fromAccountId, toAccountId, sender.getUUID(), amount, memo);
         message.send(
                 sender,
                 "business.account.transfer.success",
@@ -484,7 +484,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from your personal account into a specific firm account")
     public void accountPayInto(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount) {
@@ -496,7 +496,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from your personal account into a specific firm account with a memo")
     public void accountPayInto(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("amount") BigDecimal amount,
@@ -508,7 +508,7 @@ public class AccountCommands implements CommandHandler {
             return;
         }
 
-        audit.payIntoAccount(firm.getFirmId(), accountId, sender.getUniqueId(), amount, memo);
+        audit.payIntoAccount(firm.getFirmId(), accountId, sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -528,7 +528,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from a specific firm account to a player")
     public void accountPayPlayer(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("player") FirmPlayer target,
@@ -541,7 +541,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from a specific firm account to a player with a memo")
     public void accountPayPlayer(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("player") FirmPlayer target,
@@ -552,7 +552,7 @@ public class AccountCommands implements CommandHandler {
         Firm firm = resolved.get();
 
         audit.payPlayerFromAccount(
-                firm.getFirmId(), accountId, target.getUniqueId(), sender.getUniqueId(), amount, memo);
+                firm.getFirmId(), accountId, target.getUniqueId(), sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -574,7 +574,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from a specific firm account to another business")
     public void accountPayBusiness(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("target") OnlineFirmName targetRef,
@@ -587,7 +587,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay money from a specific firm account to another business with a memo")
     public void accountPayBusiness(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("target") OnlineFirmName targetRef,
@@ -614,7 +614,7 @@ public class AccountCommands implements CommandHandler {
 
         if (!firmGate.requireFinanceAccess(sender, firm)) return;
 
-        audit.payFirmFromAccount(firm.getFirmId(), accountId, targetF.getFirmId(), sender.getUniqueId(), amount, memo);
+        audit.payFirmFromAccount(firm.getFirmId(), accountId, targetF.getFirmId(), sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -630,10 +630,10 @@ public class AccountCommands implements CommandHandler {
         notifyRecipient(sender, firm, targetF, formatted);
     }
 
-    private void notifyRecipient(Player sender, Firm firm, Firm targetF, String formatted) {
+    private void notifyRecipient(ServerPlayer sender, Firm firm, Firm targetF, String formatted) {
         notifications.notifyFirmExcept(
                 targetF.getFirmId(),
-                sender.getUniqueId(),
+                sender.getUUID(),
                 "business.notify.transfer.incoming",
                 "firm",
                 targetF.getDisplayName(),
@@ -648,7 +648,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a Treasury account by number from the default firm account")
     public void payAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("targetId") Integer targetId,
             @Arg("amount") BigDecimal amount) {
@@ -660,7 +660,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a Treasury account by number from the default firm account with a memo")
     public void payAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("targetId") Integer targetId,
             @Arg("amount") BigDecimal amount,
@@ -673,7 +673,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a government account by name from the default firm account")
     public void payGovernment(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("name") String name,
             @Arg("amount") BigDecimal amount) {
@@ -685,7 +685,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a government account by name from the default firm account with a memo")
     public void payGovernment(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("name") String name,
             @Arg("amount") BigDecimal amount,
@@ -698,7 +698,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a Treasury account by number from a specific firm account")
     public void accountPayAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("targetId") Integer targetId,
@@ -711,7 +711,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a Treasury account by number from a specific firm account with a memo")
     public void accountPayAccount(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("targetId") Integer targetId,
@@ -725,7 +725,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a government account by name from a specific firm account")
     public void accountPayGovernment(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("name") String name,
@@ -738,7 +738,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Pay a government account by name from a specific firm account with a memo")
     public void accountPayGovernment(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("name") String name,
@@ -748,7 +748,7 @@ public class AccountCommands implements CommandHandler {
     }
 
     private void doPayAccount(
-            Player sender,
+            ServerPlayer sender,
             FirmName firmRef,
             Integer sourceId,
             Supplier<Account> lookup,
@@ -769,7 +769,7 @@ public class AccountCommands implements CommandHandler {
                 ? accounts.getFirmIdByAccountId(target.getAccountId())
                 : null;
         Firm recipient = recipientId == null ? null : firms.getFirmById(recipientId);
-        audit.payAccount(firm.getFirmId(), sourceId, target, sender.getUniqueId(), amount, memo);
+        audit.payAccount(firm.getFirmId(), sourceId, target, sender.getUUID(), amount, memo);
         String formatted = treasury.formatAmount(amount);
         message.send(
                 sender,
@@ -792,7 +792,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Show transaction history for a specific firm account (page 1)")
     public void accountTransactions(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("accountId") Integer accountId) {
         accountTransactions(sender, firmRef, accountId, 1);
     }
 
@@ -801,7 +801,7 @@ public class AccountCommands implements CommandHandler {
     @Async
     @Description("Show transaction history for a specific firm account")
     public void accountTransactions(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("accountId") Integer accountId,
             @Arg("page") Integer page) {

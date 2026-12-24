@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.command.CommandSender;
+import net.minecraft.commands.CommandSourceStack;
 
 @Singleton
 public final class FirmPlayerResolver implements ParameterResolver<FirmPlayer> {
@@ -30,7 +30,7 @@ public final class FirmPlayerResolver implements ParameterResolver<FirmPlayer> {
     }
 
     @Override
-    public Optional<FirmPlayer> resolve(String token, CommandSender sender) {
+    public Optional<FirmPlayer> resolve(String token, CommandSourceStack sender) {
         if (token == null || token.isBlank()) return Optional.empty();
 
         // 1) UUID exact
@@ -54,7 +54,7 @@ public final class FirmPlayerResolver implements ParameterResolver<FirmPlayer> {
     }
 
     @Override
-    public List<String> suggestions(String prefix, CommandSender sender) {
+    public List<String> suggestions(String prefix, CommandSourceStack sender) {
         String p = (prefix == null) ? "" : prefix.trim();
         // Tab completion is served from the in-memory name index; it never queries the
         // database (PAR-592). resolve() above still does, as it must be authoritative.

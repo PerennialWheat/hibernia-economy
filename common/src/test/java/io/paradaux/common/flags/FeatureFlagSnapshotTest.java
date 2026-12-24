@@ -12,9 +12,9 @@ class FeatureFlagSnapshotTest {
     @Test
     void sharedContract() throws Exception {
         try (var stream = Objects.requireNonNull(getClass().getResourceAsStream("/feature-flags.tsv"))) {
-            for (String line : new String(stream.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+            for (String line : new String(stream.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
                 if (line.startsWith("#") || line.isBlank()) continue;
-                String[] row = line.split("\t");
+                String[] row = line.trim().split("\t");
                 AtomicLong now = new AtomicLong();
                 var flags = new FeatureFlagSnapshot(now::get);
                 flags.publish(Map.of(row[0], row[1].equals("1")), 0);

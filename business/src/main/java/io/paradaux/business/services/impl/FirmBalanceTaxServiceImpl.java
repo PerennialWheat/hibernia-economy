@@ -57,7 +57,7 @@ public class FirmBalanceTaxServiceImpl implements FirmBalanceTaxService {
         this.firmAccountService = firmAccountService;
         this.firmTransactionService = firmTransactionService;
         this.treasuryApi = treasuryApi;
-        this.logger = plugin.getLogger();
+        this.logger = plugin.logger();
     }
 
     @Override

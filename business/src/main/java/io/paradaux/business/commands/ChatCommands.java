@@ -10,7 +10,7 @@ import io.paradaux.business.threading.BusinessMessages;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import java.util.Optional;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * {@code /firm chat} — enter the employee-only firm chat channel (PAR-20),
@@ -38,7 +38,7 @@ public class ChatCommands implements CommandHandler {
     @Permission("business.chat")
     @Async
     @Description("Enter your firm's chat channel")
-    public void chat(@Sender Player sender) {
+    public void chat(@Sender ServerPlayer sender) {
         enter(sender, null);
     }
 
@@ -46,7 +46,7 @@ public class ChatCommands implements CommandHandler {
     @Permission("business.chat")
     @Async
     @Description("Leave firm chat")
-    public void chatOff(@Sender Player sender) {
+    public void chatOff(@Sender ServerPlayer sender) {
         firmChat.leaveChat(sender);
         message.send(sender, "business.chat.left");
     }
@@ -55,7 +55,7 @@ public class ChatCommands implements CommandHandler {
     @Permission("business.chat")
     @Async
     @Description("Enter a specific firm's chat channel")
-    public void chatFirm(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void chatFirm(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         Firm firm = firms.getFirmByNameOrId(firmRef.value());
         if (firm == null) {
             message.send(sender, "business.general.firm-not-found");
@@ -64,14 +64,14 @@ public class ChatCommands implements CommandHandler {
         enter(sender, firm.getFirmId());
     }
 
-    private void enter(Player sender, Integer firmId) {
+    private void enter(ServerPlayer sender, Integer firmId) {
         if (!firmChat.available()) {
             message.send(sender, "business.chat.unavailable");
             return;
         }
         Optional<Firm> entered = firmChat.enterChat(sender, firmId);
         if (entered.isEmpty()) {
-            if (firmId == null && firmChat.inMultipleFirms(sender.getUniqueId())) {
+            if (firmId == null && firmChat.inMultipleFirms(sender.getUUID())) {
                 message.send(sender, "business.chat.specify-firm");
             } else {
                 message.send(sender, "business.chat.not-member");

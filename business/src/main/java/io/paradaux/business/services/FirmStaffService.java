@@ -2,9 +2,9 @@ package io.paradaux.business.services;
 
 import io.paradaux.business.internal.model.FirmEmployee;
 import io.paradaux.business.model.RolePermission;
+import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
 
 public interface FirmStaffService {
     java.util.Set<String> roleActions(int firmId, String name);
@@ -21,7 +21,7 @@ public interface FirmStaffService {
 
     List<FirmEmployee> getCurrentEmployees(String firmName);
 
-    List<Player> getOnlineEmployees(String firmName);
+    List<ServerPlayer> getOnlineEmployees(String firmName);
 
     // ---- int-id overloads (structure/0004) ----------------------------------
     // Preferred by internal callers that already hold the firm id: resolve the
@@ -39,7 +39,7 @@ public interface FirmStaffService {
 
     List<FirmEmployee> getCurrentEmployees(int firmId);
 
-    List<Player> getOnlineEmployees(int firmId);
+    List<ServerPlayer> getOnlineEmployees(int firmId);
 
     FirmEmployee getProprietorAsEmployee(int firmId);
 

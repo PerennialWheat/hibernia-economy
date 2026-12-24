@@ -132,8 +132,14 @@ public interface AccountService {
      * without knowing the suffix. Returns null if neither matches.
      */
     default Account resolveBusinessAccountByToken(String token) {
-        // NEOFORGE PORT: BusinessAccountLookup registration is wired by the ported
-        // Business mod once it lands; fall back to the account-name convention.
+        var lookup = io.paradaux.treasury.Treasury.businessAccountLookup();
+        if (lookup != null) {
+            Integer accountId = lookup.findDefaultAccount(token);
+            if (accountId != null) {
+                Account resolved = getAccountById(accountId);
+                return resolved != null && !resolved.isArchived() ? resolved : null;
+            }
+        }
         Account account = getBusinessAccountByName(token);
         if (account == null) {
             account = getBusinessAccountByName(token + " Corporate Account");

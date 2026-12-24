@@ -2,7 +2,6 @@ package io.paradaux.business.api;
 
 import io.paradaux.business.model.FirmEmployee;
 import io.paradaux.business.model.RolePermission;
-import org.bukkit.entity.Player;
 
 import java.util.List;
 import java.util.UUID;
@@ -24,12 +23,15 @@ public interface StaffApi {
     List<FirmEmployee> getEmployees(int firmId);
 
     /**
-     * Gets all currently online employees of a firm.
+     * Gets the UUIDs of all currently online employees of a firm.
+     *
+     * <p>NeoForge port: the API stays platform-neutral; callers resolve a UUID to
+     * an online {@code ServerPlayer} through the server player list when needed.
      *
      * @param firmId the firm ID
-     * @return list of online players who are employees
+     * @return UUIDs of online players who are employees
      */
-    List<Player> getOnlineEmployees(int firmId);
+    List<UUID> getOnlineEmployees(int firmId);
 
     /**
      * Checks whether a player is employed by a firm.

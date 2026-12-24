@@ -10,7 +10,7 @@ import io.paradaux.treasury.model.economy.TransactionEntry;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
-import org.bukkit.command.CommandSender;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Shared helpers for the firm command handlers — the small pieces that were
@@ -52,7 +52,7 @@ public final class CommandSupport {
     public static void renderTransactionLines(
             BusinessMessages message,
             TreasuryApi treasury,
-            CommandSender sender,
+            ServerPlayer sender,
             Page<TransactionEntry> page,
             String lineKey) {
         for (TransactionEntry entry : page.items()) {

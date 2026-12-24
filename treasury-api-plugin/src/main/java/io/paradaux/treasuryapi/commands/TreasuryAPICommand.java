@@ -2,14 +2,14 @@ package io.paradaux.treasuryapi.commands;
 
 import com.google.inject.Inject;
 import com.google.inject.Provider;
-import io.paradaux.hibernia.framework.commander.CommandManager;
 import io.paradaux.hibernia.framework.commander.HelpGenerator;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
+import io.paradaux.hibernia.framework.platform.MinecraftText;
 import io.paradaux.treasuryapi.TreasuryAPI;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 
 @Command({"treasuryapi"})
 @Permission("treasuryapi.command")
@@ -25,7 +25,7 @@ public class TreasuryAPICommand implements CommandHandler {
     // CommandManager — so @Inject-ing HelpGenerator directly is circular and Guice
     // can't proxy the concrete CommandManager. Mirrors the Treasury/Business pattern.
     @Inject
-    private Provider<CommandManager> commandManager;
+    private Provider<HelpGenerator> helpGenerator;
 
     @Inject
     private PersonalKeyHandler personalHandler;
@@ -42,9 +42,9 @@ public class TreasuryAPICommand implements CommandHandler {
     // /treasuryapi — plugin info
     @Route("")
     @Description("Show TreasuryAPI plugin information")
-    public void info(@Sender CommandSender sender) {
+    public void info(@Sender CommandSourceStack sender) {
         message.send(
-                sender, "treasuryapi.info", "version", plugin.getDescription().getVersion());
+                sender, "treasuryapi.info", "version", TreasuryAPI.VERSION);
     }
 
     // /treasuryapi help [page] — paginated, permission-filtered help built from the
@@ -52,8 +52,8 @@ public class TreasuryAPICommand implements CommandHandler {
     // real commands instead of being hand-maintained.
     @Route("help [page]")
     @Description("Show command help")
-    public void help(@Sender CommandSender sender, @OptionalArg(value = "page", defaultValue = "1") int page) {
-        sender.sendMessage(new HelpGenerator(commandManager.get()).render(sender, "treasuryapi", page));
+    public void help(@Sender CommandSourceStack sender, @OptionalArg(value = "page", defaultValue = "1") int page) {
+        MinecraftText.sendNow(sender, helpGenerator.get().render(sender, "treasuryapi", page));
     }
 
     // ---- Personal ----
@@ -62,7 +62,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.personal.issue")
     @Async
     @Description("Issue an API key for your personal Treasury account")
-    public void personalIssue(@Sender Player sender) {
+    public void personalIssue(@Sender ServerPlayer sender) {
         personalHandler.doIssue(sender);
     }
 
@@ -70,7 +70,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.personal.list")
     @Async
     @Description("List personal API keys you have issued")
-    public void personalList(@Sender Player sender) {
+    public void personalList(@Sender ServerPlayer sender) {
         personalHandler.doList(sender);
     }
 
@@ -78,7 +78,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.personal.reissue")
     @Async
     @Description("Reissue a personal API key (rotates the token, valid for another 180 days)")
-    public void personalReissue(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void personalReissue(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         personalHandler.doReissue(sender, keyId);
     }
 
@@ -86,7 +86,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.personal.revoke")
     @Async
     @Description("Permanently revoke a personal API key")
-    public void personalRevoke(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void personalRevoke(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         personalHandler.doRevoke(sender, keyId);
     }
 
@@ -96,7 +96,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.business.issue")
     @Async
     @Description("Issue a business-scoped API key for an entire firm (proprietors only)")
-    public void businessIssue(@Sender Player sender, @Arg("firmName") String firmName) {
+    public void businessIssue(@Sender ServerPlayer sender, @Arg("firmName") String firmName) {
         businessHandler.doIssue(sender, firmName);
     }
 
@@ -105,7 +105,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Async
     @Description("Issue an API key restricted to one business account (proprietors only)")
     public void businessIssueAccount(
-            @Sender Player sender, @Arg("firmName") String firmName, @Arg("accountId") int accountId) {
+            @Sender ServerPlayer sender, @Arg("firmName") String firmName, @Arg("accountId") int accountId) {
         businessHandler.doIssue(sender, firmName, accountId);
     }
 
@@ -113,7 +113,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.business.list")
     @Async
     @Description("List business API keys you have issued")
-    public void businessList(@Sender Player sender) {
+    public void businessList(@Sender ServerPlayer sender) {
         businessHandler.doList(sender);
     }
 
@@ -121,7 +121,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.business.list")
     @Async
     @Description("List business API keys for firms you are employed at")
-    public void businessListAccess(@Sender Player sender) {
+    public void businessListAccess(@Sender ServerPlayer sender) {
         businessHandler.doListAccess(sender);
     }
 
@@ -129,7 +129,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.business.reissue")
     @Async
     @Description("Reissue a business API key (rotates the token, valid for another 180 days)")
-    public void businessReissue(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void businessReissue(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         businessHandler.doReissue(sender, keyId);
     }
 
@@ -137,7 +137,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.business.revoke")
     @Async
     @Description("Permanently revoke a business API key")
-    public void businessRevoke(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void businessRevoke(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         businessHandler.doRevoke(sender, keyId);
     }
 
@@ -147,7 +147,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.government.issue")
     @Async
     @Description("Issue an API key restricted to one government account")
-    public void governmentIssue(@Sender Player sender, @Arg("accountId") int accountId) {
+    public void governmentIssue(@Sender ServerPlayer sender, @Arg("accountId") int accountId) {
         governmentHandler.doIssue(sender, accountId);
     }
 
@@ -155,7 +155,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.government.list")
     @Async
     @Description("List government API keys you have issued")
-    public void governmentList(@Sender Player sender) {
+    public void governmentList(@Sender ServerPlayer sender) {
         governmentHandler.doList(sender);
     }
 
@@ -163,7 +163,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.government.issue")
     @Async
     @Description("Rotate your government API key, preserving its account scope")
-    public void governmentReissue(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void governmentReissue(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         governmentHandler.doReissue(sender, keyId);
     }
 
@@ -171,7 +171,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.government.revoke")
     @Async
     @Description("Permanently revoke your government API key")
-    public void governmentRevoke(@Sender Player sender, @Arg("keyId") int keyId) {
+    public void governmentRevoke(@Sender ServerPlayer sender, @Arg("keyId") int keyId) {
         governmentHandler.doRevoke(sender, keyId);
     }
 
@@ -181,7 +181,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.user")
     @Async
     @Description("Grant a configured explorer role to a player")
-    public void uiUserAdd(@Sender CommandSender sender, @Arg("role") String role, @Arg("player") String player) {
+    public void uiUserAdd(@Sender CommandSourceStack sender, @Arg("role") String role, @Arg("player") String player) {
         uiHandler.doUserAdd(sender, role, player);
     }
 
@@ -189,7 +189,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.user")
     @Async
     @Description("Revoke an explorer role from a player")
-    public void uiUserRemove(@Sender CommandSender sender, @Arg("role") String role, @Arg("player") String player) {
+    public void uiUserRemove(@Sender CommandSourceStack sender, @Arg("role") String role, @Arg("player") String player) {
         uiHandler.doUserRemove(sender, role, player);
     }
 
@@ -197,7 +197,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.user")
     @Async
     @Description("Show a player's explorer roles")
-    public void uiUserList(@Sender CommandSender sender, @Arg("player") String player) {
+    public void uiUserList(@Sender CommandSourceStack sender, @Arg("player") String player) {
         uiHandler.doUserList(sender, player);
     }
 
@@ -205,14 +205,14 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.link")
     @Async
     @Description("Link your Minecraft account to your explorer login using a code from the web UI")
-    public void uiLink(@Sender Player sender, @Arg("code") String code) {
+    public void uiLink(@Sender ServerPlayer sender, @Arg("code") String code) {
         uiHandler.doLink(sender, code);
     }
 
     @Route("ui resetpassword")
     @Permission("treasuryapi.ui.resetpassword")
     @Description("Open browser recovery for your linked web account")
-    public void uiResetPassword(@Sender Player sender) {
+    public void uiResetPassword(@Sender ServerPlayer sender) {
         uiHandler.doResetPassword(sender, false);
     }
 
@@ -220,14 +220,14 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.resetpassword")
     @Async
     @Description("Show browser recovery instructions (legacy alias)")
-    public void uiResetPasswordConfirm(@Sender Player sender) {
+    public void uiResetPasswordConfirm(@Sender ServerPlayer sender) {
         uiHandler.doResetPassword(sender, true);
     }
 
     @Route("ui recover <code>")
     @Permission("treasuryapi.ui.resetpassword")
     @Description("Confirm a password recovery code from your own browser")
-    public void uiRecover(@Sender Player sender, @Arg("code") String code) {
+    public void uiRecover(@Sender ServerPlayer sender, @Arg("code") String code) {
         uiHandler.doRecover(sender, code, false);
     }
 
@@ -235,7 +235,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.resetpassword")
     @Async
     @Description("Allow your browser to replace your linked web account password")
-    public void uiRecoverConfirm(@Sender Player sender, @Arg("code") String code) {
+    public void uiRecoverConfirm(@Sender ServerPlayer sender, @Arg("code") String code) {
         uiHandler.doRecover(sender, code, true);
     }
 
@@ -243,7 +243,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Permission("treasuryapi.ui.sync")
     @Async
     @Description("Sync your explorer roles from your current in-game ranks")
-    public void uiSync(@Sender Player sender) {
+    public void uiSync(@Sender ServerPlayer sender) {
         uiHandler.doSelfSync(sender);
     }
 }

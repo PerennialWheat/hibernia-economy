@@ -7,7 +7,7 @@ import io.paradaux.treasury.api.FeatureFlagApi;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.bukkit.command.CommandSender;
+import net.minecraft.commands.CommandSourceStack;
 
 /** Accept the old bundle names, but guide players towards individual actions. */
 public final class RolePermissionResolver implements ParameterResolver<RolePermission> {
@@ -29,7 +29,7 @@ public final class RolePermissionResolver implements ParameterResolver<RolePermi
     }
 
     @Override
-    public Optional<RolePermission> resolve(String token, CommandSender sender) {
+    public Optional<RolePermission> resolve(String token, CommandSourceStack sender) {
         try {
             RolePermission permission = RolePermission.fromString(token);
             return permission == RolePermission.DEFAULT ? Optional.empty() : Optional.of(permission);
@@ -39,7 +39,7 @@ public final class RolePermissionResolver implements ParameterResolver<RolePermi
     }
 
     @Override
-    public List<String> suggestions(String prefix, CommandSender sender) {
+    public List<String> suggestions(String prefix, CommandSourceStack sender) {
         var choices =
                 flags.isEnabled("business.permissions.enabled") ? ACTIONS : List.of("ADMIN", "FINANCIAL", "CHESTSHOP");
         return Suggestions.match(choices, prefix, choices.size());

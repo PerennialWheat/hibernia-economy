@@ -6,8 +6,9 @@ description: Business's config.yml — the firm ownership limit and the weekly f
 
 # Business configuration
 
-The Business (firms) plugin's settings live in `plugins/Business/config.yml`. It's a small
-file — four sections: `database`, `firm`, `sales`, and `tax`.
+The Business (firms) settings live in `plugins/Business/config.yml` on Paper and in
+`config/business/config.yml` on NeoForge. It's a small file — four sections: `database`,
+`firm`, `sales`, and `tax`.
 
 > [!CAUTION]
 > **`/business reload` re-reads `config.yml` at runtime** — the firm ownership limit, the
@@ -17,6 +18,11 @@ file — four sections: `database`, `firm`, `sales`, and `tax`.
 > **server restart**.
 
 ## PlaceholderAPI — firm balance
+
+> [!NOTE]
+> The PlaceholderAPI expansion is Paper-only. On NeoForge, Business exposes the same
+> firm balances through `BusinessApi.firms().getTotalBalance(firmId)`; there is no
+> PlaceholderAPI mod requirement.
 
 Install PlaceholderAPI alongside Business and restart the server to use
 `%business_firm_balance_<name>%` in PlaceholderAPI-enabled displays. The expansion

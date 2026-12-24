@@ -22,8 +22,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.ibatis.session.TransactionIsolationLevel;
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.mybatis.guice.transactional.Transactional;
 
 @Singleton
@@ -300,20 +301,25 @@ public class FirmStaffServiceImpl implements FirmStaffService {
     }
 
     @Override
-    public List<Player> getOnlineEmployees(String firmName) {
+    public List<ServerPlayer> getOnlineEmployees(String firmName) {
         return toOnline(getCurrentEmployees(firmName));
     }
 
     @Override
-    public List<Player> getOnlineEmployees(int firmId) {
+    public List<ServerPlayer> getOnlineEmployees(int firmId) {
         return toOnline(getCurrentEmployees(firmId));
     }
 
-    private List<Player> toOnline(List<FirmEmployee> employees) {
+    private List<ServerPlayer> toOnline(List<FirmEmployee> employees) {
         return mainThread.read(() -> employees.stream()
-                .map(e -> Bukkit.getPlayer(UUID.fromString(e.getPlayerUuid())))
+                .map(e -> online(UUID.fromString(e.getPlayerUuid())))
                 .filter(Objects::nonNull)
                 .toList());
+    }
+
+    private static ServerPlayer online(UUID uuid) {
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        return server == null ? null : server.getPlayerList().getPlayer(uuid);
     }
 
     @Override

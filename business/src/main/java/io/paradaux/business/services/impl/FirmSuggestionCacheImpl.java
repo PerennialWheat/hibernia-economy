@@ -2,11 +2,12 @@ package io.paradaux.business.services.impl;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
-import io.paradaux.business.Business;
 import io.paradaux.business.internal.model.Firm;
 import io.paradaux.business.services.FirmService;
 import io.paradaux.business.services.FirmSuggestionCache;
 import io.paradaux.common.cache.RefreshingCache;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -16,7 +17,6 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
-import org.bukkit.Bukkit;
 
 /**
  * Default {@link FirmSuggestionCache}: an in-memory, stale-while-revalidate cache of firm
@@ -42,12 +42,12 @@ public class FirmSuggestionCacheImpl implements FirmSuggestionCache {
     private final RefreshingCache<Object, Set<String>> active;
 
     @Inject
-    public FirmSuggestionCacheImpl(FirmService firms, Business plugin) {
+    public FirmSuggestionCacheImpl(FirmService firms, HiberniaScheduler scheduler, HiberniaMod mod) {
         this(
                 firms,
                 System::currentTimeMillis,
-                task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task),
-                e -> plugin.getLogger().log(Level.WARNING, "Could not refresh firm suggestions", e));
+                scheduler::runAsync,
+                e -> mod.logger().log(Level.WARNING, "Could not refresh firm suggestions", e));
     }
 
     /** Test/embedding constructor: refreshes run on {@code executor}. */

@@ -65,7 +65,7 @@ public class ExplorerUiServiceImpl implements ExplorerUiService {
         }
         mapper.addRole(targetUuid, r, grantedBy);
         // Audit trail: privileged role grants are security-relevant.
-        plugin.getLogger()
+        plugin.logger()
                 .info("UI role grant: '" + r + "' -> " + targetUuid + " by "
                         + (grantedBy != null ? grantedBy.toString() : "CONSOLE"));
         return r;
@@ -119,7 +119,7 @@ public class ExplorerUiServiceImpl implements ExplorerUiService {
             try {
                 keycloak.setMinecraftAttributes(sub, playerUuid, playerName);
             } catch (Exception e) {
-                plugin.getLogger().log(Level.WARNING, "Keycloak attribute update failed for sub=" + sub, e);
+                plugin.logger().log(Level.WARNING, "Keycloak attribute update failed for sub=" + sub, e);
                 // Linked locally; the next login resolves via the link table.
                 return LinkOutcome.LINKED_KEYCLOAK_PENDING;
             }
@@ -158,7 +158,7 @@ public class ExplorerUiServiceImpl implements ExplorerUiService {
             // Includes an already approved request for this account. No codes in logs.
             throw new ConflictException("treasuryapi.ui.recover.failed");
         }
-        plugin.getLogger().info("Browser password recovery approved by player " + playerUuid);
+        plugin.logger().info("Browser password recovery approved by player " + playerUuid);
     }
 
     @Override
@@ -169,7 +169,7 @@ public class ExplorerUiServiceImpl implements ExplorerUiService {
         try {
             groupSync.get().reconcilePlayer(playerUuid);
         } catch (Exception e) {
-            plugin.getLogger().log(Level.WARNING, "Self-sync failed for " + playerUuid, e);
+            plugin.logger().log(Level.WARNING, "Self-sync failed for " + playerUuid, e);
             throw new ConflictException("treasuryapi.ui.sync.failed", e);
         }
     }

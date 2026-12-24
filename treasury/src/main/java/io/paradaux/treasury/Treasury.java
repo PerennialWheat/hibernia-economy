@@ -85,6 +85,7 @@ public class Treasury {
             "ChestShop.find");
 
     private static volatile Treasury instance;
+    private static volatile io.paradaux.treasury.api.BusinessAccountLookup businessAccountLookup;
 
     private final Logger logger;
     private final HiberniaMod frameworkMod;
@@ -93,6 +94,7 @@ public class Treasury {
     private Injector injector;
     private DataSource dataSource;
     private FeatureFlagRuntime featureFlags;
+    private io.paradaux.treasury.services.cache.BalanceDisplayCache displayBalances;
     private boolean enabled;
 
     public Treasury(IEventBus modEventBus) {
@@ -133,6 +135,33 @@ public class Treasury {
 
     public static <T> T service(Class<T> type) {
         return requireInstance().injector.getInstance(type);
+    }
+
+    /** Demand-driven, eventually consistent balances for displays/placeholders. */
+    public static io.paradaux.treasury.api.BalanceDisplayApi balanceDisplayApi() {
+        return requireInstance().displayBalances;
+    }
+
+    /** Live release-flag view; missing/disabled flags fail closed. */
+    public static io.paradaux.treasury.api.FeatureFlagApi featureFlagApi() {
+        return key -> {
+            Treasury current = instance;
+            return current != null && current.enabled && current.featureFlags != null
+                    && current.featureFlags.isEnabled(key);
+        };
+    }
+
+    /**
+     * Registers the optional Business mod's firm-name lookup. Business calls this on
+     * enable so bare firm names in Treasury commands route to the firm's default
+     * account instead of the legacy display-name convention.
+     */
+    public static void setBusinessAccountLookup(io.paradaux.treasury.api.BusinessAccountLookup lookup) {
+        businessAccountLookup = lookup;
+    }
+
+    public static io.paradaux.treasury.api.BusinessAccountLookup businessAccountLookup() {
+        return businessAccountLookup;
     }
 
     private static Treasury requireInstance() {
@@ -255,10 +284,16 @@ public class Treasury {
         injector.getInstance(ElementsBridge.class);
         injector.getInstance(ShopToggleService.class);
 
+        displayBalances = new io.paradaux.treasury.services.cache.BalanceDisplayCache(
+                injector.getInstance(io.paradaux.treasury.services.AccountService.class)::getDisplayBalances, logger);
+        injector.getInstance(HiberniaScheduler.class).runTimer(20L, 20L, displayBalances);
+
         enabled = true;
         scheduleTaxCycles();
         scheduleSalaries();
         scheduleAccountResolutionAudit();
+        io.paradaux.treasury.deployment.TasklieDeploymentListener.register(
+                frameworkMod, getConfig(), injector.getInstance(HiberniaScheduler.class), VERSION);
         logger.info("Treasury enabled (NeoForge port " + VERSION + ").");
     }
 
@@ -332,6 +367,10 @@ public class Treasury {
         if (featureFlags != null) {
             featureFlags.close();
             featureFlags = null;
+        }
+        if (displayBalances != null) {
+            displayBalances.close();
+            displayBalances = null;
         }
         if (dataSource instanceof HikariDataSource hds) {
             hds.close();

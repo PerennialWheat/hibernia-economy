@@ -20,39 +20,32 @@ import io.paradaux.treasury.api.TreasuryApi;
 
 /**
  * Business-specific Guice wiring: services, the public API, jobs, the Treasury
- * APIs reached over Bukkit services, and the two hand-rolled config singletons.
- *
- * <p>The plugin instance, {@link io.paradaux.hibernia.framework.configurator.ConfigurationLoader},
- * the discovered {@code @ConfigurationComponent}s (DatabaseConfiguration), the
- * {@link io.paradaux.hibernia.framework.i18n.Message} bean, and the command /
- * resolver / listener multibinders are all bound by the framework's
- * {@code HiberniaModule} — this module must not re-bind them.
+ * APIs and the two hand-rolled config singletons.
  */
 public class BusinessModule extends AbstractModule {
 
     private final Business business;
     private final TreasuryApi treasuryApi;
     private final SalesQueryApi salesQueryApi;
+    private final FeatureFlagApi featureFlags;
 
-    public BusinessModule(Business business, TreasuryApi treasuryApi, SalesQueryApi salesQueryApi) {
+    public BusinessModule(
+            Business business, TreasuryApi treasuryApi, SalesQueryApi salesQueryApi, FeatureFlagApi featureFlags) {
         this.business = business;
         this.treasuryApi = treasuryApi;
         this.salesQueryApi = salesQueryApi;
+        this.featureFlags = featureFlags;
     }
 
     @Override
     protected void configure() {
-        // The concrete plugin type — HiberniaModule binds JavaPlugin/Plugin, but the
-        // hand-rolled config singletons inject the Business subclass directly.
         bind(Business.class).toInstance(business);
         bind(TreasuryApi.class).toInstance(treasuryApi);
         bind(SalesQueryApi.class).toInstance(salesQueryApi);
+        bind(FeatureFlagApi.class).toInstance(featureFlags);
 
-        // Bind services
         bind(FirmAccountService.class).to(FirmAccountServiceImpl.class).in(Singleton.class);
         bind(FirmAreaShopService.class).to(FirmAreaShopServiceImpl.class).in(Singleton.class);
-        // Region provider for HQ validation — backed by Realty when installed,
-        // reached reflectively as a soft dependency (ADT-37).
         bind(RegionValidator.class).to(RealtyRegionValidator.class).in(Singleton.class);
         bind(FirmRoleService.class).to(FirmRoleServiceImpl.class).in(Singleton.class);
         bind(FirmService.class).to(FirmServiceImpl.class).in(Singleton.class);
@@ -78,23 +71,11 @@ public class BusinessModule extends AbstractModule {
         bind(DirectDebitService.class).to(DirectDebitServiceImpl.class).in(Singleton.class);
         bind(DirectDebitStore.class).in(Singleton.class);
 
-        // Release flags: resolve the current Treasury provider on each check; a
-        // missing provider fails closed (same binding as treasury-api-plugin).
-        bind(FeatureFlagApi.class).toInstance(key -> {
-            var flags = org.bukkit.Bukkit.getServicesManager().load(FeatureFlagApi.class);
-            return flags != null && flags.isEnabled(key);
-        });
-
-        // Configuration (reads from plugin config directly, not the framework
-        // configurator — they own their own reload-safe snapshots; do NOT migrate
-        // these to @ConfigurationComponent).
         bind(BalanceTaxConfiguration.class).in(Singleton.class);
         bind(FirmConfiguration.class).in(Singleton.class);
 
-        // Bind API
         bind(BusinessApi.class).to(BusinessApiImpl.class).in(Singleton.class);
 
-        // Bind Jobs
         bind(ExpireRequestsJob.class).in(Singleton.class);
         bind(DirectDebitJob.class).in(Singleton.class);
     }

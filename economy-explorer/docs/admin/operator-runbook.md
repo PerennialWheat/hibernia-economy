@@ -26,7 +26,7 @@ section; it does not grant the permissions needed to perform the procedures.
 | Missing money, missed payroll, failed shops or stale data | [Incident procedures](/docs/admin/incidents) |
 | Diagnose or restore webhook delivery | [Webhooks](/docs/admin/webhooks#delivery-incident-procedure) |
 | Back up, release, migrate, roll back or refresh staging | [Release and recovery](/docs/admin/release-and-recovery) |
-| Reconcile shop registry rows or diagnose shop settlement | [Elements shop operations](/docs/admin/incidents#elements-shop-settlement-and-registry-repair) |
+| Reconcile shop registry rows or diagnose shop settlement | [Elements shop registry repair](/docs/admin/incidents#elements-shop-registry-repair) |
 | Operate property sales, leases, offers and auctions | [Realty operations](/docs/admin/realty-operations) |
 
 ## Before opening a new or restored tenant

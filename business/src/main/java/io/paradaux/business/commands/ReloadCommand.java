@@ -7,7 +7,7 @@ import io.paradaux.business.internal.model.config.FirmConfiguration;
 import io.paradaux.business.threading.BusinessMessages;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
-import org.bukkit.command.CommandSender;
+import net.minecraft.commands.CommandSourceStack;
 
 @Command({"db", "democracybusiness", "business", "firm", "company"})
 public class ReloadCommand implements CommandHandler {
@@ -43,14 +43,14 @@ public class ReloadCommand implements CommandHandler {
     @Permission("business.admin.reload")
     @Async // config reload does disk I/O — keep it off the server thread (ADT-56).
     @Description("Admin: Reload messages.properties and config.yml (firm limits, balance-tax brackets).")
-    public void reload(@Sender CommandSender sender) {
+    public void reload(@Sender CommandSourceStack sender) {
         try {
             business.reloadConfig(); // re-read config.yml from disk
             message.reload(); // re-read messages.properties
             firmConfig.reload(); // refresh firm.owned-limit / create-cooldown
             balanceTaxConfig.reload(); // refresh tax.balance.* brackets
         } catch (RuntimeException e) {
-            business.getLogger().log(java.util.logging.Level.WARNING, "Config reload failed", e);
+            business.logger().log(java.util.logging.Level.WARNING, "Config reload failed", e);
             message.send(sender, "business.admin.reload.failed", "error", "Could not reload configuration");
             return;
         }

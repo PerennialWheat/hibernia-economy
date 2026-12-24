@@ -23,7 +23,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.extern.slf4j.Slf4j;
 // Every staff command hits the DB and is annotated @Async to avoid main-thread blocking.
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Slf4j
 @Singleton
@@ -60,7 +60,7 @@ public class StaffCommands implements CommandHandler {
         return name == null ? Set.of() : staff.roleActions(f.getFirmId(), name);
     }
 
-    private void report(Player sender, String firm, FirmPlayer player, Set<String> before) {
+    private void report(ServerPlayer sender, String firm, FirmPlayer player, Set<String> before) {
         if (!flags.isEnabled("business.permissions.enabled")) return;
         var after = actions(firm, player);
         var gained = new TreeSet<>(after);
@@ -81,12 +81,12 @@ public class StaffCommands implements CommandHandler {
     @Async
     @Description("Assign an employee directly to a non-owner role")
     public void assign(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName ref,
             @Arg("user") FirmPlayer target,
             @Arg("role") String role) {
         var previous = actions(ref.value(), target);
-        staff.assignRole(ref.value(), target.getUniqueId(), role, sender.getUniqueId());
+        staff.assignRole(ref.value(), target.getUniqueId(), role, sender.getUUID());
         report(sender, ref.value(), target, previous);
         message.send(sender, "business.staff.assigned", "target", target.getCurrentName(), "role", role);
     }
@@ -96,7 +96,7 @@ public class StaffCommands implements CommandHandler {
     @Async
     @Description("Explain a firm permission for an employee")
     public void access(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName ref,
             @Arg("user") FirmPlayer target,
             @Arg("action") RolePermission grant) {
@@ -105,7 +105,7 @@ public class StaffCommands implements CommandHandler {
         Firm firm = firms.getFirmByNameOrId(ref.value());
         if (firm == null) throw new BadCommandException("Firm not found.");
         int id = firm.getFirmId();
-        if (!firms.isProprietor(id, sender.getUniqueId()) && !staff.isEmployedBy(id, sender.getUniqueId()))
+        if (!firms.isProprietor(id, sender.getUUID()) && !staff.isEmployedBy(id, sender.getUUID()))
             throw new NoPermissionException("Firm members only.");
         if (!grant.actions().contains(grant))
             throw new BadCommandException("Check an individual action, such as finance.read or chestshop.create.");
@@ -128,13 +128,13 @@ public class StaffCommands implements CommandHandler {
     @Permission("business.staff.fire")
     @Async
     @Description("Fire a user from a firm you control")
-    public void fire(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
+    public void fire(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        staff.fireEmployee(firm, target.getUniqueId(), sender.getUniqueId());
+        staff.fireEmployee(firm, target.getUniqueId(), sender.getUUID());
         message.send(sender, "business.staff.fire.sender", "target", target.getCurrentName(), "firm", firm);
 
         if (players.isOnline(target)) {
-            message.send(target, "business.staff.fire.target", "firm", firm, "sender", sender.getName());
+            message.send(target, "business.staff.fire.target", "firm", firm, "sender", sender.getGameProfile().getName());
         }
         // Tell the rest of the firm; the fired player already got the direct message above.
         Firm f = firms.getFirmByNameOrId(firm);
@@ -154,9 +154,9 @@ public class StaffCommands implements CommandHandler {
     @Permission("business.staff.resign")
     @Async
     @Description("Resign from a firm")
-    public void resign(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void resign(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
-        staff.resignFromFirm(firm, sender.getUniqueId());
+        staff.resignFromFirm(firm, sender.getUUID());
         message.send(sender, "business.staff.resign.sender", "firm", firm);
         // The resigner has already left the firm, so they're no longer a recipient.
         Firm f = firms.getFirmByNameOrId(firm);
@@ -165,7 +165,7 @@ public class StaffCommands implements CommandHandler {
                     f.getFirmId(),
                     "business.staff.resign.staff-broadcast",
                     "target",
-                    sender.getName(),
+                    sender.getGameProfile().getName(),
                     "firm",
                     f.getDisplayName());
         }
@@ -175,11 +175,11 @@ public class StaffCommands implements CommandHandler {
     @Permission("business.staff.promote")
     @Async
     @Description("Promote user to next role")
-    public void promote(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
+    public void promote(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
         log.debug("promote: firm={} target={}", firm, target.getCurrentName());
         var previous = actions(firmRef.value(), target);
-        String nextRole = staff.promoteEmployee(firm, target.getUniqueId(), sender.getUniqueId());
+        String nextRole = staff.promoteEmployee(firm, target.getUniqueId(), sender.getUUID());
         report(sender, firmRef.value(), target, previous);
         message.send(
                 sender,
@@ -198,7 +198,7 @@ public class StaffCommands implements CommandHandler {
                     "role",
                     nextRole,
                     "sender",
-                    sender.getName(),
+                    sender.getGameProfile().getName(),
                     "firm",
                     firm);
         }
@@ -223,11 +223,11 @@ public class StaffCommands implements CommandHandler {
     @Permission("business.staff.demote") // as per spec; feels like a typo but preserving
     @Async
     @Description("Demote user to previous role")
-    public void demote(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
+    public void demote(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
         log.debug("demote: firm={} target={}", firm, target.getCurrentName());
         var previous = actions(firmRef.value(), target);
-        String nextRole = staff.demoteEmployee(firm, target.getUniqueId(), sender.getUniqueId());
+        String nextRole = staff.demoteEmployee(firm, target.getUniqueId(), sender.getUUID());
         report(sender, firmRef.value(), target, previous);
         message.send(
                 sender,
@@ -241,7 +241,7 @@ public class StaffCommands implements CommandHandler {
 
         if (players.isOnline(target)) {
             message.send(
-                    target, "business.staff.demote.target", "role", nextRole, "sender", sender.getName(), "firm", firm);
+                    target, "business.staff.demote.target", "role", nextRole, "sender", sender.getGameProfile().getName(), "firm", firm);
         }
         // Firm-wide visibility; the demoted player already got the direct message above.
         Firm f = firms.getFirmByNameOrId(firm);
@@ -263,7 +263,7 @@ public class StaffCommands implements CommandHandler {
     @Permission("business.staff.list") // as per spec
     @Async
     @Description("List staff within a firm you own or manage")
-    public void listStaff(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void listStaff(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
         List<FirmEmployee> employees = staff.getCurrentEmployees(firm);
 

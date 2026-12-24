@@ -2,65 +2,161 @@ package io.paradaux.business;
 
 import com.google.inject.Guice;
 import com.google.inject.Injector;
+import com.zaxxer.hikari.HikariDataSource;
 import io.paradaux.business.api.BusinessApi;
-import io.paradaux.business.commands.AccountCommands;
-import io.paradaux.business.commands.ChatCommands;
-import io.paradaux.business.commands.FirmCommands;
-import io.paradaux.business.commands.HelpCommands;
-import io.paradaux.business.commands.MiscCommands;
-import io.paradaux.business.commands.ReloadCommand;
-import io.paradaux.business.commands.RequestCommands;
-import io.paradaux.business.commands.RoleCommands;
-import io.paradaux.business.commands.SalesCommands;
-import io.paradaux.business.commands.StaffCommands;
-import io.paradaux.business.commands.TaxCommands;
+import io.paradaux.business.commands.*;
 import io.paradaux.business.commands.resolvers.FirmNameResolver;
 import io.paradaux.business.commands.resolvers.FirmPlayerResolver;
 import io.paradaux.business.commands.resolvers.OnlineFirmNameResolver;
 import io.paradaux.business.commands.resolvers.RolePermissionResolver;
 import io.paradaux.business.guice.BusinessModule;
 import io.paradaux.business.guice.DatabaseModule;
-import io.paradaux.business.integration.BusinessPlaceholderHook;
 import io.paradaux.business.internal.model.config.DatabaseConfiguration;
 import io.paradaux.business.internal.model.config.FirmConfiguration;
+import io.paradaux.business.jobs.DirectDebitJob;
 import io.paradaux.business.jobs.ExpireRequestsJob;
 import io.paradaux.business.jobs.ReconcileAccountMembersJob;
 import io.paradaux.business.listeners.ChestShopSaleListener;
+import io.paradaux.business.listeners.DebitReminders;
 import io.paradaux.business.listeners.FirmBalanceTaxListener;
 import io.paradaux.business.listeners.OnlineRosterListener;
+import io.paradaux.business.platform.BusinessPermissions;
 import io.paradaux.business.services.FirmSalesNotificationService;
 import io.paradaux.hibernia.framework.commander.CommandManager;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.hibernia.framework.events.ListenerManager;
 import io.paradaux.hibernia.framework.guice.HiberniaModule;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
+import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasury.api.SalesQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
-import org.bukkit.Bukkit;
-import org.bukkit.plugin.RegisteredServiceProvider;
-import org.bukkit.plugin.ServicePriority;
-import org.bukkit.plugin.java.JavaPlugin;
+import lombok.extern.slf4j.Slf4j;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
-// Non-final so the startup test can load it under MockBukkit (which subclasses the
-// plugin main to intercept lifecycle) and drive the real injector (business/testing/0002).
-// The class is never extended in production; this only unblocks the wiring test.
-public class Business extends JavaPlugin {
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
+/**
+ * NeoForge entry point for Business. Replaces the Paper {@code JavaPlugin}
+ * lifecycle: the mod constructor builds the framework module, creates the Guice
+ * injector, exposes the public API and hooks commands/listeners onto the NeoForge
+ * event bus.
+ */
+@Slf4j
+@Mod(Business.MOD_ID)
+public class Business {
+
+    public static final String MOD_ID = "business";
+    public static final String VERSION = "1.0.0-neoforge";
+
+    private static volatile Business instance;
+
+    private final Logger logger;
+    private final HiberniaMod frameworkMod;
+    private HiberniaModule hiberniaModule;
     private Injector injector;
-    private ExpireRequestsJob expireRequestsJob;
-    private Runnable unregisterPlaceholders = () -> {};
+    private DataSource dataSource;
+    private boolean enabled;
 
-    @Override
-    public void onEnable() {
-        getLogger().info("Loading configuration...");
+    public Business(IEventBus modEventBus) {
+        instance = this;
+        this.logger = Logger.getLogger("Business");
+        Path configDir = FMLPaths.CONFIGDIR.get().resolve(MOD_ID);
+        try {
+            Files.createDirectories(configDir);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create config directory " + configDir, e);
+        }
+        this.frameworkMod = new HiberniaMod(MOD_ID, VERSION, configDir, logger);
+        try {
+            enable();
+        } catch (RuntimeException | LinkageError failure) {
+            logger.log(Level.SEVERE, "Business startup failed.", failure);
+            throw failure;
+        }
+        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown());
+    }
 
-        // 1) Build the HiberniaModule: it scans the config package, binds the
-        //    plugin, the ConfigurationLoader, the discovered @ConfigurationComponents
-        //    (DatabaseConfiguration), Message (eager), the command/resolver/listener
-        //    multibinders, and the PAPI/dialog support.
-        HiberniaModule hiberniaModule = HiberniaModule.forPlugin(this)
-                .scanConfiguration("io.paradaux.business.internal.model.config")
+    public static Business getInstance() {
+        return instance;
+    }
+
+    /** Returns the live BusinessApi for in-process mod integration (TreasuryAPI, Realty, ...). */
+    public static BusinessApi api() {
+        Business current = instance;
+        if (current == null || !current.enabled || current.injector == null) {
+            throw new IllegalStateException("Business is not enabled");
+        }
+        return current.injector.getInstance(BusinessApi.class);
+    }
+
+    public static <T> T service(Class<T> type) {
+        Business current = instance;
+        if (current == null || !current.enabled || current.injector == null) {
+            throw new IllegalStateException("Business is not enabled");
+        }
+        return current.injector.getInstance(type);
+    }
+
+    public Logger logger() {
+        return logger;
+    }
+
+    public String version() {
+        return VERSION;
+    }
+
+    public YamlConfig getConfig() {
+        return hiberniaModule.configurationLoader().config();
+    }
+
+    /** Re-read config.yml and re-process every @ConfigurationComponent in place. */
+    public void reloadConfig() {
+        hiberniaModule.configurationLoader().reload();
+    }
+
+    private static TreasuryApi treasuryApi() {
+        try {
+            Class<?> treasury = Class.forName("io.paradaux.treasury.Treasury");
+            return (TreasuryApi) treasury.getMethod("api").invoke(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Treasury mod not found; Business requires Treasury.", e);
+        }
+    }
+
+    private static SalesQueryApi salesQueryApi() {
+        try {
+            Class<?> treasury = Class.forName("io.paradaux.treasury.Treasury");
+            return (SalesQueryApi) treasury.getMethod("service", Class.class).invoke(null, SalesQueryApi.class);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Treasury SalesQueryApi not found; Business requires Treasury.", e);
+        }
+    }
+
+    private static FeatureFlagApi featureFlagApi() {
+        try {
+            Class<?> treasury = Class.forName("io.paradaux.treasury.Treasury");
+            return (FeatureFlagApi) treasury.getMethod("featureFlagApi").invoke(null);
+        } catch (ReflectiveOperationException e) {
+            return FeatureFlagApi.DISABLED;
+        }
+    }
+
+    private void enable() {
+        hiberniaModule = HiberniaModule.forMod(frameworkMod)
+                .configurationComponents(DatabaseConfiguration.class)
                 .handlers(
                         AccountCommands.class,
-                        io.paradaux.business.commands.MenuCommands.class,
+                        MenuCommands.class,
                         FirmCommands.class,
                         HelpCommands.class,
                         MiscCommands.class,
@@ -71,9 +167,7 @@ public class Business extends JavaPlugin {
                         TaxCommands.class,
                         SalesCommands.class,
                         ChatCommands.class,
-                        io.paradaux.business.commands.DirectDebitCommands.class)
-                .dialogs(io.paradaux.business.dialogs.FirmMenu.class)
-                .menus(io.paradaux.business.dialogs.FirmDashboard.class)
+                        DirectDebitCommands.class)
                 .resolvers(
                         FirmPlayerResolver.class,
                         FirmNameResolver.class,
@@ -83,20 +177,14 @@ public class Business extends JavaPlugin {
                         FirmBalanceTaxListener.class,
                         ChestShopSaleListener.class,
                         OnlineRosterListener.class,
-                        io.paradaux.business.listeners.DebitReminders.class)
+                        DebitReminders.class)
+                .permissions(BusinessPermissions.create())
                 .build();
 
-        // Pull the typed DatabaseConfiguration out of the (already-loaded)
-        // HiberniaModule so DatabaseModule can wire the DataSource pre-injector.
         DatabaseConfiguration dbCfg = hiberniaModule.configuration(DatabaseConfiguration.class);
         if (dbCfg == null) {
-            throw new IllegalStateException(
-                    "DatabaseConfiguration not found. Check @ConfigurationComponent and package scan.");
+            throw new IllegalStateException("DatabaseConfiguration not found.");
         }
-
-        // Fail fast rather than boot against the shared money DB with the shipped
-        // placeholder password — same guard Treasury has, so every writer to the
-        // shared DB behaves identically (ADT default-db-creds-in-shipped-config).
         String dbPass = dbCfg.getPassword();
         if ("password".equals(dbPass) || "CHANGE_ME".equals(dbPass)) {
             throw new IllegalStateException(
@@ -104,109 +192,73 @@ public class Business extends JavaPlugin {
                             + "Set database.password in config.yml.");
         }
 
-        // 1b) Obtain TreasuryApi from Bukkit services (Treasury plugin must be loaded first)
-        RegisteredServiceProvider<TreasuryApi> rsp = Bukkit.getServicesManager().getRegistration(TreasuryApi.class);
-        if (rsp == null) {
-            getLogger().severe("Treasury plugin not found! Business plugin requires Treasury.");
-            getServer().getPluginManager().disablePlugin(this);
-            return;
-        }
-        TreasuryApi treasuryApi = rsp.getProvider();
-
-        // 1c) SalesQueryApi — the read path into Treasury's chestshop_sale tracker,
-        // registered by the same Treasury plugin (PAR-176). Required for /firm sales.
-        RegisteredServiceProvider<SalesQueryApi> salesRsp =
-                Bukkit.getServicesManager().getRegistration(SalesQueryApi.class);
-        if (salesRsp == null) {
-            getLogger().severe("Treasury SalesQueryApi not found! Update Treasury to a version that provides it.");
-            getServer().getPluginManager().disablePlugin(this);
-            return;
-        }
-        SalesQueryApi salesQueryApi = salesRsp.getProvider();
-
-        // 2) Create the injector, wiring:
-        //    - HiberniaModule (plugin + config components + Message + command/listener wiring)
-        //    - BusinessModule (services, Treasury APIs, hand-rolled config singletons)
-        //    - DatabaseModule (needs the typed DatabaseConfiguration)
-        getLogger().info("Setting up dependency injection...");
+        logger.info("Loading Business...");
+        TreasuryApi treasury = treasuryApi();
+        SalesQueryApi sales = salesQueryApi();
+        FeatureFlagApi flags = featureFlagApi();
         this.injector = Guice.createInjector(
-                hiberniaModule, new BusinessModule(this, treasuryApi, salesQueryApi), new DatabaseModule(dbCfg));
+                hiberniaModule, new BusinessModule(this, treasury, sales, flags), new DatabaseModule(dbCfg));
+        this.dataSource = injector.getInstance(DataSource.class);
 
-        // 3) Register commands (DI-managed)
         injector.getInstance(CommandManager.class).registerAll();
-        injector.getInstance(io.paradaux.hibernia.framework.curator.MenuManager.class)
-                .registerAll();
-
-        // Register jobs
-        expireRequestsJob = injector.getInstance(ExpireRequestsJob.class);
-        expireRequestsJob.schedule();
-        injector.getInstance(ReconcileAccountMembersJob.class).schedule();
-        injector.getInstance(io.paradaux.business.jobs.DirectDebitJob.class).schedule();
-        injector.getInstance(io.paradaux.business.listeners.DebitReminders.class)
-                .schedule();
-
-        // 4) Register public API
-        BusinessApi api = injector.getInstance(BusinessApi.class);
-        getServer().getServicesManager().register(BusinessApi.class, api, this, ServicePriority.Normal);
-        getServer()
-                .getServicesManager()
-                .register(
-                        io.paradaux.treasury.api.BusinessAccountLookup.class,
-                        name -> {
-                            var firm = api.firms().getFirmByName(name);
-                            return firm == null || Boolean.TRUE.equals(firm.getArchived())
-                                    ? null
-                                    : firm.getDefaultAccountId();
-                        },
-                        this,
-                        ServicePriority.Normal);
-        unregisterPlaceholders = BusinessPlaceholderHook.register(this, api);
-
-        // 5) Register events via the framework ListenerManager (FirmBalanceTaxListener,
-        //    ChestShopSaleListener, OnlineRosterListener — declared in HiberniaModule.listeners(...) above).
         injector.getInstance(ListenerManager.class).registerAll();
 
-        // 6) Drive the firm sale-notification digest: flush buffered sales on a
-        // timer so bursts are condensed into one message per firm per window.
-        // Asynchronous: the flush reads the database (enabled flag, firm, roster,
-        // customer name) and must not stall the main thread.
-        FirmSalesNotificationService salesNotifications = injector.getInstance(FirmSalesNotificationService.class);
-        long flushTicks = injector.getInstance(FirmConfiguration.class).getSalesNotifyFlushSeconds() * 20L;
-        getServer().getScheduler().runTaskTimerAsynchronously(this, salesNotifications::flush, flushTicks, flushTicks);
+        HiberniaScheduler scheduler = injector.getInstance(HiberniaScheduler.class);
+        injector.getInstance(ExpireRequestsJob.class).schedule();
+        injector.getInstance(ReconcileAccountMembersJob.class).schedule();
+        injector.getInstance(DirectDebitJob.class).schedule();
+        injector.getInstance(DebitReminders.class).schedule();
 
-        // 7) Register the employee-only firm chat channel with CarbonChat (PAR-20).
-        // CarbonChat is a soft dependency: initialise() soft-disables the feature
-        // itself when Carbon is absent; the catch here is a second line of defence
-        // so firm chat can never break enable.
+        BusinessApi api = injector.getInstance(BusinessApi.class);
         try {
-            injector.getInstance(io.paradaux.business.chat.FirmChatService.class)
-                    .initialise();
-        } catch (Throwable t) {
-            getLogger()
-                    .info("CarbonChat unavailable — firm chat disabled ("
-                            + t.getClass().getSimpleName() + ").");
+            Class<?> treasuryClass = Class.forName("io.paradaux.treasury.Treasury");
+            treasuryClass
+                    .getMethod("setBusinessAccountLookup", io.paradaux.treasury.api.BusinessAccountLookup.class)
+                    .invoke(null, (io.paradaux.treasury.api.BusinessAccountLookup) name -> {
+                        var firm = api.firms().getFirmByName(name);
+                        return firm == null || Boolean.TRUE.equals(firm.getArchived())
+                                ? null
+                                : firm.getDefaultAccountId();
+                    });
+        } catch (ReflectiveOperationException e) {
+            logger.warning("Could not register BusinessAccountLookup with Treasury: " + e);
         }
+
+        FirmSalesNotificationService salesNotifications =
+                injector.getInstance(FirmSalesNotificationService.class);
+        long flushTicks = injector.getInstance(FirmConfiguration.class).getSalesNotifyFlushSeconds() * 20L;
+        scheduler.runTimer(flushTicks, flushTicks, salesNotifications::flush);
+
+        try {
+            injector.getInstance(io.paradaux.business.chat.FirmChatService.class).initialise();
+        } catch (Throwable t) {
+            logger.info("Firm chat unavailable: " + t.getClass().getSimpleName());
+        }
+
+        enabled = true;
+        logger.info("Business enabled (NeoForge port " + VERSION + ").");
     }
 
-    @Override
-    public void onDisable() {
-        unregisterPlaceholders.run();
-        unregisterPlaceholders = () -> {};
-        getServer().getServicesManager().unregisterAll(this);
-        if (injector != null) {
-            injector.getInstance(io.paradaux.hibernia.framework.curator.MenuManager.class)
-                    .shutdown();
+    private void shutdown() {
+        if (!enabled && injector == null) {
+            return;
         }
-
-        // Stop any scheduled tasks (ExpireRequestsJob etc.) before tearing down
-        // the DI graph so they can't run with a half-closed DataSource.
-        getServer().getScheduler().cancelTasks(this);
-
+        enabled = false;
         try {
-            javax.sql.DataSource ds = injector.getInstance(javax.sql.DataSource.class);
-            if (ds instanceof com.zaxxer.hikari.HikariDataSource hikari) hikari.close();
-        } catch (Exception ignored) {
+            if (injector != null) {
+                try {
+                    injector.getInstance(io.paradaux.business.chat.FirmChatService.class).shutdown();
+                } catch (RuntimeException ignored) {
+                }
+                injector.getInstance(HiberniaScheduler.class).shutdown();
+            }
+        } catch (RuntimeException ignored) {
         }
+        if (dataSource instanceof HikariDataSource hds) {
+            hds.close();
+        }
+        dataSource = null;
         injector = null;
+        logger.info("Business disabled.");
     }
 }

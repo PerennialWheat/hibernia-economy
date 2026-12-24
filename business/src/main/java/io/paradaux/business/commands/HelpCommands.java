@@ -3,11 +3,11 @@ package io.paradaux.business.commands;
 import com.google.inject.Inject;
 import com.google.inject.Provider;
 import com.google.inject.Singleton;
-import io.paradaux.hibernia.framework.commander.CommandManager;
 import io.paradaux.hibernia.framework.commander.HelpGenerator;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
-import org.bukkit.command.CommandSender;
+import io.paradaux.hibernia.framework.platform.MinecraftText;
+import net.minecraft.commands.CommandSourceStack;
 
 /**
  * Auto-generated help for the firm/business command tree.
@@ -32,35 +32,35 @@ public class HelpCommands implements CommandHandler {
     // Set<CommandHandler> (which includes this class), so a direct CommandManager
     // dependency is circular and Guice can't proxy the concrete class. Mirrors the
     // Treasury commands' pattern. Resolved lazily at help-render time.
-    private final Provider<CommandManager> commandManager;
+    private final Provider<HelpGenerator> helpGenerator;
 
     @Inject
-    public HelpCommands(Provider<CommandManager> commandManager) {
-        this.commandManager = commandManager;
+    public HelpCommands(Provider<HelpGenerator> helpGenerator) {
+        this.helpGenerator = helpGenerator;
     }
 
     @Route("")
     @Description("Show command help")
     @Permission("business.help")
-    public void root(@Sender CommandSender sender) {
+    public void root(@Sender CommandSourceStack sender) {
         sendHelp(sender, 1);
     }
 
     @Route("help")
     @Description("Show command help")
     @Permission("business.help")
-    public void help(@Sender CommandSender sender) {
+    public void help(@Sender CommandSourceStack sender) {
         sendHelp(sender, 1);
     }
 
     @Route("help <page>")
     @Description("Show command help for the given page")
     @Permission("business.help")
-    public void helpPage(@Sender CommandSender sender, @Arg("page") int page) {
+    public void helpPage(@Sender CommandSourceStack sender, @Arg("page") int page) {
         sendHelp(sender, page);
     }
 
-    private void sendHelp(CommandSender sender, int page) {
-        sender.sendMessage(new HelpGenerator(commandManager.get()).render(sender, ROOT, page));
+    private void sendHelp(CommandSourceStack sender, int page) {
+        MinecraftText.sendNow(sender, helpGenerator.get().render(sender, ROOT, page));
     }
 }

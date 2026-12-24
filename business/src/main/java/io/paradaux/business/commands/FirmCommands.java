@@ -25,9 +25,8 @@ import io.paradaux.hibernia.framework.exceptions.InternalException;
 import io.paradaux.treasury.model.Page;
 import java.util.List;
 import java.util.Optional;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})
@@ -68,18 +67,18 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.create")
     @Async
     @Description("Creates a firm, with the associated default roles and a treasury account.")
-    public void create(@Sender Player sender, @Arg("firm") String firmName) {
+    public void create(@Sender ServerPlayer sender, @Arg("firm") String firmName) {
         // TODO: cost to open a business?
-        Firm f = firms.createFirm(firmName, sender.getUniqueId());
+        Firm f = firms.createFirm(firmName, sender.getUUID());
         message.send(sender, "business.firm.create.success", "firm", firmName, "firmId", f.getFirmId());
-        message.broadcast("business.firm.create.broadcast", "firm", firmName, "sender", sender.getName());
+        message.broadcast("business.firm.create.broadcast", "firm", firmName, "sender", sender.getGameProfile().getName());
     }
 
     @Route("disband <firm>")
     @Permission("business.disband")
     @Async
     @Description("Disband a firm you own (asks for confirmation)")
-    public void disband(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void disband(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
         // Archived-inclusive so an already-disbanded firm shows "already disbanded".
         Firm f = firms.getAnyFirmByNameOrId(firm);
@@ -91,7 +90,7 @@ public class FirmCommands implements CommandHandler {
             message.send(sender, "business.firm.disband.already", "firm", firm);
             return;
         }
-        if (!firms.isProprietor(f.getFirmId(), sender.getUniqueId())) {
+        if (!firms.isProprietor(f.getFirmId(), sender.getUUID())) {
             message.send(sender, "business.general.no-permission");
             return;
         }
@@ -100,7 +99,7 @@ public class FirmCommands implements CommandHandler {
         // confirm command before actually disbanding (PAR-93/PAR-86). Only record the
         // pending confirmation once the prompt has been built.
         String balance = transactions.getFormattedAggregateBalance(f.getFirmId());
-        disbandConfirmations.request(sender.getUniqueId(), f.getFirmId());
+        disbandConfirmations.request(sender.getUUID(), f.getFirmId());
         message.send(sender, "business.firm.disband.confirm-prompt", "firm", f.getDisplayName(), "balance", balance);
     }
 
@@ -108,7 +107,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.disband")
     @Async
     @Description("Confirm disbanding a firm you own")
-    public void disbandConfirm(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void disbandConfirm(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
         Firm f = firms.getAnyFirmByNameOrId(firm);
         if (f == null) {
@@ -119,11 +118,11 @@ public class FirmCommands implements CommandHandler {
             message.send(sender, "business.firm.disband.already", "firm", firm);
             return;
         }
-        if (!firms.isProprietor(f.getFirmId(), sender.getUniqueId())) {
+        if (!firms.isProprietor(f.getFirmId(), sender.getUUID())) {
             message.send(sender, "business.general.no-permission");
             return;
         }
-        if (!disbandConfirmations.consume(sender.getUniqueId(), f.getFirmId())) {
+        if (!disbandConfirmations.consume(sender.getUUID(), f.getFirmId())) {
             message.send(sender, "business.firm.disband.confirm-expired", "firm", f.getDisplayName());
             return;
         }
@@ -133,7 +132,7 @@ public class FirmCommands implements CommandHandler {
         // an empty list depending on how it filters.
         var onlineEmployees = staff.getOnlineEmployees(firm);
 
-        FirmService.DisbandResult result = firms.disbandFirm(firm, sender.getUniqueId());
+        FirmService.DisbandResult result = firms.disbandFirm(firm, sender.getUUID());
         reportDisband(sender, f, result, onlineEmployees, "/firm disband " + f.getDisplayName());
     }
 
@@ -147,10 +146,10 @@ public class FirmCommands implements CommandHandler {
     }
 
     private void reportDisband(
-            Player sender,
+            ServerPlayer sender,
             Firm f,
             FirmService.DisbandResult result,
-            List<Player> onlineEmployees,
+            List<ServerPlayer> onlineEmployees,
             String rerunCommand) {
         if (result.complete()) {
             message.send(sender, "business.firm.disband.success", "firm", f.getDisplayName());
@@ -176,9 +175,9 @@ public class FirmCommands implements CommandHandler {
                     "firm",
                     f.getDisplayName(),
                     "sender",
-                    sender.getName());
+                    sender.getGameProfile().getName());
             message.broadcast(
-                    "business.firm.disband.broadcast", "firm", f.getDisplayName(), "sender", sender.getName());
+                    "business.firm.disband.broadcast", "firm", f.getDisplayName(), "sender", sender.getGameProfile().getName());
         }
     }
 
@@ -186,15 +185,15 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.list")
     @Async
     @Description("List firms for the current user")
-    public void list(@Sender Player sender) {
-        list(sender, new FirmPlayer(sender.getUniqueId().toString(), sender.getName(), null, null, null));
+    public void list(@Sender ServerPlayer sender) {
+        list(sender, new FirmPlayer(sender.getUUID().toString(), sender.getGameProfile().getName(), null, null, null));
     }
 
     @Route("list <user>")
     @Permission("business.list.other")
     @Async
     @Description("List firms for a user")
-    public void list(@Sender Player sender, @Arg("user") FirmPlayer target) {
+    public void list(@Sender ServerPlayer sender, @Arg("user") FirmPlayer target) {
         List<Firm> list = firms.listOwnedOrMemberFirms(target.getUniqueId());
         if (list.isEmpty()) {
             message.send(sender, "business.firm.no-firms", "sender", target.getCurrentName());
@@ -209,7 +208,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.list.all")
     @Async
     @Description("List all firms (page 1)")
-    public void listAll(@Sender Player sender) {
+    public void listAll(@Sender ServerPlayer sender) {
         listAll(sender, 1);
     }
 
@@ -217,7 +216,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.list.all")
     @Async
     @Description("List all firms")
-    public void listAll(@Sender Player sender, @Arg("page") Integer page) {
+    public void listAll(@Sender ServerPlayer sender, @Arg("page") Integer page) {
         List<Firm> list = firms.listAllFirms(page, FIRM_PAGE_SIZE);
 
         if (list.isEmpty()) {
@@ -233,7 +232,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.baltop")
     @Async
     @Description("Top firms by collective account balance")
-    public void baltop(@Sender Player sender) {
+    public void baltop(@Sender ServerPlayer sender) {
         baltop(sender, 1);
     }
 
@@ -241,7 +240,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.baltop")
     @Async
     @Description("Page through the top firms by collective account balance")
-    public void baltop(@Sender Player sender, @Arg("page") Integer page) {
+    public void baltop(@Sender ServerPlayer sender, @Arg("page") Integer page) {
         if (page == null || page < 1) page = 1;
         int pageSize = FIRM_PAGE_SIZE;
 
@@ -276,7 +275,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.info")
     @Async
     @Description("Show firm info")
-    public void info(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void info(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
         // Archived-inclusive: info displays defunct firms (with a "(Defunct)" status).
         Firm f = firms.getAnyFirmByNameOrId(firm);
@@ -319,19 +318,19 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.attribute.hq")
     @Async
     @Description("Set firm HQ to a valid AreaShop plot")
-    public void setHq(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("plot") String plot) {
+    public void setHq(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("plot") String plot) {
         String firm = firmRef.value();
         Firm f = firms.getFirmByNameOrId(firm);
         if (f == null) {
             message.send(sender, "business.firm.not-found", "firm", firm);
             return;
         }
-        if (!staff.hasPermission(f.getFirmId(), sender.getUniqueId(), RolePermission.PROFILE_HQ)) {
+        if (!staff.hasPermission(f.getFirmId(), sender.getUUID(), RolePermission.PROFILE_HQ)) {
             message.send(sender, "business.general.no-permission");
             return;
         }
 
-        firms.updateFirmHq(firm, plot, sender.getUniqueId());
+        firms.updateFirmHq(firm, plot, sender.getUUID());
         message.send(sender, "business.firm.attribute.set.hq.success", "firm", firm, "hq", plot);
     }
 
@@ -340,7 +339,7 @@ public class FirmCommands implements CommandHandler {
     @Async
     @Description("Set firm Discord link")
     public void setDiscord(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @GreedyArg(value = "url", sanitize = false) String url) {
         String firm = firmRef.value();
@@ -349,7 +348,7 @@ public class FirmCommands implements CommandHandler {
             message.send(sender, "business.firm.not-found", "firm", firm);
             return;
         }
-        if (!staff.hasPermission(f.getFirmId(), sender.getUniqueId(), RolePermission.PROFILE_DISCORD)) {
+        if (!staff.hasPermission(f.getFirmId(), sender.getUUID(), RolePermission.PROFILE_DISCORD)) {
             message.send(sender, "business.general.no-permission");
             return;
         }
@@ -362,7 +361,7 @@ public class FirmCommands implements CommandHandler {
             return;
         }
 
-        firms.updateFirmDiscord(firm, url, sender.getUniqueId());
+        firms.updateFirmDiscord(firm, url, sender.getUUID());
         message.send(sender, "business.firm.attribute.set.discord.success", "firm", firm, "discord", url);
     }
 
@@ -375,7 +374,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.admin.disband")
     @Async
     @Description("Force-disband a firm (staff/DOC override)")
-    public void adminDisband(@Sender Player sender, @Arg("firm") OnlineFirmName firmRef) {
+    public void adminDisband(@Sender ServerPlayer sender, @Arg("firm") OnlineFirmName firmRef) {
         String firm = firmRef.value();
         Firm f = firms.getAnyFirmByNameOrId(firm);
         if (f == null) {
@@ -396,7 +395,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.admin.releasename")
     @Async
     @Description("Release a disbanded firm's name for reuse (staff override, numeric firm ID)")
-    public void adminReleaseName(@Sender CommandSender sender, @Arg("firmId") int firmId) {
+    public void adminReleaseName(@Sender CommandSourceStack sender, @Arg("firmId") int firmId) {
         Firm firm = firms.adminReleaseFirmName(firmId);
         message.send(sender, "business.firm.admin.releasename.success", "firm", firm.getDisplayName(), "id", firmId);
     }
@@ -406,7 +405,7 @@ public class FirmCommands implements CommandHandler {
     @Async
     @Description("Rename a firm (staff/DOC override)")
     public void adminRename(
-            @Sender Player sender, @Arg("firm") OnlineFirmName firmRef, @Arg("newname") String newName) {
+            @Sender ServerPlayer sender, @Arg("firm") OnlineFirmName firmRef, @Arg("newname") String newName) {
         String firm = firmRef.value();
         Firm f = firms.getFirmByNameOrId(firm);
         if (f == null) {
@@ -422,7 +421,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.admin.attribute")
     @Async
     @Description("Set a firm's HQ (staff/DOC override)")
-    public void adminSetHq(@Sender Player sender, @Arg("firm") OnlineFirmName firmRef, @Arg("plot") String plot) {
+    public void adminSetHq(@Sender ServerPlayer sender, @Arg("firm") OnlineFirmName firmRef, @Arg("plot") String plot) {
         String firm = firmRef.value();
         Firm f = firms.getFirmByNameOrId(firm);
         if (f == null) {
@@ -438,7 +437,7 @@ public class FirmCommands implements CommandHandler {
     @Async
     @Description("Set a firm's Discord URL (staff/DOC override)")
     public void adminSetDiscord(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") OnlineFirmName firmRef,
             @GreedyArg(value = "url", sanitize = false) String url) {
         String firm = firmRef.value();
@@ -463,7 +462,7 @@ public class FirmCommands implements CommandHandler {
     @Async
     @Description("Reassign a firm's proprietor (staff/DOC override)")
     public void adminSetProprietor(
-            @Sender Player sender, @Arg("firm") OnlineFirmName firmRef, @Arg("player") OfflinePlayer target) {
+            @Sender ServerPlayer sender, @Arg("firm") OnlineFirmName firmRef, @Arg("player") FirmPlayer target) {
         String firm = firmRef.value();
         Firm f = firms.getFirmByNameOrId(firm);
         if (f == null) {
@@ -472,15 +471,14 @@ public class FirmCommands implements CommandHandler {
         }
         // Don't reassign to a player Bukkit has never seen — an offline UUID is fabricated
         // for an unknown/typo'd name, which would orphan the firm to a ghost owner.
-        if (!mainThread.read(() -> target.hasPlayedBefore() || target.isOnline())) {
+        if (target.getUniqueId() == null) {
             message.send(sender, "business.general.player-not-found");
             return;
         }
-        firms.adminSetProprietor(firm, target.getUniqueId(), sender.getUniqueId());
-        String targetName = mainThread.read(() -> {
-            String name = target.getName();
-            return name != null ? name : target.getUniqueId().toString();
-        });
+        firms.adminSetProprietor(firm, target.getUniqueId(), sender.getUUID());
+        String targetName = target.getCurrentName() != null
+                ? target.getCurrentName()
+                : target.getUniqueId().toString();
         message.send(
                 sender, "business.firm.admin.proprietor.success", "firm", f.getDisplayName(), "player", targetName);
     }
@@ -489,12 +487,12 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.admin.chatspy")
     @Async
     @Description("Toggle social spy on ALL firm chat (staff/DOC override)")
-    public void adminChatSpyAll(@Sender Player sender) {
+    public void adminChatSpyAll(@Sender ServerPlayer sender) {
         if (!firmChat.available()) {
             message.send(sender, "business.chat.unavailable");
             return;
         }
-        boolean on = firmChat.toggleGlobalSpy(sender.getUniqueId());
+        boolean on = firmChat.toggleGlobalSpy(sender.getUUID());
         message.send(sender, on ? "business.chat.spy.all-on" : "business.chat.spy.all-off");
     }
 
@@ -502,7 +500,7 @@ public class FirmCommands implements CommandHandler {
     @Permission("business.admin.chatspy")
     @Async
     @Description("Toggle social spy on one firm's chat (staff/DOC override)")
-    public void adminChatSpyFirm(@Sender Player sender, @Arg("firm") OnlineFirmName firmRef) {
+    public void adminChatSpyFirm(@Sender ServerPlayer sender, @Arg("firm") OnlineFirmName firmRef) {
         if (!firmChat.available()) {
             message.send(sender, "business.chat.unavailable");
             return;
@@ -513,12 +511,12 @@ public class FirmCommands implements CommandHandler {
             message.send(sender, "business.firm.not-found", "firm", firm);
             return;
         }
-        boolean on = firmChat.toggleFirmSpy(sender.getUniqueId(), f.getFirmId());
+        boolean on = firmChat.toggleFirmSpy(sender.getUUID(), f.getFirmId());
         message.send(
                 sender, on ? "business.chat.spy.firm-on" : "business.chat.spy.firm-off", "firm", f.getDisplayName());
     }
 
-    private void sendFirms(@Sender Player sender, List<Firm> list) {
+    private void sendFirms(@Sender ServerPlayer sender, List<Firm> list) {
         for (int i = 0; i < list.size(); i++) {
             Firm f = list.get(i);
             String name = f.getDisplayName();

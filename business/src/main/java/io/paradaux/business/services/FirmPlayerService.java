@@ -1,10 +1,10 @@
 package io.paradaux.business.services;
 
 import io.paradaux.business.internal.model.FirmPlayer;
+import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.entity.Player;
 
 public interface FirmPlayerService {
 
@@ -23,5 +23,5 @@ public interface FirmPlayerService {
 
     boolean isOnline(UUID uuid);
 
-    Player getPlayer(FirmPlayer player);
+    ServerPlayer getPlayer(FirmPlayer player);
 }

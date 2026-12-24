@@ -5,10 +5,10 @@ import com.google.inject.Singleton;
 import io.paradaux.business.api.*;
 import io.paradaux.business.model.*;
 import io.paradaux.business.services.*;
+import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.entity.Player;
 
 @Singleton
 public class BusinessApiImpl implements BusinessApi {
@@ -181,8 +181,8 @@ public class BusinessApiImpl implements BusinessApi {
         }
 
         @Override
-        public List<Player> getOnlineEmployees(int firmId) {
-            return List.copyOf(service.getOnlineEmployees(firmId));
+        public List<UUID> getOnlineEmployees(int firmId) {
+            return service.getOnlineEmployees(firmId).stream().map(ServerPlayer::getUUID).toList();
         }
 
         @Override

@@ -22,7 +22,7 @@ import io.paradaux.treasury.api.market.TopItem;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * In-game firm sales over Treasury's {@code chestshop_sale} tracker (PAR-177 /
@@ -75,7 +75,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales")
     @Async
     @Description("List a firm's ChestShop sales")
-    public void sales(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void sales(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         listSales(sender, firmRef, 1);
     }
 
@@ -83,7 +83,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales")
     @Async
     @Description("List a firm's ChestShop sales (page)")
-    public void salesPage(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("page") Integer page) {
+    public void salesPage(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("page") Integer page) {
         listSales(sender, firmRef, page);
     }
 
@@ -93,7 +93,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales")
     @Async
     @Description("Aggregate sales report for a firm (default window)")
-    public void salesSummary(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void salesSummary(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         summary(sender, firmRef, DEFAULT_SUMMARY_DAYS);
     }
 
@@ -101,7 +101,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales")
     @Async
     @Description("Aggregate sales report for a firm over N days")
-    public void salesSummaryDays(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("days") Integer days) {
+    public void salesSummaryDays(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("days") Integer days) {
         summary(sender, firmRef, days);
     }
 
@@ -111,7 +111,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales.export")
     @Async
     @Description("Get an economy-explorer link to a firm's sales report")
-    public void salesExport(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("days") Integer days) {
+    public void salesExport(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("days") Integer days) {
         var resolved = firmGate.resolveForAction(sender, firmRef.value(), RolePermission.SALES_EXPORT);
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
@@ -140,7 +140,7 @@ public class SalesCommands implements CommandHandler {
     @Permission("business.sales.toggle")
     @Async
     @Description("Toggle real-time sale notifications for a firm")
-    public void salesToggle(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void salesToggle(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         Firm firm = firms.getFirmByNameOrId(firmRef.value());
         if (firm == null) {
             message.send(sender, "business.general.firm-not-found");
@@ -161,7 +161,7 @@ public class SalesCommands implements CommandHandler {
 
     // ---- internals ----
 
-    private void listSales(Player sender, FirmName firmRef, int page) {
+    private void listSales(ServerPlayer sender, FirmName firmRef, int page) {
         var resolved = firmGate.resolveForAction(sender, firmRef.value(), RolePermission.SALES_READ);
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
@@ -210,7 +210,7 @@ public class SalesCommands implements CommandHandler {
         }
     }
 
-    private void summary(Player sender, FirmName firmRef, int days) {
+    private void summary(ServerPlayer sender, FirmName firmRef, int days) {
         var resolved = firmGate.resolveForAction(sender, firmRef.value(), RolePermission.SALES_SUMMARY);
         if (resolved.isEmpty()) return;
         Firm firm = resolved.get();
@@ -278,8 +278,8 @@ public class SalesCommands implements CommandHandler {
     }
 
     /** Managing the notification toggle is an owner/admin action, not just viewing. */
-    private boolean canManageSales(Firm firm, Player player) {
-        UUID uuid = player.getUniqueId();
+    private boolean canManageSales(Firm firm, ServerPlayer player) {
+        UUID uuid = player.getUUID();
         return firms.isProprietor(firm.getFirmId(), uuid)
                 || staff.hasPermission(firm.getFirmId(), uuid, RolePermission.SALES_CONFIGURE);
     }

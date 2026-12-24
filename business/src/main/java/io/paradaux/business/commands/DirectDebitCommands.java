@@ -19,7 +19,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Direct debits (PAR-557). Firm-side commands need firm-finance access; the
@@ -60,7 +60,7 @@ public class DirectDebitCommands implements CommandHandler {
     @Async
     @Description("Ask a customer to approve a fixed charge every day, week or month")
     public void proposeRecurring(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("player") FirmPlayer payer,
             @Arg("period") String period,
@@ -74,7 +74,7 @@ public class DirectDebitCommands implements CommandHandler {
     @Async
     @Description("Ask a customer to approve charges up to a cap per day, week or month")
     public void proposeOnDemand(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("player") FirmPlayer payer,
             @Arg("period") String period,
@@ -84,7 +84,7 @@ public class DirectDebitCommands implements CommandHandler {
     }
 
     private void propose(
-            Player sender,
+            ServerPlayer sender,
             FirmName firmRef,
             FirmPlayer payer,
             DirectDebitKind kind,
@@ -102,7 +102,7 @@ public class DirectDebitCommands implements CommandHandler {
         Firm firm = resolved.get();
 
         DirectDebitMandate mandate = debits.propose(
-                firm.getFirmId(), sender.getUniqueId(), payer.getUniqueId(), kind, period, limit, reference);
+                firm.getFirmId(), sender.getUUID(), payer.getUniqueId(), kind, period, limit, reference);
         message.send(
                 sender,
                 "business.debit.propose.sent",
@@ -132,7 +132,7 @@ public class DirectDebitCommands implements CommandHandler {
     @Async
     @Description("Charge a customer under an on-demand direct debit")
     public void charge(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("id") Long id,
             @Arg("amount") BigDecimal amount) {
@@ -144,7 +144,7 @@ public class DirectDebitCommands implements CommandHandler {
     @Async
     @Description("Charge a customer under an on-demand direct debit, with a memo")
     public void charge(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
             @Arg("id") Long id,
             @Arg("amount") BigDecimal amount,
@@ -154,7 +154,7 @@ public class DirectDebitCommands implements CommandHandler {
         if (resolved.isEmpty()) return;
 
         DirectDebitService.Charge charge =
-                debits.charge(resolved.get().getFirmId(), id, sender.getUniqueId(), amount, memo);
+                debits.charge(resolved.get().getFirmId(), id, sender.getUUID(), amount, memo);
         message.send(
                 sender,
                 "business.debit.charge.success",
@@ -170,12 +170,12 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.finance")
     @Async
     @Description("Cancel one of your firm's direct debits")
-    public void cancel(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("id") Long id) {
+    public void cancel(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("id") Long id) {
         if (!requireEnabled(sender)) return;
         var resolved = firmGate.resolveNamedForFinances(sender, firmRef.value());
         if (resolved.isEmpty()) return;
 
-        debits.cancelByFirm(resolved.get().getFirmId(), id, sender.getUniqueId());
+        debits.cancelByFirm(resolved.get().getFirmId(), id, sender.getUUID());
         message.send(sender, "business.debit.cancelled", "id", id);
     }
 
@@ -183,7 +183,7 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.finance")
     @Async
     @Description("List your firm's open direct debits")
-    public void listForFirm(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void listForFirm(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         if (!requireEnabled(sender)) return;
         var resolved = firmGate.resolveNamedForFinances(sender, firmRef.value());
         if (resolved.isEmpty()) return;
@@ -218,9 +218,9 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.pay")
     @Async
     @Description("List the direct debits you have approved or been asked to approve")
-    public void listMine(@Sender Player sender) {
+    public void listMine(@Sender ServerPlayer sender) {
         if (!requireEnabled(sender)) return;
-        List<DirectDebitMandate> mandates = debits.listForPayer(sender.getUniqueId());
+        List<DirectDebitMandate> mandates = debits.listForPayer(sender.getUUID());
         if (mandates.isEmpty()) {
             message.send(sender, "business.debit.list.empty");
             return;
@@ -248,9 +248,9 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.pay")
     @Async
     @Description("Approve a direct debit a firm asked you for")
-    public void accept(@Sender Player sender, @Arg("id") Long id) {
+    public void accept(@Sender ServerPlayer sender, @Arg("id") Long id) {
         if (!requireEnabled(sender)) return;
-        DirectDebitMandate mandate = debits.accept(id, sender.getUniqueId());
+        DirectDebitMandate mandate = debits.accept(id, sender.getUUID());
         message.send(sender, "business.debit.accepted", "id", id, "terms", terms(mandate));
     }
 
@@ -258,9 +258,9 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.pay")
     @Async
     @Description("Decline a direct debit a firm asked you for")
-    public void reject(@Sender Player sender, @Arg("id") Long id) {
+    public void reject(@Sender ServerPlayer sender, @Arg("id") Long id) {
         if (!requireEnabled(sender)) return;
-        debits.reject(id, sender.getUniqueId());
+        debits.reject(id, sender.getUUID());
         message.send(sender, "business.debit.rejected", "id", id);
     }
 
@@ -268,9 +268,9 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.pay")
     @Async
     @Description("Cancel a direct debit you approved")
-    public void revoke(@Sender Player sender, @Arg("id") Long id) {
+    public void revoke(@Sender ServerPlayer sender, @Arg("id") Long id) {
         if (!requireEnabled(sender)) return;
-        debits.revoke(id, sender.getUniqueId());
+        debits.revoke(id, sender.getUUID());
         message.send(sender, "business.debit.cancelled", "id", id);
     }
 
@@ -278,15 +278,15 @@ public class DirectDebitCommands implements CommandHandler {
     @Permission("business.pay")
     @Async
     @Description("Resume a direct debit suspended after missed payments")
-    public void resume(@Sender Player sender, @Arg("id") Long id) {
+    public void resume(@Sender ServerPlayer sender, @Arg("id") Long id) {
         if (!requireEnabled(sender)) return;
-        debits.resume(id, sender.getUniqueId());
+        debits.resume(id, sender.getUUID());
         message.send(sender, "business.debit.resumed", "id", id);
     }
 
     // ---- Rendering --------------------------------------------------------------------
 
-    private boolean requireEnabled(Player sender) {
+    private boolean requireEnabled(ServerPlayer sender) {
         if (debits.isEnabled()) return true;
         message.send(sender, "business.debit.disabled");
         return false;

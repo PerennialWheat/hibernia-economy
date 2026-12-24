@@ -94,7 +94,6 @@ sourceSets {
                 "io/paradaux/treasury/adapters/**",
                 "io/paradaux/treasury/integration/TreasuryPlaceholderExpansion.java",
                 "io/paradaux/treasury/integration/TreasuryPlaceholderHook.java",
-                "io/paradaux/treasury/deployment/**",
                 "io/paradaux/treasury/guice/VaultModule.java",
                 "io/paradaux/treasury/internal/utils/CallingPluginDetector.java",
             )

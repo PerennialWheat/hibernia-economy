@@ -4,6 +4,8 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.business.commands.resolvers.FirmName;
 import io.paradaux.business.internal.model.Firm;
+import io.paradaux.business.internal.model.FirmPlayer;
+import io.paradaux.business.services.FirmPlayerService;
 import io.paradaux.business.services.FirmNotificationService;
 import io.paradaux.business.services.FirmRequestService;
 import io.paradaux.business.services.FirmService;
@@ -13,8 +15,7 @@ import io.paradaux.business.threading.MainThreadAccess;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import java.util.UUID;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})
@@ -26,6 +27,7 @@ public class RequestCommands implements CommandHandler {
     private final FirmNotificationService notifications;
     private final BusinessMessages message;
     private final MainThreadAccess mainThread;
+    private final FirmPlayerService players;
 
     @Inject
     public RequestCommands(
@@ -34,13 +36,15 @@ public class RequestCommands implements CommandHandler {
             FirmService firms,
             FirmNotificationService notifications,
             BusinessMessages message,
-            MainThreadAccess mainThread) {
+            MainThreadAccess mainThread,
+            FirmPlayerService players) {
         this.requests = requests;
         this.staff = staff;
         this.firms = firms;
         this.notifications = notifications;
         this.message = message;
         this.mainThread = mainThread;
+        this.players = players;
     }
 
     @Route("offer <firm> <user>")
@@ -48,14 +52,14 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.staff.offer")
     @Async
     @Description("Offer employment (5m to accept)")
-    public void offer(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+    public void offer(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        requests.offerEmployment(firm, target.getUniqueId(), sender.getUniqueId());
+        requests.offerEmployment(firm, target.getUniqueId(), sender.getUUID());
         message.send(sender, "business.staff.offer.sender", "target", displayName(target), "firm", firm);
 
-        Player onlineTarget = mainThread.read(target::getPlayer);
+        ServerPlayer onlineTarget = players.getPlayer(target);
         if (onlineTarget != null) {
-            message.send(onlineTarget, "business.staff.offer.target", "firm", firm, "sender", sender.getName());
+            message.send(onlineTarget, "business.staff.offer.target", "firm", firm, "sender", sender.getGameProfile().getName());
         }
 
         message.send(
@@ -64,7 +68,7 @@ public class RequestCommands implements CommandHandler {
                 "target",
                 displayName(target),
                 "sender",
-                sender.getName(),
+                sender.getGameProfile().getName(),
                 "firm",
                 firm);
     }
@@ -73,23 +77,23 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.staff.offer.rescind")
     @Async
     @Description("Rescind employment offer")
-    public void rescind(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+    public void rescind(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        requests.rescindEmploymentOffer(firm, target.getUniqueId(), sender.getUniqueId());
+        requests.rescindEmploymentOffer(firm, target.getUniqueId(), sender.getUUID());
 
         message.send(sender, "business.staff.offer.rescinded.sender", "firm", firm, "target", displayName(target));
 
-        Player onlineTarget = mainThread.read(target::getPlayer);
+        ServerPlayer onlineTarget = players.getPlayer(target);
         if (onlineTarget != null) {
             message.send(
-                    onlineTarget, "business.staff.offer.rescinded.target", "firm", firm, "sender", sender.getName());
+                    onlineTarget, "business.staff.offer.rescinded.target", "firm", firm, "sender", sender.getGameProfile().getName());
         }
 
         message.send(
                 staff.getOnlineEmployees(firm),
                 "business.staff.other.rescinded.staff-broadcast",
                 "sender",
-                sender.getName(),
+                sender.getGameProfile().getName(),
                 "target",
                 displayName(target),
                 "firm",
@@ -99,20 +103,18 @@ public class RequestCommands implements CommandHandler {
     // ADT (offer-target-name-npe): OfflinePlayer.getName() is null for a UUID Bukkit
     // has never cached (a typo'd/never-joined target), which would NPE inside the
     // @Async handler after the invite was already persisted. Fall back to the UUID.
-    private String displayName(OfflinePlayer player) {
-        return mainThread.read(() -> {
-            String name = player.getName();
-            return name != null ? name : player.getUniqueId().toString();
-        });
+    private String displayName(FirmPlayer player) {
+        String name = player.getCurrentName();
+        return name != null ? name : String.valueOf(player.getUniqueId());
     }
 
     @Route("offer accept <firm>")
     @Permission("business.staff.offer.accept")
     @Async
     @Description("Accept a pending job offer")
-    public void accept(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void accept(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
-        requests.acceptEmploymentOffer(firm, sender.getUniqueId(), sender.getUniqueId());
+        requests.acceptEmploymentOffer(firm, sender.getUUID(), sender.getUUID());
         message.send(sender, "business.staff.offer.accept", "firm", firm);
         // Notify the firm of the new hire, excluding the joiner (they got the
         // direct confirmation above) so they aren't told they joined themselves.
@@ -120,10 +122,10 @@ public class RequestCommands implements CommandHandler {
         if (f != null) {
             notifications.notifyFirmExcept(
                     f.getFirmId(),
-                    sender.getUniqueId(),
+                    sender.getUUID(),
                     "business.staff.offer.accept.staff-broadcast",
                     "sender",
-                    sender.getName(),
+                    sender.getGameProfile().getName(),
                     "firm",
                     f.getDisplayName());
         }
@@ -133,15 +135,15 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.staff.offer.reject")
     @Async
     @Description("Reject a pending job offer")
-    public void reject(@Sender Player sender, @Arg("firm") FirmName firmRef) {
+    public void reject(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef) {
         String firm = firmRef.value();
-        requests.rejectEmploymentOffer(firm, sender.getUniqueId(), sender.getUniqueId());
+        requests.rejectEmploymentOffer(firm, sender.getUUID(), sender.getUUID());
         message.send(sender, "business.staff.offer.reject", "firm", firm);
         message.send(
                 staff.getOnlineEmployees(firm),
                 "business.staff.offer.reject.staff-broadcast",
                 "sender",
-                sender.getName(),
+                sender.getGameProfile().getName(),
                 "firm",
                 firm);
     }
@@ -152,9 +154,9 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.transfer.begin")
     @Async
     @Description("Begin proprietorship transfer (click-to-confirm)")
-    public void beginTransfer(@Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+    public void beginTransfer(@Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        String code = requests.beginTransferProprietorship(firm, target.getUniqueId(), sender.getUniqueId());
+        String code = requests.beginTransferProprietorship(firm, target.getUniqueId(), sender.getUUID());
         message.send(sender, "business.firm.transfer.begin", "firm", firm, "target", displayName(target), "code", code);
     }
 
@@ -163,15 +165,15 @@ public class RequestCommands implements CommandHandler {
     @Async
     @Description("Begin proprietorship transfer (click-to-confirm)")
     public void confirmTransfer(
-            @Sender Player sender,
+            @Sender ServerPlayer sender,
             @Arg("firm") FirmName firmRef,
-            @Arg("user") OfflinePlayer target,
+            @Arg("user") FirmPlayer target,
             @Arg("code") String code) {
         String firm = firmRef.value();
-        if (requests.confirmTransferProprietorship(firm, target.getUniqueId(), code, sender.getUniqueId())) {
+        if (requests.confirmTransferProprietorship(firm, target.getUniqueId(), code, sender.getUUID())) {
             message.send(sender, "business.firm.transfer.confirmed", "target", displayName(target));
 
-            Player onlineTarget = mainThread.read(target::getPlayer);
+            ServerPlayer onlineTarget = players.getPlayer(target);
             if (onlineTarget != null) {
                 message.send(
                         onlineTarget,
@@ -179,14 +181,14 @@ public class RequestCommands implements CommandHandler {
                         "firm",
                         firm,
                         "sender",
-                        sender.getName(),
+                        sender.getGameProfile().getName(),
                         "target",
                         displayName(target));
                 message.send(
                         staff.getOnlineEmployees(firm),
                         "business.firm.transfer.confirmed.staff-broadcast",
                         "sender",
-                        sender.getName(),
+                        sender.getGameProfile().getName(),
                         "firm",
                         firm,
                         "target",
@@ -201,9 +203,9 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.transfer.cancel")
     @Async
     public void transferCancel(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        requests.cancelTransferProprietorship(firm, target.getUniqueId(), sender.getUniqueId());
+        requests.cancelTransferProprietorship(firm, target.getUniqueId(), sender.getUUID());
 
         message.send(sender, "business.firm.transfer.cancelled.sender", "firm", firm, "target", displayName(target));
         message.send(
@@ -213,10 +215,10 @@ public class RequestCommands implements CommandHandler {
                 displayName(target),
                 "firm",
                 firm);
-        Player onlineTarget = mainThread.read(target::getPlayer);
+        ServerPlayer onlineTarget = players.getPlayer(target);
         if (onlineTarget != null) {
             message.send(
-                    onlineTarget, "business.firm.transfer.cancelled.target", "firm", firm, "sender", sender.getName());
+                    onlineTarget, "business.firm.transfer.cancelled.target", "firm", firm, "sender", sender.getGameProfile().getName());
         }
     }
 
@@ -224,9 +226,9 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.transfer.complete")
     @Async
     public void transferComplete(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
-        UUID previousProprietor = requests.completeTransferProprietorship(firm, sender.getUniqueId());
+        UUID previousProprietor = requests.completeTransferProprietorship(firm, sender.getUUID());
 
         message.send(sender, "business.firm.transfer.completed.sender", "firm", firm);
         message.send(previousProprietor, "business.firm.transfer.completed.old-owner", "firm", firm);
@@ -243,10 +245,10 @@ public class RequestCommands implements CommandHandler {
     @Permission("business.transfer.reject")
     @Async
     public void transferReject(
-            @Sender Player sender, @Arg("firm") FirmName firmRef, @Arg("user") OfflinePlayer target) {
+            @Sender ServerPlayer sender, @Arg("firm") FirmName firmRef, @Arg("user") FirmPlayer target) {
         String firm = firmRef.value();
         UUID previousProprietor =
-                requests.rejectTransferProprietorship(firm, sender.getUniqueId(), sender.getUniqueId());
+                requests.rejectTransferProprietorship(firm, sender.getUUID(), sender.getUUID());
 
         message.send(sender, "business.firm.transfer.rejected", "firm", firm);
         message.send(

@@ -42,11 +42,12 @@ include(":common")
 include(":treasury")
 include(":treasury:treasury-api")
 
-// NEOFORGE PORT: Business and the Paper API-loader plugin are not ported yet.
-// include(":business")
-// include(":business:business-api")
+// NEOFORGE PORT: Business (companies, staff, firm accounts) and TreasuryAPI
+// (JWT API keys, Explorer UI access, group reconciliation) are ported as mods.
+include(":business")
+include(":business:business-api")
 
-// include(":treasury-api-plugin")
+include(":treasury-api-plugin")
 include(":treasury-rest-api")
 include(":economy-flyway")
 

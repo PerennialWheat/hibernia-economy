@@ -2,6 +2,7 @@ package io.paradaux.treasuryapi.tasks;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasuryapi.TreasuryAPI;
 import io.paradaux.treasuryapi.mappers.ExplorerGroupMapper;
 import io.paradaux.treasuryapi.model.SyncedGroup;
@@ -11,6 +12,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.cacheddata.CachedPermissionData;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.node.Node;
@@ -26,15 +28,17 @@ import net.luckperms.api.query.QueryOptions;
 public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
     private final TreasuryAPI plugin;
     private final ExplorerGroupMapper mapper;
-    private final LuckPerms luckPerms;
     private final Logger log;
 
     @Inject
-    public GroupReconciliationTask(TreasuryAPI plugin, ExplorerGroupMapper mapper, LuckPerms luckPerms) {
+    public GroupReconciliationTask(TreasuryAPI plugin, ExplorerGroupMapper mapper) {
         this.plugin = plugin;
         this.mapper = mapper;
-        this.luckPerms = luckPerms;
-        this.log = plugin.getLogger();
+        this.log = plugin.logger();
+    }
+
+    private LuckPerms luckPerms() {
+        return LuckPermsProvider.get();
     }
 
     @Override
@@ -45,14 +49,11 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
             var groups = mapper.listSyncedGroups();
             var accountGroups = mapper.listAccountGroups();
             if (groups.isEmpty() && accountGroups.isEmpty()) return;
-            luckPerms.getGroupManager().loadAllGroups().get(15, TimeUnit.SECONDS);
-            luckPerms.getGroupManager().getLoadedGroups().forEach(g -> g.auditTemporaryNodes());
+            luckPerms().getGroupManager().loadAllGroups().get(15, TimeUnit.SECONDS);
+            luckPerms().getGroupManager().getLoadedGroups().forEach(g -> g.auditTemporaryNodes());
             QueryOptions options = webOptions();
             Map<String, String> rules = normalizedRules(groups, accountGroups);
-            MembershipCandidates candidates = MembershipCandidates.analyse(
-                    rules.values(),
-                    luckPerms.getGroupManager().getLoadedGroups(),
-                    () -> plugin.getServer().getPluginManager().getPermissions());
+            MembershipCandidates candidates = MembershipCandidates.analyse(rules.values(), luckPerms().getGroupManager().getLoadedGroups());
             Set<UUID> players = candidatePlayers(candidates);
             Map<Integer, Set<UUID>> desired = new HashMap<>();
             Map<String, Set<UUID>> accountDesired = new HashMap<>();
@@ -73,7 +74,7 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
                             accountDesired.get(group).add(id);
                     }
                 } finally {
-                    luckPerms.getUserManager().cleanupUser(user);
+                    luckPerms().getUserManager().cleanupUser(user);
                 }
             }
             for (SyncedGroup group : groups) {
@@ -108,8 +109,8 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
     public synchronized void reconcilePlayer(UUID playerId) {
         User user = null;
         try {
-            luckPerms.getGroupManager().loadAllGroups().get(15, TimeUnit.SECONDS);
-            luckPerms.getGroupManager().getLoadedGroups().forEach(g -> g.auditTemporaryNodes());
+            luckPerms().getGroupManager().loadAllGroups().get(15, TimeUnit.SECONDS);
+            luckPerms().getGroupManager().getLoadedGroups().forEach(g -> g.auditTemporaryNodes());
             user = loadUser(playerId);
             QueryOptions options = webOptions();
             var groups = mapper.listSyncedGroups();
@@ -137,7 +138,7 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
         } catch (Exception e) {
             throw new IllegalStateException("Explorer LP self-sync failed for " + playerId, e);
         } finally {
-            if (user != null) luckPerms.getUserManager().cleanupUser(user);
+            if (user != null) luckPerms().getUserManager().cleanupUser(user);
         }
     }
 
@@ -148,14 +149,14 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
      * in the desired set.
      */
     private Set<UUID> candidatePlayers(MembershipCandidates candidates) throws Exception {
-        var users = luckPerms.getUserManager();
+        var users = luckPerms().getUserManager();
         Set<UUID> players = new HashSet<>();
         if (!candidates.unboundedRules().isEmpty()) {
             log.warning("Explorer LP reconciliation resolves every stored user: a Bukkit default grants "
                     + candidates.unboundedRules());
             players.addAll(users.getUniqueUsers().get(15, TimeUnit.SECONDS));
         } else {
-            for (var search : candidates.userSearches(luckPerms.getNodeMatcherFactory())) {
+            for (var search : candidates.userSearches(luckPerms().getNodeMatcherFactory())) {
                 players.addAll(users.searchAll(search).get(15, TimeUnit.SECONDS).keySet());
             }
         }
@@ -171,7 +172,7 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
     }
 
     private User loadUser(UUID id) throws Exception {
-        User user = luckPerms.getUserManager().loadUser(id).get(15, TimeUnit.SECONDS);
+        User user = luckPerms().getUserManager().loadUser(id).get(15, TimeUnit.SECONDS);
         if (user == null) throw new IllegalStateException("LP returned no user for " + id);
         user.auditTemporaryNodes();
         return user;
@@ -180,7 +181,7 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
     private QueryOptions webOptions() {
         // Stable server context for online AND offline users. Never merge grants
         // from other servers/worlds as nonContextual() would.
-        return luckPerms.getContextManager().getStaticQueryOptions();
+        return luckPerms().getContextManager().getStaticQueryOptions();
     }
 
     private static Map<String, String> normalizedRules(List<SyncedGroup> groups, List<String> accountGroups) {
@@ -246,11 +247,8 @@ public class GroupReconciliationTask implements Runnable, PlayerGroupSync {
         return key.indexOf('.') < 0 ? "group." + key : key;
     }
 
-    public void schedule(long intervalSeconds) {
-        // DB leases use real time. Bukkit's tick-based async timer slows down with TPS.
-        long periodSeconds = Math.max(1L, Math.min(intervalSeconds, 1800L));
-        plugin.getServer()
-                .getAsyncScheduler()
-                .runAtFixedRate(plugin, task -> run(), 1L, periodSeconds, TimeUnit.SECONDS);
+    public void schedule(HiberniaScheduler scheduler, long intervalSeconds) {
+        long periodTicks = Math.max(20L, Math.min(intervalSeconds, 1800L) * 20L);
+        scheduler.runTimer(20L, periodTicks, this);
     }
 }

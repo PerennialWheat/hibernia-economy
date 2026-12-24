@@ -8,7 +8,7 @@ import io.paradaux.treasuryapi.model.economy.ApiKey;
 import io.paradaux.treasuryapi.model.economy.KeyType;
 import io.paradaux.treasuryapi.services.ApiKeyService;
 import java.util.List;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 public class GovernmentKeyHandler {
@@ -24,9 +24,9 @@ public class GovernmentKeyHandler {
         this.flags = flags;
     }
 
-    public void doIssue(Player sender, int accountId) {
+    public void doIssue(ServerPlayer sender, int accountId) {
         if (!requireEnabled(sender)) return;
-        ApiKey key = apiKeyService.issueGovernmentKey(accountId, sender.getUniqueId());
+        ApiKey key = apiKeyService.issueGovernmentKey(accountId, sender.getUUID());
         message.send(
                 sender,
                 "treasuryapi.government.issue.success",
@@ -38,8 +38,8 @@ public class GovernmentKeyHandler {
                 key.getToken());
     }
 
-    public void doList(Player sender) {
-        List<ApiKey> keys = apiKeyService.listKeys(sender.getUniqueId(), KeyType.GOVERNMENT);
+    public void doList(ServerPlayer sender) {
+        List<ApiKey> keys = apiKeyService.listKeys(sender.getUUID(), KeyType.GOVERNMENT);
         if (keys.isEmpty()) {
             message.send(sender, "treasuryapi.government.list.empty");
             return;
@@ -60,14 +60,14 @@ public class GovernmentKeyHandler {
         }
     }
 
-    public void doReissue(Player sender, int keyId) {
+    public void doReissue(ServerPlayer sender, int keyId) {
         if (!requireEnabled(sender)) return;
         ApiKey key = apiKeyService.getKey(keyId);
         if (key == null || key.getKeyType() != KeyType.GOVERNMENT) {
             message.send(sender, "treasuryapi.government.reissue.not-found");
             return;
         }
-        if (!key.getOwnerUuid().equals(sender.getUniqueId())) {
+        if (!key.getOwnerUuid().equals(sender.getUUID())) {
             message.send(sender, "treasuryapi.government.reissue.no-access");
             return;
         }
@@ -80,7 +80,7 @@ public class GovernmentKeyHandler {
         }
         // The service re-checks ownership as the authoritative boundary (pa/0005);
         // these handler branches are the fast path for a clear, key-specific message.
-        ApiKey updated = apiKeyService.reissueKey(keyId, sender.getUniqueId());
+        ApiKey updated = apiKeyService.reissueKey(keyId, sender.getUUID());
         message.send(
                 sender,
                 "treasuryapi.government.reissue.success",
@@ -90,21 +90,21 @@ public class GovernmentKeyHandler {
                 updated.getToken());
     }
 
-    public void doRevoke(Player sender, int keyId) {
+    public void doRevoke(ServerPlayer sender, int keyId) {
         ApiKey key = apiKeyService.getKey(keyId);
         if (key == null || key.getKeyType() != KeyType.GOVERNMENT) {
             message.send(sender, "treasuryapi.government.revoke.not-found");
             return;
         }
-        if (!key.getOwnerUuid().equals(sender.getUniqueId())) {
+        if (!key.getOwnerUuid().equals(sender.getUUID())) {
             message.send(sender, "treasuryapi.government.revoke.no-access");
             return;
         }
-        apiKeyService.revokeKey(keyId, sender.getUniqueId());
+        apiKeyService.revokeKey(keyId, sender.getUUID());
         message.send(sender, "treasuryapi.government.revoke.success", "keyId", String.valueOf(keyId));
     }
 
-    private boolean requireEnabled(Player sender) {
+    private boolean requireEnabled(ServerPlayer sender) {
         if (flags.isEnabled("treasury.government_api_keys")) return true;
         message.send(sender, "treasuryapi.government.disabled");
         return false;

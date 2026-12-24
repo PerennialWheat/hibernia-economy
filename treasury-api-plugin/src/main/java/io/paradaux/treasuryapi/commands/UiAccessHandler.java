@@ -8,8 +8,8 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasuryapi.services.ExplorerUiService;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Thin command layer for the explorer-UI access commands: {@code /treasuryapi ui
@@ -34,16 +34,16 @@ public class UiAccessHandler {
         this.treasury = treasury;
     }
 
-    public void doRecover(Player player, String code, boolean confirmed) {
+    public void doRecover(ServerPlayer player, String code, boolean confirmed) {
         if (!confirmed) {
             message.send(player, "treasuryapi.ui.recover.confirm");
             return;
         }
-        service.approveRecovery(player.getUniqueId(), code);
+        service.approveRecovery(player.getUUID(), code);
         message.send(player, "treasuryapi.ui.recover.success");
     }
 
-    public void doResetPassword(Player player, boolean confirmed) {
+    public void doResetPassword(ServerPlayer player, boolean confirmed) {
         message.send(player, "treasuryapi.ui.reset.browser");
     }
 
@@ -52,19 +52,20 @@ public class UiAccessHandler {
      * group memberships now, instead of waiting for the cron. The service throws a
      * semantic exception when syncing is unavailable or fails.
      */
-    public void doSelfSync(Player player) {
-        service.selfSync(player.getUniqueId());
+    public void doSelfSync(ServerPlayer player) {
+        service.selfSync(player.getUUID());
         message.send(player, "treasuryapi.ui.sync.done");
     }
 
-    public void doUserAdd(CommandSender sender, String role, String playerName) {
+    public void doUserAdd(CommandSourceStack sender, String role, String playerName) {
         UUID targetUuid = requireSeenPlayer(playerName);
-        UUID by = (sender instanceof Player p) ? p.getUniqueId() : null;
+        ServerPlayer player = sender.getPlayer();
+        UUID by = player != null ? player.getUUID() : null;
         String granted = service.grantRole(targetUuid, role, by);
         message.send(sender, "treasuryapi.ui.user.added", "role", granted, "player", playerName);
     }
 
-    public void doUserRemove(CommandSender sender, String role, String playerName) {
+    public void doUserRemove(CommandSourceStack sender, String role, String playerName) {
         UUID target = requireSeenPlayer(playerName);
         if (service.revokeRole(target, role)) {
             message.send(
@@ -85,7 +86,7 @@ public class UiAccessHandler {
         }
     }
 
-    public void doUserList(CommandSender sender, String playerName) {
+    public void doUserList(CommandSourceStack sender, String playerName) {
         UUID target = requireSeenPlayer(playerName);
         List<String> roles = service.listRoles(target);
         if (roles.isEmpty()) {
@@ -95,8 +96,8 @@ public class UiAccessHandler {
         }
     }
 
-    public void doLink(Player sender, String code) {
-        ExplorerUiService.LinkOutcome outcome = service.redeemLinkCode(code, sender.getUniqueId(), sender.getName());
+    public void doLink(ServerPlayer sender, String code) {
+        ExplorerUiService.LinkOutcome outcome = service.redeemLinkCode(code, sender.getUUID(), sender.getGameProfile().getName());
         if (outcome == ExplorerUiService.LinkOutcome.LINKED_KEYCLOAK_PENDING) {
             message.send(sender, "treasuryapi.ui.link.partial");
         } else {

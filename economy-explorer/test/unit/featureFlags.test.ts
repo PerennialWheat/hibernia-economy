@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FeatureFlagSnapshot, FeatureFlagCache } from '@/lib/featureFlagSnapshot';
 
-const cases = readFileSync('../common/src/test/resources/feature-flags.tsv', 'utf8').trim().split('\n').filter(line => !line.startsWith('#')).map(line => line.split('\t'));
+const cases = readFileSync('../common/src/test/resources/feature-flags.tsv', 'utf8').trim().split(/\r?\n/).filter(line => !line.startsWith('#')).map(line => line.trim().split('\t'));
 afterEach(() => vi.useRealTimers());
 describe('shared Java/TypeScript flag contract', () => {
   it.each(cases)('%s value %s age %s → %s', (key, enabled, age, expected) => {

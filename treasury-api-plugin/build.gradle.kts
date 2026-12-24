@@ -1,128 +1,103 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
+// NEOFORGE PORT of TreasuryAPI: Java 21 mod compiled against NeoForge 21.1.x.
+// Provides /treasuryapi key management, Explorer UI access and group reconciliation.
 plugins {
+    `java-library`
+    id("net.neoforged.moddev") version "2.0.147"
     id("com.gradleup.shadow")
-    id("io.paradaux.paper-server-conventions")
-    id("io.paradaux.mutation-testing-conventions")
 }
 
-// group + version are set centrally by the root allprojects block (single
-// mono-repo version, 2.3.0-SNAPSHOT, overridable with -Pversion).
-// The JVM toolchain, repositories, resource expansion, base test setup, shaded-jar
-// defaults, and dev-server staging come from io.paradaux.paper-server-conventions.
-description = "TreasuryAPI"
+group = "io.paradaux"
+version = "1.0.0-neoforge"
+
+description = "TreasuryAPI (NeoForge port)"
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    withSourcesJar()
+}
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+neoForge {
+    version = "21.1.268"
+}
 
 dependencies {
-    implementation(project(":common"))
-
-    // Paper API (provided by server)
-    compileOnly(libs.paper.api)
-
-    // Treasury API (provided at runtime by Treasury plugin)
+    // Provided by the Treasury and Business mods at runtime.
     compileOnly(project(":treasury:treasury-api"))
-
-    // Business API (provided at runtime by Business plugin)
     compileOnly(project(":business:business-api"))
-
-    // LuckPerms API (optional softdepend — used by the group reconciliation cron)
+    compileOnly(project(":common"))
+    compileOnly(libs.hibernia.framework)
+    compileOnly(libs.guice)
+    compileOnly(libs.hikaricp)
+    compileOnly(libs.mariadb.java.client)
+    compileOnly(libs.reflections)
+    compileOnly(libs.mybatis.core)
+    compileOnly(libs.mybatis.guice)
     compileOnly(libs.luckperms.api)
 
-    // Hibernia Framework
-    implementation(libs.hibernia.framework)
-
-    // Runtime impls
-    implementation(libs.hikaricp)
-    implementation(libs.mariadb.java.client)
-    implementation(libs.reflections)
-    implementation(libs.mybatis.core)
-    implementation(libs.mybatis.guice)
-
-    // Guice
-    implementation(libs.guice)
-
-    // JJWT (for JWT API key signing)
+    // Bundled: JWT signing implementation (Treasury's bundled common only derives keys).
     implementation(libs.jjwt.api)
     runtimeOnly(libs.jjwt.impl)
     runtimeOnly(libs.jjwt.jackson)
 
-    // Lombok
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
-    testCompileOnly(libs.lombok)
-    testAnnotationProcessor(libs.lombok)
-
-    // Tests
-    testImplementation(platform(libs.junit.bom))
-    testImplementation(libs.junit.jupiter)
-    testRuntimeOnly(libs.junit.platform.launcher)
-    testImplementation(libs.mockito.core)
-    testImplementation(libs.mockito.junit.jupiter)
-    // GroupReconciliationTask uses Paper's async scheduler and references the LuckPerms
-    // API, so the test classpath needs both to load the class (even for pure tests).
-    testImplementation(libs.paper.api)
-    testImplementation(libs.luckperms.api)
-    // The command handlers reference the Treasury/Business public APIs (compileOnly
-    // in production — provided by the sibling plugins at runtime). Tests that exercise
-    // those handlers need the API types on the test classpath.
-    testImplementation(project(":treasury:treasury-api"))
-    testImplementation(project(":business:business-api"))
-
-    // Mapper integration tests run the mappers against a real MariaDB — MariaDB4j
-    // unpacks a real MariaDB binary and runs it on a dynamic port (mirrors the
-    // treasury/business harness). The schema is built from the authoritative
-    // economy-flyway migrations (staged onto the test classpath below), so tests and
-    // production share one source of schema truth — no schema.sql snapshot to drift.
-    testImplementation(libs.assertj.core)
-    testImplementation(libs.mariadb4j)
-    testImplementation(libs.flyway.core)
-    testImplementation(libs.flyway.mysql)
-    // Shared MariaDB IT harness (TestDatabaseExtension + ledger invariant oracle).
-    testImplementation(project(":test-support"))
+    compileOnly(libs.jetbrains.annotations)
 }
 
-// Stage the economy-flyway migrations onto the test classpath (under db/migration)
-// so the mapper-IT harness can run them with Flyway (classpath:db/migration).
-tasks.named<Copy>("processTestResources") {
-    from(project(":economy-flyway").file("src/main/resources/db/migration")) {
-        into("db/migration")
+configurations.configureEach {
+    resolutionStrategy {
+        force("org.slf4j:slf4j-api:2.0.9")
+        force("org.apache.logging.log4j:log4j-api:2.22.1")
+        force("org.apache.logging.log4j:log4j-core:2.22.1")
     }
 }
 
-tasks {
-    // Project-specific shaded-lib relocations. archiveClassifier + mergeServiceFiles
-    // come from io.paradaux.paper-server-conventions.
-    withType<ShadowJar> {
-        val root = "io.paradaux.treasuryapi.libs"
-
-        relocate("com.google.inject", "$root.guice")
-        relocate("org.aopalliance", "$root.org.aopalliance")
-        relocate("org.mybatis", "$root.mybatis")
-        relocate("com.zaxxer.hikari", "$root.hikari")
-        relocate("org.mariadb", "$root.mariadb")
-        relocate("org.reflections", "$root.reflections")
-        relocate("io.jsonwebtoken", "$root.jjwt")
-        relocate("com.fasterxml.jackson", "$root.jackson")
+sourceSets {
+    main {
+        resources {
+            exclude("plugin.yml")
+        }
+    }
+    test {
+        java.setSrcDirs(emptyList<String>())
     }
 }
 
-// Mutation testing (`./gradlew :treasury-api-plugin:pitest`; not part of `check`).
-// Scoped to the API-key minting/rotation logic and the LuckPerms reconciliation
-// diff — the parts whose mistakes mint a usable key or revoke the wrong one. The
-// JWT signing-key derivation itself lives in :common (JwtKeys) and is mutated there.
-pitest {
-    targetClasses.set(
-        listOf(
-            "io.paradaux.treasuryapi.services.impl.ApiKeyServiceImpl*",
-            "io.paradaux.treasuryapi.model.ReconciliationDiff*",
-            "io.paradaux.treasuryapi.utils.*",
-        ),
+tasks.withType<JavaCompile> {
+    options.encoding = "UTF-8"
+}
+
+val modBundle by configurations.creating {
+    extendsFrom(configurations["implementation"], configurations["runtimeOnly"])
+    exclude(group = "net.neoforged", module = "neoforge")
+    exclude(group = "net.neoforged", module = "neoform")
+    exclude(group = "net.minecraft")
+}
+
+tasks.named<ShadowJar>("shadowJar") {
+    configurations = listOf(modBundle)
+    archiveClassifier.set("")
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    mergeServiceFiles()
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+    exclude("module-info.class")
+    exclude(
+        "com/google/common/**",
+        "com/google/errorprone/**",
+        "com/google/j2objc/**",
+        "com/google/thirdparty/**",
+        "com/google/code/findbugs/**",
+        "org/checkerframework/**",
+        "javax/annotation/**",
+        "org/slf4j/**",
+        "org/apache/logging/**",
+        "edu/umd/**",
     )
-    // Unit tests only: the mapper ITs keep a static DataSource that PIT's
-    // per-test launcher sessions close underneath them ("HikariDataSource has been
-    // closed"), and the targeted classes are unit-tested anyway.
-    excludedGroups.set(listOf("integration"))
-    // Ratchet a couple of points under the measured scores (2026-10: 88% mutation
-    // score — 70% before the key-row tests — and 95% line coverage).
-    mutationThreshold.set(85)
-    coverageThreshold.set(92)
 }

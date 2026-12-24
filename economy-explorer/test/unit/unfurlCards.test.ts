@@ -19,7 +19,7 @@ it('only unfurl cards import the unguarded market loaders', () => {
     .filter((f) => f !== join('lib', 'services', 'market.ts'))
     .filter((f) => /\bunguarded[A-Z]\w*/.test(readFileSync(join(ROOT, f), 'utf8')));
   expect(importers.length).toBeGreaterThan(0);
-  for (const file of importers) expect(relative(ROOT, join(ROOT, file))).toMatch(/^app\/.*\/opengraph-image\.tsx$/);
+  for (const file of importers) expect(relative(ROOT, join(ROOT, file)).replaceAll('\\', '/')).toMatch(/^app\/.*\/opengraph-image\.tsx$/);
 });
 
 // Every card the proxy serves anonymously must exist, or crawlers get a 404 image.

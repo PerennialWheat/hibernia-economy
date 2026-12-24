@@ -6,7 +6,7 @@ import com.google.inject.Singleton;
 import io.paradaux.hibernia.framework.commander.spi.ParameterResolver;
 import io.paradaux.business.services.FirmSuggestionCache;
 import io.paradaux.business.services.OnlineRosterCache;
-import org.bukkit.command.CommandSender;
+import net.minecraft.commands.CommandSourceStack;
 
 import java.util.List;
 import java.util.Optional;
@@ -39,12 +39,12 @@ public final class OnlineFirmNameResolver implements ParameterResolver<OnlineFir
     }
 
     @Override
-    public Optional<OnlineFirmName> resolve(String token, CommandSender sender) {
+    public Optional<OnlineFirmName> resolve(String token, CommandSourceStack sender) {
         return (token == null || token.isBlank()) ? Optional.empty() : Optional.of(new OnlineFirmName(token.trim()));
     }
 
     @Override
-    public List<String> suggestions(String prefix, CommandSender sender) {
+    public List<String> suggestions(String prefix, CommandSourceStack sender) {
         // Read the online roster from the service-managed, lock-free cache — never
         // Bukkit.getOnlinePlayers() (this runs off the main thread).
         return Suggestions.match(roster.onlineFirmNames(cache), prefix, 20);

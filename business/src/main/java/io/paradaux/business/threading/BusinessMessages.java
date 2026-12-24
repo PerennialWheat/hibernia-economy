@@ -4,10 +4,12 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.hibernia.framework.models.HiberniaPlayer;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.command.CommandSender;
 
 /** Render locales/placeholders and resolve recipients on the server thread. */
 @Singleton
@@ -21,7 +23,12 @@ public class BusinessMessages {
         this.mainThread = mainThread;
     }
 
-    public void send(CommandSender to, String key, Object... values) {
+    public void send(CommandSourceStack to, String key, Object... values) {
+        Object[] snapshot = values.clone();
+        mainThread.execute(() -> message.send(to, key, snapshot));
+    }
+
+    public void send(ServerPlayer to, String key, Object... values) {
         Object[] snapshot = values.clone();
         mainThread.execute(() -> message.send(to, key, snapshot));
     }
@@ -35,10 +42,14 @@ public class BusinessMessages {
         mainThread.execute(() -> message.send(to, key, snapshot));
     }
 
-    public void send(Collection<? extends CommandSender> to, String key, Object... values) {
-        var recipients = List.copyOf(to);
+    public void send(Collection<ServerPlayer> to, String key, Object... values) {
+        List<UUID> recipients = to.stream().map(ServerPlayer::getUUID).toList();
         Object[] snapshot = values.clone();
-        mainThread.execute(() -> message.send(recipients, key, snapshot));
+        mainThread.execute(() -> {
+            for (UUID recipient : recipients) {
+                message.send(recipient, key, snapshot);
+            }
+        });
     }
 
     public void broadcast(String key, Object... values) {

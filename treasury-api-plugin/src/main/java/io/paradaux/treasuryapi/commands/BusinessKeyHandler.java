@@ -9,7 +9,7 @@ import io.paradaux.treasuryapi.model.economy.ApiKey;
 import io.paradaux.treasuryapi.model.economy.KeyType;
 import io.paradaux.treasuryapi.services.ApiKeyService;
 import java.util.List;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 
 @Singleton
 public class BusinessKeyHandler {
@@ -25,25 +25,25 @@ public class BusinessKeyHandler {
         this.message = message;
     }
 
-    public void doIssue(Player sender, String firmName) {
+    public void doIssue(ServerPlayer sender, String firmName) {
         doIssue(sender, firmName, null);
     }
 
-    public void doIssue(Player sender, String firmName, Integer accountId) {
+    public void doIssue(ServerPlayer sender, String firmName, Integer accountId) {
         Firm firm = businessApi.firms().getFirm(firmName);
         if (firm == null) {
             message.send(sender, "treasuryapi.business.issue.firm-not-found");
             return;
         }
 
-        if (!businessApi.firms().isProprietor(firm.getFirmId(), sender.getUniqueId())) {
+        if (!businessApi.firms().isProprietor(firm.getFirmId(), sender.getUUID())) {
             message.send(sender, "treasuryapi.business.issue.no-access");
             return;
         }
 
         ApiKey key = accountId == null
-                ? apiKeyService.issueBusinessKey(firm.getFirmId(), sender.getUniqueId())
-                : apiKeyService.issueBusinessKey(firm.getFirmId(), accountId, sender.getUniqueId());
+                ? apiKeyService.issueBusinessKey(firm.getFirmId(), sender.getUUID())
+                : apiKeyService.issueBusinessKey(firm.getFirmId(), accountId, sender.getUUID());
         message.send(
                 sender,
                 "treasuryapi.business.issue.success",
@@ -59,8 +59,8 @@ public class BusinessKeyHandler {
                 key.getToken());
     }
 
-    public void doList(Player sender) {
-        List<ApiKey> keys = apiKeyService.listKeys(sender.getUniqueId(), KeyType.BUSINESS);
+    public void doList(ServerPlayer sender) {
+        List<ApiKey> keys = apiKeyService.listKeys(sender.getUUID(), KeyType.BUSINESS);
         if (keys.isEmpty()) {
             message.send(sender, "treasuryapi.business.list.empty");
             return;
@@ -83,8 +83,8 @@ public class BusinessKeyHandler {
         }
     }
 
-    public void doListAccess(Player sender) {
-        List<ApiKey> keys = apiKeyService.listBusinessKeysAccessibleByEmployee(sender.getUniqueId());
+    public void doListAccess(ServerPlayer sender) {
+        List<ApiKey> keys = apiKeyService.listBusinessKeysAccessibleByEmployee(sender.getUUID());
         if (keys.isEmpty()) {
             message.send(sender, "treasuryapi.business.list.access.empty");
             return;
@@ -107,7 +107,7 @@ public class BusinessKeyHandler {
         }
     }
 
-    public void doReissue(Player sender, int keyId) {
+    public void doReissue(ServerPlayer sender, int keyId) {
         ApiKey key = apiKeyService.getKey(keyId);
         if (key == null || key.getKeyType() != KeyType.BUSINESS) {
             message.send(sender, "treasuryapi.business.reissue.not-found");
@@ -126,7 +126,7 @@ public class BusinessKeyHandler {
         }
         // The service re-checks proprietorship as the authoritative boundary
         // (pa/0005); these handler branches are the fast path for a clear message.
-        ApiKey updated = apiKeyService.reissueKey(keyId, sender.getUniqueId());
+        ApiKey updated = apiKeyService.reissueKey(keyId, sender.getUUID());
         message.send(
                 sender,
                 "treasuryapi.business.reissue.success",
@@ -136,7 +136,7 @@ public class BusinessKeyHandler {
                 updated.getToken());
     }
 
-    public void doRevoke(Player sender, int keyId) {
+    public void doRevoke(ServerPlayer sender, int keyId) {
         ApiKey key = apiKeyService.getKey(keyId);
         if (key == null || key.getKeyType() != KeyType.BUSINESS) {
             message.send(sender, "treasuryapi.business.revoke.not-found");
@@ -146,7 +146,7 @@ public class BusinessKeyHandler {
             message.send(sender, "treasuryapi.business.revoke.no-access");
             return;
         }
-        apiKeyService.revokeKey(keyId, sender.getUniqueId());
+        apiKeyService.revokeKey(keyId, sender.getUUID());
         message.send(sender, "treasuryapi.business.revoke.success", "keyId", String.valueOf(keyId));
     }
 
@@ -160,7 +160,7 @@ public class BusinessKeyHandler {
     // CURRENT proprietorship of the key's firm — not on the individual who happened
     // to issue it. Otherwise, once the issuing proprietor leaves or transfers the
     // firm, no current proprietor can rotate or revoke the firm's own credential.
-    private boolean canManage(ApiKey key, Player sender) {
-        return key.getFirmId() != null && businessApi.firms().isProprietor(key.getFirmId(), sender.getUniqueId());
+    private boolean canManage(ApiKey key, ServerPlayer sender) {
+        return key.getFirmId() != null && businessApi.firms().isProprietor(key.getFirmId(), sender.getUUID());
     }
 }

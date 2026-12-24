@@ -2,11 +2,12 @@ package io.paradaux.business.services.impl;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
-import io.paradaux.business.Business;
 import io.paradaux.business.internal.model.FirmPlayer;
 import io.paradaux.business.services.FirmPlayerNameIndex;
 import io.paradaux.business.services.FirmPlayerService;
 import io.paradaux.common.cache.RefreshingCache;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -22,7 +23,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
-import org.bukkit.Bukkit;
+import java.util.logging.Logger;
 
 /**
  * Default {@link FirmPlayerNameIndex}. A snapshot of the most recently seen players (a name-sorted
@@ -53,12 +54,12 @@ public class FirmPlayerNameIndexImpl implements FirmPlayerNameIndex {
     private final Map<UUID, Entry> overlay = new ConcurrentHashMap<>();
 
     @Inject
-    public FirmPlayerNameIndexImpl(FirmPlayerService players, Business plugin) {
+    public FirmPlayerNameIndexImpl(FirmPlayerService players, HiberniaScheduler scheduler, HiberniaMod mod) {
         this(
                 players,
                 System::currentTimeMillis,
-                task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task),
-                e -> plugin.getLogger().log(Level.WARNING, "Could not refresh the player name index", e));
+                scheduler::runAsync,
+                e -> mod.logger().log(Level.WARNING, "Could not refresh the player name index", e));
     }
 
     public FirmPlayerNameIndexImpl(
