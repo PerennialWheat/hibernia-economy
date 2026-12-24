@@ -108,7 +108,7 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
             FROM RealtyRegion rr
             INNER JOIN Contract c ON c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
             INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
-            WHERE fc.titleHolderId = #{playerId}
+            WHERE fc.titleHolderPartyId = #{titleHolderPartyId}
             ORDER BY rr.worldGuardRegionId, rr.worldId, rr.realtyRegionId
             LIMIT #{limit} OFFSET #{offset}
             """)
@@ -117,7 +117,7 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class)
     })
-    @NotNull List<RealtyRegionEntity> selectRegionsByTitleHolder(@Param("playerId") @NotNull UUID playerId,
+    @NotNull List<RealtyRegionEntity> selectRegionsByTitleHolder(@Param("titleHolderPartyId") int titleHolderPartyId,
                                                                  @Param("limit") int limit,
                                                                  @Param("offset") int offset);
 
@@ -184,9 +184,25 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
             FROM RealtyRegion rr
             INNER JOIN Contract c ON c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
             INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
-            WHERE fc.titleHolderId = #{playerId}
+            WHERE fc.titleHolderPartyId = #{titleHolderPartyId}
             """)
-    int countRegionsByTitleHolder(@Param("playerId") @NotNull UUID playerId);
+    int countRegionsByTitleHolder(@Param("titleHolderPartyId") int titleHolderPartyId);
+
+    @Override
+    @Select("""
+            SELECT COUNT(*)
+            FROM (SELECT ap.partyId
+                  FROM AccountParty ap
+                  WHERE ap.accountId = #{accountId}
+                  UNION ALL
+                  SELECT gp.partyId
+                  FROM GroupParty gp
+                  INNER JOIN AccountParty ap ON ap.partyId = gp.accountPartyId
+                  WHERE ap.accountId = #{accountId}) wallet
+            INNER JOIN FreeholdContract fc ON fc.titleHolderPartyId = wallet.partyId
+            INNER JOIN Contract c ON c.contractId = fc.freeholdContractId AND c.contractType = 'freehold'
+            """)
+    int countRegionsByTitleHolderAccount(@Param("accountId") int accountId);
 
     @Override
     @Select("""
@@ -214,7 +230,8 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
             FROM RealtyRegion rr
             INNER JOIN Contract c ON c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
             INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
-            WHERE fc.titleHolderId = #{playerId}
+            INNER JOIN PersonalParty pp ON pp.partyId = fc.titleHolderPartyId
+            WHERE pp.playerUuid = #{playerId}
             """)
     @NotNull List<String> selectRegionNamesByTitleHolder(@Param("playerId") @NotNull UUID playerId);
 
@@ -307,7 +324,7 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
     @Select("""
             SELECT rr.realtyRegionId, rr.worldGuardRegionId, rr.worldId,
                    CASE
-                       WHEN fc.freeholdContractId IS NOT NULL AND fc.titleHolderId IS NOT NULL THEN 'SOLD'
+                       WHEN fc.freeholdContractId IS NOT NULL AND fc.titleHolderPartyId IS NOT NULL THEN 'SOLD'
                        WHEN fc.freeholdContractId IS NOT NULL THEN 'FOR_SALE'
                        WHEN lc.leaseholdContractId IS NOT NULL AND lc.tenantId IS NOT NULL THEN 'LEASED'
                        WHEN lc.leaseholdContractId IS NOT NULL THEN 'FOR_LEASE'
@@ -335,7 +352,7 @@ public interface MariaRealtyRegionMapper extends RealtyRegionMapper {
     @Select("""
             SELECT rr.realtyRegionId, rr.worldGuardRegionId, rr.worldId,
                    CASE
-                       WHEN fc.freeholdContractId IS NOT NULL AND fc.titleHolderId IS NOT NULL THEN 'SOLD'
+                       WHEN fc.freeholdContractId IS NOT NULL AND fc.titleHolderPartyId IS NOT NULL THEN 'SOLD'
                        WHEN fc.freeholdContractId IS NOT NULL THEN 'FOR_SALE'
                        WHEN lc.leaseholdContractId IS NOT NULL AND lc.tenantId IS NOT NULL THEN 'LEASED'
                        WHEN lc.leaseholdContractId IS NOT NULL THEN 'FOR_LEASE'

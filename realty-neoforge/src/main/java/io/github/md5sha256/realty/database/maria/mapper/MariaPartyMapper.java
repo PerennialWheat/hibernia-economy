@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.database.maria.mapper;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import io.github.md5sha256.realty.database.mapper.PartyMapper;
 import org.apache.ibatis.annotations.Arg;
@@ -250,21 +251,40 @@ public interface MariaPartyMapper extends PartyMapper {
     @Override
     @Select("""
             SELECT (SELECT COUNT(*) FROM LeaseholdContract WHERE landlordPartyId = #{partyId})
-                 + (SELECT COUNT(*) FROM FreeholdContract WHERE authorityPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContract WHERE authorityPartyId = #{partyId}
+                        OR titleHolderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractBid WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractBidPayment WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOffer WHERE offererPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOfferPayment WHERE offererPartyId = #{partyId})
             """)
     int countContractsNaming(@Param("partyId") int partyId);
 
     @Override
     @Select("""
             SELECT (SELECT COUNT(*) FROM LeaseholdHistory WHERE landlordPartyId = #{partyId})
-                 + (SELECT COUNT(*) FROM FreeholdHistory WHERE authorityPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdHistory WHERE authorityPartyId = #{partyId}
+                        OR buyerPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM SaleFee WHERE buyerPartyId = #{partyId}
+                        OR recipientPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM PendingRefund WHERE buyerPartyId = #{partyId})
             """)
     int countHistoryNaming(@Param("partyId") int partyId);
+
+    @Override
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM FreeholdContractBidPayment WHERE bidderPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM FreeholdContractOfferPayment WHERE offererPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM PendingRefund WHERE buyerPartyId = #{partyId})
+                 + (SELECT COUNT(*) FROM SaleFee WHERE recipientPartyId = #{partyId} AND status <> 'paid')
+            """)
+    int countMoneyMoving(@Param("partyId") int partyId);
 
     @Select("""
             SELECT gp.partyId, gp.groupName, ga.accountId AS groupAccountId, ga.accountKind AS groupAccountKind,
                    (SELECT COUNT(*) FROM LeaseholdContract lc WHERE lc.landlordPartyId = gp.partyId)
-                 + (SELECT COUNT(*) FROM FreeholdContract fc WHERE fc.authorityPartyId = gp.partyId)
+                 + (SELECT COUNT(*) FROM FreeholdContract fc WHERE fc.authorityPartyId = gp.partyId
+                        OR fc.titleHolderPartyId = gp.partyId)
                    AS contractCount
             FROM GroupParty gp
             JOIN AccountParty ga ON ga.partyId = gp.accountPartyId
@@ -283,4 +303,76 @@ public interface MariaPartyMapper extends PartyMapper {
     default @NotNull List<GroupMapping> selectGroupMappings() {
         return selectGroupMappingRows().stream().map(GroupMappingRow::toGroupMapping).toList();
     }
+
+    // The bids of an ended auction are history; those of a running one can still win.
+    @Override
+    @Select("""
+            SELECT ap.accountId, ap.accountKind
+            FROM AccountParty ap
+            WHERE ap.accountKind = 'BUSINESS'
+            AND (EXISTS (SELECT 1 FROM FreeholdContract fc WHERE fc.titleHolderPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM FreeholdContract fc WHERE fc.authorityPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM LeaseholdContract lc WHERE lc.landlordPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM AuthorityLevy al WHERE al.authorityPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM RegionFee rf WHERE rf.recipientPartyId = ap.partyId)
+                OR EXISTS (SELECT 1
+                           FROM FreeholdContractBid scb
+                           INNER JOIN FreeholdContractAuction sca
+                               ON sca.freeholdContractAuctionId = scb.freeholdContractAuctionId
+                           WHERE scb.bidderPartyId = ap.partyId AND sca.ended = FALSE)
+                OR EXISTS (SELECT 1 FROM FreeholdContractBidPayment scbp WHERE scbp.bidderPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM FreeholdContractOffer sco WHERE sco.offererPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM FreeholdContractOfferPayment scop WHERE scop.offererPartyId = ap.partyId)
+                OR EXISTS (SELECT 1 FROM SaleFee sf WHERE sf.recipientPartyId = ap.partyId AND sf.status <> 'paid')
+                OR EXISTS (SELECT 1 FROM PendingRefund pr WHERE pr.buyerPartyId = ap.partyId))
+            UNION
+            SELECT pa.accountId, pa.accountKind
+            FROM PlotAccess pa
+            WHERE pa.accountKind = 'BUSINESS'
+            ORDER BY accountId
+            """)
+    @ConstructorArgs({
+            @Arg(column = "accountId", javaType = int.class, id = true),
+            @Arg(column = "accountKind", javaType = AccountKind.class)
+    })
+    @NotNull List<Party.Account> selectBusinessAccountsInUse();
+
+    @Override
+    @Select("""
+            SELECT rr.worldGuardRegionId, rr.worldId
+            FROM RealtyRegion rr
+            WHERE EXISTS (SELECT 1
+                          FROM Contract c
+                          INNER JOIN FreeholdContract fc ON fc.freeholdContractId = c.contractId
+                          WHERE c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'freehold'
+                          AND #{partyId} IN (fc.titleHolderPartyId, fc.authorityPartyId))
+            OR EXISTS (SELECT 1
+                       FROM Contract c
+                       INNER JOIN LeaseholdContract lc ON lc.leaseholdContractId = c.contractId
+                       WHERE c.realtyRegionId = rr.realtyRegionId AND c.contractType = 'leasehold'
+                       AND lc.landlordPartyId = #{partyId})
+            OR EXISTS (SELECT 1 FROM RegionFee rf
+                       WHERE rf.realtyRegionId = rr.realtyRegionId AND rf.recipientPartyId = #{partyId})
+            OR EXISTS (SELECT 1
+                       FROM FreeholdContractBid scb
+                       INNER JOIN FreeholdContractAuction sca
+                           ON sca.freeholdContractAuctionId = scb.freeholdContractAuctionId
+                       WHERE sca.realtyRegionId = rr.realtyRegionId AND sca.ended = FALSE
+                       AND scb.bidderPartyId = #{partyId})
+            OR EXISTS (SELECT 1 FROM FreeholdContractBidPayment scbp
+                       WHERE scbp.realtyRegionId = rr.realtyRegionId AND scbp.bidderPartyId = #{partyId})
+            OR EXISTS (SELECT 1 FROM FreeholdContractOffer sco
+                       WHERE sco.realtyRegionId = rr.realtyRegionId AND sco.offererPartyId = #{partyId})
+            OR EXISTS (SELECT 1 FROM FreeholdContractOfferPayment scop
+                       WHERE scop.realtyRegionId = rr.realtyRegionId AND scop.offererPartyId = #{partyId})
+            OR EXISTS (SELECT 1 FROM PlotAccess pa
+                       WHERE pa.realtyRegionId = rr.realtyRegionId AND pa.accountId = #{accountId})
+            ORDER BY rr.realtyRegionId
+            """)
+    @ConstructorArgs({
+            @Arg(column = "worldGuardRegionId", javaType = String.class, id = true),
+            @Arg(column = "worldId", javaType = UUID.class, id = true)
+    })
+    @NotNull List<RealtyBackend.RegionRef> selectRegionsNaming(@Param("partyId") @Nullable Integer partyId,
+                                                               @Param("accountId") int accountId);
 }

@@ -2,6 +2,7 @@ package io.github.md5sha256.realty.database.mapper;
 
 import io.github.md5sha256.realty.api.AccountKind;
 import io.github.md5sha256.realty.api.Party;
+import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -54,12 +55,34 @@ public interface PartyMapper {
 
     int deleteGroup(int partyId);
 
-    /** How many leasehold and freehold contracts name the party as their landlord or authority. */
+    /**
+     * How many contracts, bids, offers and their payments name the party: as landlord, authority,
+     * titleholder, bidder or offerer.
+     */
     int countContractsNaming(int partyId);
 
-    /** How many leasehold and freehold history entries name the party as their landlord or authority. */
+    /** How many history entries, sale fee lines and pending refunds name the party. */
     int countHistoryNaming(int partyId);
+
+    /**
+     * How many payments, refunds and fee lines still to be settled name the party: the purchases it
+     * is paying for, the refunds it is owed, and the sale lines not yet paid to it.
+     */
+    int countMoneyMoving(int partyId);
 
     /** Every group that has an account, ordered by group name. */
     @NotNull List<GroupMapping> selectGroupMappings();
+
+    /**
+     * Every business account that something current names: a contract, an authority's levy, a standing
+     * fee, a purchase, a fee line or refund not yet paid, or an access entry. Ordered by account id.
+     */
+    @NotNull List<Party.Account> selectBusinessAccountsInUse();
+
+    /**
+     * Every region where a contract, a standing fee, a purchase or an access entry names the account.
+     *
+     * @param partyId the account's party, or {@code null} when it has none and only entries can name it
+     */
+    @NotNull List<RealtyBackend.RegionRef> selectRegionsNaming(@Nullable Integer partyId, int accountId);
 }

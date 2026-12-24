@@ -143,7 +143,7 @@ public final class EconomyService {
                 }
                 PaymentResult result = payout.amount() > 0
                         ? transfer(from.get(), payout.recipient(), payout.amount(),
-                        "Sale payout (" + payout.source() + "): " + payout.regionName(), payout.buyerId())
+                        "Sale payout (" + payout.source() + "): " + payout.regionName(), payout.placedBy())
                         : new PaymentResult.Success();
                 switch (result) {
                     case PaymentResult.Success ignored -> backend.markPayoutPaid(payout.id());
@@ -171,8 +171,8 @@ public final class EconomyService {
                 if (claimed.isEmpty()) {
                     continue;
                 }
-                PaymentResult result = transfer(from.get(), Party.personal(refund.buyerId()), refund.amount(),
-                        "Refund (" + refund.reason() + "): " + refund.regionName(), refund.buyerId());
+                PaymentResult result = transfer(from.get(), refund.buyer(), refund.amount(),
+                        "Refund (" + refund.reason() + "): " + refund.regionName(), refund.placedBy());
                 switch (result) {
                     case PaymentResult.Success ignored -> backend.markRefundPaid(refund.id());
                     case PaymentResult.Failure failure ->

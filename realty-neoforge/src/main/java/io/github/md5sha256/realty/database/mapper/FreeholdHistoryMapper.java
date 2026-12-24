@@ -13,7 +13,7 @@ public interface FreeholdHistoryMapper {
     int insert(@NotNull String worldGuardRegionId,
                @NotNull UUID worldId,
                @NotNull String eventType,
-               @Nullable UUID buyerId,
+               @Nullable Integer buyerPartyId,
                int authorityPartyId,
                double price);
 
@@ -24,7 +24,7 @@ public interface FreeholdHistoryMapper {
     int insertReturningId(@NotNull String worldGuardRegionId,
                           @NotNull UUID worldId,
                           @NotNull String eventType,
-                          @Nullable UUID buyerId,
+                          @Nullable Integer buyerPartyId,
                           int authorityPartyId,
                           double price);
 
@@ -33,6 +33,9 @@ public interface FreeholdHistoryMapper {
 
     @Nullable Double selectLastFreeholdPrice(@NotNull String worldGuardRegionId,
                                           @NotNull UUID worldId);
+
+    /** @return whether the title changed hands, by whatever means, in the last {@code seconds} */
+    boolean titleMovedWithin(@NotNull String worldGuardRegionId, @NotNull UUID worldId, long seconds);
 
     @NotNull List<FreeholdHistoryEntity> searchHistory(@NotNull String worldGuardRegionId,
                                                        @NotNull UUID worldId,

@@ -431,8 +431,8 @@ public final class RealtyCommands {
         return ActorContextFactory.forRegion(player, Permissions.isAdmin(source), backend, ref.id(), ref.worldId());
     }
 
-    private static Party sellerOf(@Nullable UUID titleHolderId, @NotNull Party authority) {
-        return titleHolderId != null ? Party.personal(titleHolderId) : authority;
+    private static Party sellerOf(@Nullable Party titleHolder, @NotNull Party authority) {
+        return titleHolder != null ? titleHolder : authority;
     }
 
     private static String fmt(double amount) {
@@ -554,8 +554,8 @@ public final class RealtyCommands {
         FreeholdContractEntity freehold = info.freehold();
         if (freehold != null) {
             Permissions.info(source, "Freehold: authority=" + realty.partyNames().display(freehold.authority())
-                    + ", titleHolder=" + (freehold.titleHolderId() == null ? "none"
-                    : realty.partyNames().playerName(freehold.titleHolderId()))
+                    + ", titleHolder=" + (freehold.titleHolderParty() == null ? "none"
+                    : realty.partyNames().display(freehold.titleHolderParty()))
                     + ", price=" + (freehold.price() == null ? "not for sale" : fmt(freehold.price()))
                     + ", acceptingOffers=" + freehold.acceptingOffers()
                     + (info.lastSoldPrice() != null ? ", lastSold=" + fmt(info.lastSoldPrice()) : ""));
@@ -579,7 +579,7 @@ public final class RealtyCommands {
             Permissions.info(source, "Auction: auctioneer=" + realty.partyNames().playerName(auction.auctioneerId())
                     + ", minBid=" + fmt(auction.minBid()) + ", minStep=" + fmt(auction.minStep())
                     + ", highestBid=" + (highest == null ? "none"
-                    : fmt(highest.bidAmount()) + " by " + realty.partyNames().playerName(highest.bidderId())));
+                    : fmt(highest.bidAmount()) + " by " + realty.partyNames().display(highest.bidder())));
         }
         return 1;
     }
@@ -710,7 +710,7 @@ public final class RealtyCommands {
         for (HistoryEntry entry : result.entries()) {
             if (entry instanceof HistoryEntry.Freehold freehold) {
                 Permissions.info(source, "- " + fmtTime(freehold.eventTime()) + " " + freehold.eventType()
-                        + " buyer=" + (freehold.buyerId() == null ? "-" : realty.partyNames().playerName(freehold.buyerId()))
+                        + " buyer=" + (freehold.buyer() == null ? "-" : realty.partyNames().display(freehold.buyer()))
                         + " price=" + fmt(freehold.price())
                         + " authority=" + realty.partyNames().display(freehold.authority()));
             } else if (entry instanceof HistoryEntry.Leasehold leasehold) {
@@ -798,7 +798,7 @@ public final class RealtyCommands {
         }
         boolean success;
         try {
-            success = backend.createFreehold(id, worldId, price, authority, null);
+            success = backend.createFreehold(id, worldId, price, authority, (Party) null);
         } catch (RuntimeException failure) {
             rollbackCreatedWorldGuard(createdWorldGuard, level, id);
             Permissions.error(source, "Could not register freehold: " + failure.getMessage());
@@ -1097,7 +1097,7 @@ public final class RealtyCommands {
                     RegionOps.updateChildLandlords(ref.level(), ref.id(), backend, newHolder);
                 }
                 Permissions.info(source, "Transferred '" + ref.id() + "' from "
-                        + (success.previousTitleHolder() == null ? "none" : realty.partyNames().playerName(success.previousTitleHolder()))
+                        + (success.previousTitleHolder() == null ? "none" : realty.partyNames().display(success.previousTitleHolder()))
                         + " to " + realty.partyNames().playerName(newHolder) + " and cleared its price.");
             }
             case RealtyBackend.SetTitleHolderResult.NoFreeholdContract ignored ->
@@ -1354,7 +1354,7 @@ public final class RealtyCommands {
                     RegionOps.syncOwner(ref.level(), ref.id(), newHolder);
                 }
                 Permissions.info(source, "Title holder of '" + ref.id() + "' changed from "
-                        + (success.previousTitleHolder() == null ? "none" : realty.partyNames().playerName(success.previousTitleHolder()))
+                        + (success.previousTitleHolder() == null ? "none" : realty.partyNames().display(success.previousTitleHolder()))
                         + " to " + (newHolder == null ? "none" : realty.partyNames().playerName(newHolder)) + ".");
             }
             case RealtyBackend.SetTitleHolderResult.NoFreeholdContract ignored ->
@@ -1445,6 +1445,8 @@ public final class RealtyCommands {
             return 0;
         }
         switch (result) {
+            case RealtyBackend.BuyResult.NotAuthorizedToSpend ignored ->
+                    Permissions.error(source, "You are not allowed to spend that account's money.");
             case RealtyBackend.BuyResult.Success success -> {
                 return completeBuy(source, player, backend, economy, ref, success);
             }
@@ -1466,13 +1468,13 @@ public final class RealtyCommands {
                             EconomyService economy, RegionOps.RegionRef ref, RealtyBackend.BuyResult.Success success) {
         UUID buyerId = player.getUUID();
         Party buyer = Party.personal(buyerId);
-        Party seller = sellerOf(success.titleHolderId(), success.authority());
+        Party seller = sellerOf(success.titleHolder(), success.authority());
         FeeQuote fees = success.fees();
         double owed = fees.buyerTotal();
         if (owed > 0) {
             double balance = economy.balance(buyer);
             if (balance + 0.0001 < owed) {
-                backend.rollbackBuy(ref.id(), ref.worldId(), buyerId, success);
+                backend.rollbackBuy(ref.id(), ref.worldId(), buyer, success);
                 Permissions.error(source, "Insufficient funds: you need " + fmt(owed) + " but have " + fmt(balance)
                         + ". The purchase was rolled back.");
                 return 0;
@@ -1491,7 +1493,7 @@ public final class RealtyCommands {
                 PaymentResult outcome = economy.transfer(buyer, payment.to(), payment.amount(), payment.memo(), buyerId);
                 if (outcome instanceof PaymentResult.Failure failure) {
                     reversePayments(economy, buyer, buyerId, ref.id(), made);
-                    backend.rollbackBuy(ref.id(), ref.worldId(), buyerId, success);
+                    backend.rollbackBuy(ref.id(), ref.worldId(), buyer, success);
                     Permissions.error(source, "Payment failed (" + failure.errorMessage()
                             + "); the purchase was rolled back.");
                     return 0;
@@ -1500,7 +1502,7 @@ public final class RealtyCommands {
             }
         }
         try {
-            backend.recordBuyFees(ref.id(), ref.worldId(), buyerId, seller, fees);
+            backend.recordBuyFees(ref.id(), ref.worldId(), buyer, buyerId, seller, fees);
         } catch (RuntimeException failure) {
             realty.logger().log(Level.SEVERE, "The buy of " + ref.id() + " by " + buyerId
                     + " was paid, but its fees could not be recorded", failure);
@@ -1714,6 +1716,8 @@ public final class RealtyCommands {
         ActorContext offerer = ActorContextFactory.forRegion(player, bypass, backend, ref.id(), ref.worldId());
         RealtyBackend.OfferResult result = backend.placeOffer(ref.id(), ref.worldId(), offerer, price, bypass);
         switch (result) {
+            case RealtyBackend.OfferResult.NotAuthorizedToSpend ignored ->
+                    Permissions.error(source, "You are not allowed to spend that account's money.");
             case RealtyBackend.OfferResult.Success ignored ->
                     Permissions.info(source, "Offer of " + fmt(price) + " placed on '" + ref.id() + "'.");
             case RealtyBackend.OfferResult.NoFreeholdContract ignored ->
@@ -1805,7 +1809,7 @@ public final class RealtyCommands {
         RealtyBackend.RejectOfferResult result = backend.rejectOffer(ref.id(), ref.worldId(), ctxActor, offererId);
         switch (result) {
             case RealtyBackend.RejectOfferResult.Success success ->
-                    Permissions.info(source, "Rejected " + realty.partyNames().playerName(success.offererId())
+                    Permissions.info(source, "Rejected " + realty.partyNames().display(success.offerer().party())
                             + "'s offer on '" + ref.id() + "'.");
             case RealtyBackend.RejectOfferResult.NotSanctioned ignored ->
                     Permissions.error(source, "Only the authority manager, title holder or a sanctioned auctioneer may reject offers on '" + ref.id() + "'.");
@@ -1833,6 +1837,8 @@ public final class RealtyCommands {
         }
         RealtyBackend.WithdrawOfferResult result = backend.withdrawOffer(ref.id(), ref.worldId(), player.getUUID());
         switch (result) {
+            case RealtyBackend.WithdrawOfferResult.NotAuthorizedToSpend ignored ->
+                    Permissions.error(source, "You are not allowed to spend that account's money.");
             case RealtyBackend.WithdrawOfferResult.Success ignored ->
                     Permissions.info(source, "Withdrew your offer on '" + ref.id() + "'.");
             case RealtyBackend.WithdrawOfferResult.NoOffer ignored ->
@@ -1897,7 +1903,7 @@ public final class RealtyCommands {
                     + ", title holder " + (listing.titleHolder() == null ? "none" : realty.partyNames().display(listing.titleHolder()))
                     + ", price " + (listing.price() == null ? "not for sale" : fmt(listing.price())) + "):");
             for (InboundOfferView offer : listing.offers()) {
-                Permissions.info(source, "- " + realty.partyNames().playerName(offer.offererId()) + ": " + fmt(offer.offerPrice())
+                Permissions.info(source, "- " + realty.partyNames().display(offer.offerer()) + ": " + fmt(offer.offerPrice())
                         + " placed " + fmtTime(offer.offerTime()) + (offer.accepted()
                         ? " [ACCEPTED; paid " + fmt(offer.currentPayment() == null ? 0 : offer.currentPayment())
                         + " by " + fmtTime(offer.paymentDeadline()) + "]" : " [open]"));
@@ -1920,7 +1926,7 @@ public final class RealtyCommands {
         }
         Permissions.info(source, "Offers on your regions (inbox): " + (inbound.isEmpty() ? "none" : inbound.size()));
         for (InboundOfferView offer : inbound) {
-            Permissions.info(source, "- " + realty.partyNames().playerName(offer.offererId()) + " on " + offer.worldGuardRegionId()
+            Permissions.info(source, "- " + realty.partyNames().display(offer.offerer()) + " on " + offer.worldGuardRegionId()
                     + ": " + fmt(offer.offerPrice()) + " placed " + fmtTime(offer.offerTime()) + (offer.accepted()
                     ? " [ACCEPTED; paid " + fmt(offer.currentPayment() == null ? 0 : offer.currentPayment())
                     + " by " + fmtTime(offer.paymentDeadline()) + "]" : " [open]"));
@@ -1960,13 +1966,15 @@ public final class RealtyCommands {
         if (auction) {
             RealtyBackend.PayBidResult result = backend.payBid(ref.id(), ref.worldId(), player.getUUID(), amount);
             switch (result) {
+                case RealtyBackend.PayBidResult.NotAuthorizedToSpend ignored ->
+                        Permissions.error(source, "You are not allowed to spend that account's money.");
                 case RealtyBackend.PayBidResult.Success success -> {
                     return settleInstalment(source, player, backend, economy, ref, true, amount, success.oldRules(),
-                            success.authority(), success.titleHolderId(), false, success.remaining());
+                            success.authority(), success.titleHolder(), false, success.remaining());
                 }
                 case RealtyBackend.PayBidResult.FullyPaid paid -> {
                     return settleInstalment(source, player, backend, economy, ref, true, amount, paid.oldRules(),
-                            paid.authority(), paid.titleHolderId(), true, 0);
+                            paid.authority(), paid.titleHolder(), true, 0);
                 }
                 case RealtyBackend.PayBidResult.NoPaymentRecord ignored ->
                         Permissions.error(source, "You have no winning bid payment due on '" + ref.id() + "'.");
@@ -1982,13 +1990,15 @@ public final class RealtyCommands {
         } else {
             RealtyBackend.PayOfferResult result = backend.payOffer(ref.id(), ref.worldId(), player.getUUID(), amount);
             switch (result) {
+                case RealtyBackend.PayOfferResult.NotAuthorizedToSpend ignored ->
+                        Permissions.error(source, "You are not allowed to spend that account's money.");
                 case RealtyBackend.PayOfferResult.Success success -> {
                     return settleInstalment(source, player, backend, economy, ref, false, amount, success.oldRules(),
-                            success.authority(), success.titleHolderId(), false, success.remaining());
+                            success.authority(), success.titleHolder(), false, success.remaining());
                 }
                 case RealtyBackend.PayOfferResult.FullyPaid paid -> {
                     return settleInstalment(source, player, backend, economy, ref, false, amount, paid.oldRules(),
-                            paid.authority(), paid.titleHolderId(), true, 0);
+                            paid.authority(), paid.titleHolder(), true, 0);
                 }
                 case RealtyBackend.PayOfferResult.NoPaymentRecord ignored ->
                         Permissions.error(source, "You have no accepted offer payment due on '" + ref.id() + "'.");
@@ -2007,13 +2017,13 @@ public final class RealtyCommands {
 
     private int settleInstalment(CommandSourceStack source, ServerPlayer player, RealtyBackend backend,
                                  EconomyService economy, RegionOps.RegionRef ref, boolean auction, double amount,
-                                 boolean oldRules, Party authority, @Nullable UUID titleHolderId, boolean fullyPaid,
+                                 boolean oldRules, Party authority, @Nullable Party titleHolder, boolean fullyPaid,
                                  double remaining) {
         UUID payerId = player.getUUID();
         Party payer = Party.personal(payerId);
         Party recipient;
         if (oldRules) {
-            recipient = sellerOf(titleHolderId, authority);
+            recipient = sellerOf(titleHolder, authority);
         } else {
             if (!economy.holdingUsable()) {
                 rollbackInstalment(backend, ref, auction, payerId, amount);
@@ -2044,8 +2054,8 @@ public final class RealtyCommands {
             return 0;
         }
         boolean confirmed = auction
-                ? backend.confirmPayBid(ref.id(), ref.worldId(), payerId, amount, oldRules)
-                : backend.confirmPayOffer(ref.id(), ref.worldId(), payerId, amount, oldRules);
+                ? backend.confirmPayBid(ref.id(), ref.worldId(), payer, payerId, amount, oldRules)
+                : backend.confirmPayOffer(ref.id(), ref.worldId(), payer, payerId, amount, oldRules);
         if (!confirmed) {
             Permissions.error(source, "Your payment of " + fmt(amount) + " was taken, but the sale ended before it could "
                     + "be recorded. " + (oldRules ? "The money went to the seller; an admin will settle it with you."
@@ -2058,8 +2068,8 @@ public final class RealtyCommands {
             return 1;
         }
         boolean finalized = auction
-                ? backend.finalizeBidPurchase(ref.id(), ref.worldId(), payerId)
-                : backend.finalizeOfferPurchase(ref.id(), ref.worldId(), payerId);
+                ? backend.finalizeBidPurchase(ref.id(), ref.worldId(), payer)
+                : backend.finalizeOfferPurchase(ref.id(), ref.worldId(), payer);
         if (!finalized) {
             Permissions.info(source, "Paid " + fmt(amount) + " in full for '" + ref.id()
                     + "'. The ownership transfer is pending and will be completed automatically; check /realty info "
@@ -2082,9 +2092,9 @@ public final class RealtyCommands {
                                            UUID payerId, double amount) {
         try {
             if (auction) {
-                backend.rollbackPayBid(ref.id(), ref.worldId(), payerId, amount);
+                backend.rollbackPayBid(ref.id(), ref.worldId(), Party.personal(payerId), amount);
             } else {
-                backend.rollbackPayOffer(ref.id(), ref.worldId(), payerId, amount);
+                backend.rollbackPayOffer(ref.id(), ref.worldId(), Party.personal(payerId), amount);
             }
         } catch (RuntimeException ignored) {
             // The pending instalment is reported as stuck by the backend; nothing more to do here.
@@ -2168,10 +2178,12 @@ public final class RealtyCommands {
         ActorContext bidder = ActorContextFactory.forRegion(player, bypass, backend, ref.id(), ref.worldId());
         RealtyBackend.BidResult result = backend.performBid(ref.id(), ref.worldId(), bidder, amount, bypass);
         switch (result) {
+            case RealtyBackend.BidResult.NotAuthorizedToSpend ignored ->
+                    Permissions.error(source, "You are not allowed to spend that account's money.");
             case RealtyBackend.BidResult.Success success ->
                     Permissions.info(source, "Bid of " + fmt(amount) + " placed on '" + ref.id() + "'."
-                            + (success.previousBidderId() != null
-                            ? " You outbid " + realty.partyNames().playerName(success.previousBidderId()) + "." : ""));
+                            + (success.previousBidder() != null
+                            ? " You outbid " + realty.partyNames().display(success.previousBidder().party()) + "." : ""));
             case RealtyBackend.BidResult.NoAuction ignored ->
                     Permissions.error(source, "No active auction on '" + ref.id() + "'.");
             case RealtyBackend.BidResult.IsOwner ignored ->
@@ -2206,13 +2218,13 @@ public final class RealtyCommands {
             return 1;
         }
         StringBuilder message = new StringBuilder("Cancelled the auction on '").append(ref.id()).append("'.");
-        if (!result.bidderIds().isEmpty()) {
+        if (!result.bidders().isEmpty()) {
             message.append(" Bidders: ");
-            for (int index = 0; index < result.bidderIds().size(); index++) {
+            for (int index = 0; index < result.bidders().size(); index++) {
                 if (index > 0) {
                     message.append(", ");
                 }
-                message.append(realty.partyNames().playerName(result.bidderIds().get(index)));
+                message.append(realty.partyNames().display(result.bidders().get(index).party()));
             }
             message.append('.');
         }
@@ -2235,7 +2247,7 @@ public final class RealtyCommands {
         for (RealtyBackend.ActiveAuction active : auctions) {
             String highest = active.highestBid() == null ? "none"
                     : fmt(active.highestBid().bidAmount()) + " by "
-                    + realty.partyNames().playerName(active.highestBid().bidderId());
+                    + realty.partyNames().display(active.highestBid().bidder());
             String timing = active.phase() == RealtyBackend.ActiveAuction.Phase.BIDDING
                     ? "bidding ends " + fmtInstant(active.biddingEndsAt())
                     : "payment due " + fmtInstant(active.paymentDeadline()) + " (paid " + fmt(active.amountPaid()) + ")";
@@ -2271,7 +2283,7 @@ public final class RealtyCommands {
         Permissions.info(source, "Bidding ends " + fmtTime(lastActivity.plusSeconds(auction.biddingDurationSeconds()))
                 + " unless outbid; payment deadline " + fmtTime(auction.paymentDeadline()));
         Permissions.info(source, "Highest bid: " + (highest == null ? "none"
-                : fmt(highest.bidAmount()) + " by " + realty.partyNames().playerName(highest.bidderId())
+                : fmt(highest.bidAmount()) + " by " + realty.partyNames().display(highest.bidder())
                 + " at " + fmtTime(highest.bidTime())));
         return 1;
     }
@@ -2356,6 +2368,8 @@ public final class RealtyCommands {
                     Permissions.info(source, "You are already an agent for '" + ref.id() + "'.");
             case RealtyBackend.AcceptAgentInviteResult.IsAuthority ignored ->
                     Permissions.error(source, "You act for the authority of '" + ref.id() + "', so you cannot be its agent.");
+            case RealtyBackend.AcceptAgentInviteResult.IsTitleHolder ignored ->
+                    Permissions.error(source, "You hold the title to '" + ref.id() + "', so you cannot be its agent.");
         }
         return 1;
     }

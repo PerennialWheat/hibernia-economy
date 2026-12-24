@@ -34,7 +34,7 @@ public interface RealtyRegionMapper {
      */
     @NotNull List<RealtyRegionEntity> selectPage(int limit, int offset);
 
-    @NotNull List<RealtyRegionEntity> selectRegionsByTitleHolder(@NotNull UUID playerId, int limit, int offset);
+    @NotNull List<RealtyRegionEntity> selectRegionsByTitleHolder(int titleHolderPartyId, int limit, int offset);
 
     @NotNull List<RealtyRegionEntity> selectRegionsByAuthority(int authorityPartyId, int limit, int offset);
 
@@ -42,7 +42,10 @@ public interface RealtyRegionMapper {
 
     @NotNull List<RealtyRegionEntity> selectRegionsByTenant(@NotNull UUID playerId, int limit, int offset);
 
-    int countRegionsByTitleHolder(@NotNull UUID playerId);
+    int countRegionsByTitleHolder(int titleHolderPartyId);
+
+    /** Counts the freeholds held by the account and by every group mapped to it: those one wallet holds. */
+    int countRegionsByTitleHolderAccount(int accountId);
 
     int countRegionsByAuthority(int authorityPartyId);
 

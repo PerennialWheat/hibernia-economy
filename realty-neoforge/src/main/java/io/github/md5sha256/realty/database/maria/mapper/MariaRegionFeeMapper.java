@@ -11,6 +11,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -99,10 +100,12 @@ public interface MariaRegionFeeMapper extends RegionFeeMapper {
             SET approved = FALSE
             WHERE realtyRegionId = #{realtyRegionId}
             AND side = 'SELLER'
-            AND setBy <> #{keep}
+            AND recipientPartyId <> #{newHolderPartyId}
+            AND (#{newHolderPlayer} IS NULL OR setBy <> #{newHolderPlayer})
             """)
-    int unapproveSellerFeesNotSetBy(@Param("realtyRegionId") int realtyRegionId,
-                                    @Param("keep") @NotNull UUID keep);
+    int unapproveSellerFees(@Param("realtyRegionId") int realtyRegionId,
+                            @Param("newHolderPartyId") int newHolderPartyId,
+                            @Param("newHolderPlayer") @Nullable UUID newHolderPlayer);
 
     @Override
     @Delete("""
@@ -124,4 +127,25 @@ public interface MariaRegionFeeMapper extends RegionFeeMapper {
     int unapproveSellerFeesNotOfRole(@Param("realtyRegionId") int realtyRegionId,
                                      @Param("keepRole") @NotNull String keepRole);
 
+    @Override
+    @Delete("""
+            DELETE mine
+            FROM RegionFee mine
+            INNER JOIN RegionFee theirs ON theirs.realtyRegionId = mine.realtyRegionId
+            WHERE mine.realtyRegionId = #{realtyRegionId}
+            AND mine.recipientPartyId = #{fromPartyId}
+            AND theirs.recipientPartyId = #{toPartyId}
+            """)
+    int deleteWhereBothPaid(@Param("realtyRegionId") int realtyRegionId, @Param("fromPartyId") int fromPartyId,
+                            @Param("toPartyId") int toPartyId);
+
+    @Override
+    @Update("""
+            UPDATE RegionFee
+            SET recipientPartyId = #{toPartyId}
+            WHERE realtyRegionId = #{realtyRegionId}
+            AND recipientPartyId = #{fromPartyId}
+            """)
+    int updateRecipient(@Param("realtyRegionId") int realtyRegionId, @Param("fromPartyId") int fromPartyId,
+                        @Param("toPartyId") int toPartyId);
 }

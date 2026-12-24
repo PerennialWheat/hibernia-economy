@@ -39,8 +39,8 @@ declares `treasury` as required and `business`, `worldguard`, `worldedit`, `luck
 soft dependencies.
 
 On first start Realty creates `config/realty/config.yml` from the bundled template and copies the
-24 backend SQL migrations from the jar into `config/realty/migrations/` (existing files are left
-alone). It then migrates the MariaDB schema (`schema_version` table, migrations V1–V24) and starts
+25 backend SQL migrations from the jar into `config/realty/migrations/` (existing files are left
+alone). It then migrates the MariaDB schema (`schema_version` table, migrations V1–V25) and starts
 the backend.
 
 ```yaml
@@ -105,7 +105,8 @@ session on the database server's SYSTEM zone (which matches on the test server).
   `io.paradaux.business.Business.api()`, only loaded when Business is present), `PartyNames`,
   `ActorContextFactory`, `Permissions`, `WorldGuardBridge`, `WorldEditBridge`, `RegionOps`,
   `EconomyService`, `Sweeper`, `RealtyCommands`.
-- `src/main/resources/sql/migrations/` — the 24 migration SQL files bundled in the jar.
+- `src/main/resources/sql/migrations/` — the 25 migration SQL files bundled in the jar (synced with
+  Realty 2.7.0, including V25 titleholder/buyer parties).
 - `src/main/resources/config.yml` — config template.
 - `src/main/resources/META-INF/neoforge.mods.toml` — mod metadata and dependencies.
 
@@ -183,6 +184,12 @@ session on the database server's SYSTEM zone (which matches on the test server).
   subregion commands, renames, schematics, cleanup commands, dialogs/GUIs, property tax, player
   notifications, PlaceholderAPI/chat adapters, REST/query service, and bidder bans for unpaid
   auctions are not ported.
+- **Realty 2.7.0 party features in the backend but not yet exposed by NeoForge commands**: the
+  copied backend/API and V25 migration support account/group titleholders, buying/bidding/offering
+  as a party (`--as`), plot access entries and firm-closure succession. The NeoForge commands still
+  run personal buy/bid/offer/payment flows and restrict `set titleholder` to players; `/realty sync`
+  and the `access` command group, account-holder property tax and party notifications are not ported
+  yet. Existing data and personal flows remain compatible.
 - **Synchronous commands**: command handlers run on the server thread and call MariaDB/Treasury
   inline; fine for a test server but heavy load will cause tick stalls. The settlement sweep runs
   off-thread.
@@ -210,8 +217,9 @@ session on the database server's SYSTEM zone (which matches on the test server).
 - `.\gradlew.bat build` succeeds with JDK 21; `build/libs/realty-1.0.0-neoforge.jar` (~4.3 MB) has
   `META-INF/neoforge.mods.toml`, `config.yml`, `sql/migrations/*`, relocated third-party packages,
   and highest class file major version 65 (Java 21).
-- A standalone harness run against the test MariaDB (`127.0.0.1:3306/treasury`) using the built
-  shaded jar applied migrations V1–V24 with the default JDBC URL (no `forceConnectionTimeZoneToSession`),
+- A standalone harness run against the test MariaDB (`127.0.0.1:3306/treasury`) using an earlier
+  shaded jar applied migrations V1–V24 with the default JDBC URL (no `forceConnectionTimeZoneToSession`);
+  the current build compiles and packages the Realty 2.7.0 backend with V25 (live re-test pending),
   then exercised createFreehold/createLeasehold, setPrice, rent/renew/unrent, offers
   (toggle/place/accept/pay/confirm/finalize), payout listing, listing queries and deleteRegion; all
   passed and self-test rows were cleaned up.

@@ -18,7 +18,7 @@ import java.util.UUID;
 public interface PendingRefundMapper {
 
     /** @return the new refund's {@code pendingRefundId} */
-    int insert(@NotNull UUID buyerId, double amount, @NotNull String regionName,
+    int insert(int buyerPartyId, @NotNull UUID placedBy, double amount, @NotNull String regionName,
                @Nullable UUID worldId, @NotNull String reason);
 
     /**
@@ -51,4 +51,11 @@ public interface PendingRefundMapper {
     /** Records a failed payout: the refund returns to {@code pending}, with one more attempt counted. */
     int markFailed(int pendingRefundId, @NotNull String error);
 
+    /**
+     * Owes every refund waiting for {@code fromPartyId} to {@code toPartyId}, with its attempts counted
+     * afresh. A refund being paid is left alone, as its transfer may be under way.
+     *
+     * @param toPlayer who is told when it is paid
+     */
+    int updatePendingBuyer(int fromPartyId, int toPartyId, @NotNull UUID toPlayer);
 }

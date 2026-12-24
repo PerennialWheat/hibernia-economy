@@ -71,33 +71,34 @@ public final class Sweeper {
         PartyNames names = realty.partyNames();
 
         for (RealtyBackend.ExpiredBiddingAuction expired : backend.clearExpiredBiddingAuctions()) {
-            if (expired.winnerId() != null) {
+            if (expired.winner() != null) {
                 logger.info("Auction for region '" + expired.worldGuardRegionId() + "' ended: winner "
-                        + names.playerName(expired.winnerId()) + " owes "
+                        + names.display(expired.winner().party()) + " owes "
                         + EconomyService.format(expired.totalDue()) + " by " + expired.paymentDeadline() + ".");
             } else {
                 logger.info("Auction for region '" + expired.worldGuardRegionId() + "' ended with no bids.");
             }
         }
         for (RealtyBackend.ExpiredBidPayment expired : backend.clearExpiredBidPayments()) {
-            logger.info("Auction payment by " + names.playerName(expired.bidderId()) + " for region '"
+            logger.info("Auction payment by " + names.display(expired.bidder().party()) + " for region '"
                     + expired.regionId() + "' expired" + (expired.refundAmount() > 0
                     ? "; refund of " + EconomyService.format(expired.refundAmount()) + " is owed." : "."));
         }
         for (RealtyBackend.ExpiredOfferPayment expired : backend.clearExpiredOfferPayments()) {
-            logger.info("Offer payment by " + names.playerName(expired.offererId()) + " for region '"
+            logger.info("Offer payment by " + names.display(expired.offerer().party()) + " for region '"
                     + expired.regionId() + "' expired" + (expired.refundAmount() > 0
                     ? "; refund of " + EconomyService.format(expired.refundAmount()) + " is owed." : "."));
         }
         for (RealtyBackend.PendingFinalize pending : backend.listFullyPaidUnfinalized()) {
             try {
                 boolean applied = pending.kind() == RealtyBackend.PendingFinalize.Kind.BID
-                        ? backend.finalizeBidPurchase(pending.regionId(), pending.worldId(), pending.buyerId())
-                        : backend.finalizeOfferPurchase(pending.regionId(), pending.worldId(), pending.buyerId());
+                        ? backend.finalizeBidPurchase(pending.regionId(), pending.worldId(), pending.buyer())
+                        : backend.finalizeOfferPurchase(pending.regionId(), pending.worldId(), pending.buyer());
                 if (applied) {
                     logger.info("Finished pending " + pending.kind().name().toLowerCase() + " sale of region '"
-                            + pending.regionId() + "' to " + names.playerName(pending.buyerId()) + ".");
-                    applyOwnerOnServerThread(server, pending.worldId(), pending.regionId(), pending.buyerId());
+                            + pending.regionId() + "' to " + names.display(pending.buyer()) + ".");
+                    applyOwnerOnServerThread(server, pending.worldId(), pending.regionId(),
+                            Party.playerUuidOf(pending.buyer()).orElse(pending.placedBy()));
                 }
             } catch (RuntimeException failure) {
                 logger.log(Level.WARNING, "Could not finish the pending sale of region '" + pending.regionId()

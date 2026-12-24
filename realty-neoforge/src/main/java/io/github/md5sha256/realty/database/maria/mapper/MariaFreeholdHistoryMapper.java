@@ -23,13 +23,13 @@ public interface MariaFreeholdHistoryMapper extends FreeholdHistoryMapper {
 
     @Override
     @Insert("""
-            INSERT INTO FreeholdHistory (worldGuardRegionId, worldId, eventType, buyerId, authorityPartyId, price)
-            VALUES (#{worldGuardRegionId}, #{worldId}, #{eventType}, #{buyerId}, #{authorityPartyId}, #{price})
+            INSERT INTO FreeholdHistory (worldGuardRegionId, worldId, eventType, buyerPartyId, authorityPartyId, price)
+            VALUES (#{worldGuardRegionId}, #{worldId}, #{eventType}, #{buyerPartyId}, #{authorityPartyId}, #{price})
             """)
     int insert(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                @Param("worldId") @NotNull UUID worldId,
                @Param("eventType") @NotNull String eventType,
-               @Param("buyerId") @Nullable UUID buyerId,
+               @Param("buyerPartyId") @Nullable Integer buyerPartyId,
                @Param("authorityPartyId") int authorityPartyId,
                @Param("price") double price);
 
@@ -39,15 +39,15 @@ public interface MariaFreeholdHistoryMapper extends FreeholdHistoryMapper {
     // the only statement would commit nothing and could not be rolled back. Never from
     // the session's cache: asked twice with the same values, it has to write twice.
     @Select(value = """
-            INSERT INTO FreeholdHistory (worldGuardRegionId, worldId, eventType, buyerId, authorityPartyId, price)
-            VALUES (#{worldGuardRegionId}, #{worldId}, #{eventType}, #{buyerId}, #{authorityPartyId}, #{price})
+            INSERT INTO FreeholdHistory (worldGuardRegionId, worldId, eventType, buyerPartyId, authorityPartyId, price)
+            VALUES (#{worldGuardRegionId}, #{worldId}, #{eventType}, #{buyerPartyId}, #{authorityPartyId}, #{price})
             RETURNING historyId
             """, affectData = true)
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     int insertReturningId(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
                           @Param("worldId") @NotNull UUID worldId,
                           @Param("eventType") @NotNull String eventType,
-                          @Param("buyerId") @Nullable UUID buyerId,
+                          @Param("buyerPartyId") @Nullable Integer buyerPartyId,
                           @Param("authorityPartyId") int authorityPartyId,
                           @Param("price") double price);
 
@@ -75,13 +75,29 @@ public interface MariaFreeholdHistoryMapper extends FreeholdHistoryMapper {
                                           @Param("worldId") @NotNull UUID worldId);
 
     @Override
+    // Against the database's own clock, which is the one that wrote eventTime.
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM FreeholdHistory
+                WHERE worldGuardRegionId = #{worldGuardRegionId}
+                AND worldId = #{worldId}
+                AND eventType IN ('BUY', 'AUCTION_BUY', 'OFFER_BUY', 'SET_TITLEHOLDER', 'UNSET_TITLEHOLDER')
+                AND eventTime >= NOW() - INTERVAL #{seconds} SECOND
+            )
+            """)
+    boolean titleMovedWithin(@Param("worldGuardRegionId") @NotNull String worldGuardRegionId,
+                             @Param("worldId") @NotNull UUID worldId,
+                             @Param("seconds") long seconds);
+
+    @Override
     @SelectProvider(type = FreeholdHistorySqlProvider.class, method = "searchHistory")
     @ConstructorArgs({
             @Arg(column = "historyId", javaType = int.class),
             @Arg(column = "worldGuardRegionId", javaType = String.class),
             @Arg(column = "worldId", javaType = UUID.class),
             @Arg(column = "eventType", javaType = String.class),
-            @Arg(column = "buyerId", javaType = UUID.class),
+            @Arg(column = "buyerPartyId", javaType = Party.class, select = PartySql.SELECT_BY_ID),
             @Arg(resultMap = PartySql.RESULT_MAP, columnPrefix = "authority_", javaType = Party.class),
             @Arg(column = "price", javaType = double.class),
             @Arg(column = "eventTime", javaType = LocalDateTime.class)
