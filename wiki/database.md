@@ -19,6 +19,48 @@ API, the explorer — points at the same MariaDB and agrees on that schema.
 - Flyway runs with `mysql-connector-j` on its classpath (wire-compatible with
   MariaDB).
 
+## Migrations must be safe to merge
+
+A merge to `main` stages the plugin jars to production, and Treasury applies
+pending migrations at the next server start. If one fails, Treasury stops the
+server. An older jar refuses a schema newer than itself, so putting the previous
+jars back does not help. A migration therefore has to be safe from the moment it
+merges:
+
+- **It installs on any data.** Production holds rows the applications would not
+  create today, such as one name shared by a player, a firm and a government
+  account. A migration must not assume existing rows are clean, and must never
+  fail on purpose: no preflight that raises an error, no unique index or
+  constraint over existing rows that some of them break. Prefer migrations that
+  only add empty tables, columns with defaults, flag rows and triggers, and
+  leave existing rows alone. V40 checked for name clashes before installing,
+  found them, and had to be [withdrawn](name-namespace.md#v40-and-v41-withdrawn).
+- **It changes no behaviour by itself.** New behaviour, enforcement included,
+  waits behind a [release flag](feature-flags.md) that the migration inserts
+  switched off. A trigger reads its flag first and does nothing while it is off.
+- **It is never withdrawn.** A migration that turns out wrong is switched off
+  by its flag and corrected by a later migration. Deleting an applied script is
+  not an option.
+
+Prefer a pull request that contains the migration and nothing else. The code
+that uses it can then be reverted without touching Flyway history.
+
+Bringing existing rows in line is separate work: staff do it through a reviewed
+tool, one audited change at a time. A migration does not do it on the way in.
+
+CI checks the first rule. The [upgrade test](ci-cd.md#migration-safety) loads
+[`fixtures/dirty-data/seed.sql`](../economy-flyway/scripts/fixtures/dirty-data/seed.sql)
+(name clashes of every kind, blank and padded names, money in the ledger) before
+it applies new migrations, and replays the withdrawn V40 over the same rows to
+prove they still refuse it. When production turns out to hold a shape of data
+the seed lacks, add it to the seed.
+
+Before merging a migration, also apply it to a fresh copy of production (see
+the [staging refresh runbook](../ops/dev-server/staging-refresh.md)) and put the
+result in the pull request: row counts and
+[`ops/money-invariants.sql`](../ops/money-invariants.sql) before and after, and
+a clean server start.
+
 ## Firm names
 
 V33 adds `name_released` (default false) and a generated `reserved_display_name`
@@ -36,12 +78,23 @@ disband. Release changes no account links, balances or ownership.
 Deploy V33 together with the Business plugin, REST API and Explorer changes:
 older application versions assume names identify a single row even across archives.
 
-## Global name namespace deferred (PAR-501)
+## Name namespace (V69, PAR-501)
 
-V40 and V41 have been withdrawn; versions 40 and 41 are retired. Existing
-per-table uniqueness rules remain, but there is no global cross-kind reservation.
-Staging must be rebuilt from a pre-V40 backup; see [the withdrawal notes](name-namespace.md).
-This is a narrowly pinned exception to migration immutability, not a general
+V69 adds `name_claims`, `name_claim_events`, two procedures and nine triggers
+on `economy_players`, `firm` and `accounts`, behind two flags that start off:
+`economy.name_claims` records who holds each name and logs what a shared
+namespace would refuse, and `economy.name_namespace` also refuses a firm or
+government account that takes a held name. With both off, every write behaves
+as it did before V69. The rules, the rollout and the operating notes are in
+[Name namespace](name-namespace.md).
+
+Existing per-table uniqueness rules are unchanged. V69 has no backfill and no
+check of existing names: `name_claims` fills as names are written.
+
+V40 and V41, the earlier attempt, have been withdrawn; versions 40 and 41 are
+retired. A staging database that applied them must be rebuilt from a pre-V40
+backup; see [the withdrawal notes](name-namespace.md#v40-and-v41-withdrawn).
+That is a narrowly pinned exception to migration immutability, not a general
 permission to delete deployed migrations.
 
 ## Cross-kind name collision inventory (PAR-501)
@@ -56,7 +109,8 @@ projection decisions rather than hide them behind implicit exemptions.
 Each pair includes IDs, original spelling, owner UUIDs and lifecycle flags. The
 `comparison_basis` column distinguishes existing `utf8mb4_unicode_ci` equality
 from additional candidates that match only after trimming surrounding ASCII
-spaces. This is an informational comparison; global enforcement is deferred. Punctuation
+spaces. This is an informational comparison; enforcement waits behind the
+[V69 flags](name-namespace.md). Punctuation
 is significant; blocked-term filtering is not used as a uniqueness rule. Null
 account display names are omitted because they do not identify a name claim.
 
@@ -111,8 +165,10 @@ them; nothing else does.
 - **Schedule.** Tuned for the shared production database; every interval is an
   environment variable (see `.env.example`).
   - Every tick (`ROLLUP_TICK_MS`, default 5 minutes, so rollups lag by at most
-    about 5 minutes): today, plus any days missed
-    while no worker ran (oldest first).
+    about 5 minutes): today, plus any days a job
+    missed (each job from its own coverage, oldest first, at most 7 days per job
+    per tick and nothing new started after one tick's length). A job whose day
+    failed skips its later days until that day succeeds.
   - Yesterday is recomputed every tick only for the first hour after 00:00 UTC
     (`ROLLUP_YESTERDAY_WINDOW_MS`, default 60 min), while late settlements and
     the tail of the day land, then once more to finalise it.
@@ -120,7 +176,9 @@ them; nothing else does.
     today's row is refreshed in place.
   - Once a night (after 00:15 UTC): today-8..today-2, which absorbs late
     `settlement_time` changes. A change to day D after its first-hour window is
-    picked up by the nightly pass on D+2.
+    picked up by the nightly pass on D+2. The pass is complete once every step
+    was attempted; a failed job-day is retried on later ticks on its own (up to
+    8 a tick) until it succeeds, and the pass is not repeated.
   - In the rest of each tick: backfill, newest-first, one day per transaction,
     pausing `ROLLUP_BACKFILL_PAUSE_MS` (default 250 ms) between days.
 - **Coverage.** `explorer_rollup_coverage(job, from_day, to_day,
@@ -130,11 +188,16 @@ them; nothing else does.
   <date>" instead of running a slow live query.
 - **Run log.** `explorer_rollup_run` has one row per step (job, day, rows,
   error), pruned after 7 days. `/healthz?rollup=1` reports staleness (no
-  successful step in 10 minutes) and coverage, and still returns 200.
+  successful step in 10 minutes, or any job whose coverage ends before
+  yesterday, listed in `behindJobs`) and coverage, and still returns 200.
   `/metrics` adds `explorer_rollup_step_seconds{job,pass}`,
   `explorer_rollup_steps_total{job,pass,outcome}`,
   `explorer_rollup_last_success_timestamp_seconds{job}`,
-  `explorer_rollup_leader` and `explorer_rollup_backfill_days_remaining{job}`;
+  `explorer_rollup_leader`, `explorer_rollup_backfill_days_remaining{job}` and
+  `explorer_rollup_days_behind{job}`. Alert per job on
+  `time() - explorer_rollup_last_success_timestamp_seconds{job=...}` and on
+  `explorer_rollup_days_behind{job=...} > 1`, because the newest success across
+  all jobs stays fresh while one job fails;
   rollup queries appear in `explorer_db_query_seconds` as `fn="rollup:<job>"`.
 - **Counterparties** are monthly (`explorer_rollup_pair_month`). The worker
   stages them per day in `explorer_rollup_pair_day`, so recomputing a day
@@ -164,6 +227,37 @@ them; nothing else does.
   transaction settled at a time on `idx_ledger_settle_time`, and postings are
   then walked on `idx_postings_account_txn_amount`. This relies on txn ids being
   assigned in settlement order.
+
+## Treasury Wrapped (V68, PAR-654)
+
+`treasury_wrapped` holds one frozen year-end recap per player and edition, where
+the edition is the calendar year the recap looks back on. An operator script
+(`ops/wrapped`) seeds an edition from the rollups above and the ChestShop sale
+log, so `/treasury wrapped` reads one row by primary key and does no ledger work.
+
+- **Derived, apart from one column.** `facts` (the figures), `captions` (the
+  closing lines a language model wrote, NULL for players who get the fixed lines)
+  and `recap` (the screens Treasury shows, already worded and formatted) are JSON
+  the script can rebuild, so an edition can be deleted and seeded again.
+  `opened_at` is the exception: Treasury sets it when the player first opens the
+  recap, and the script never changes it.
+- **No foreign keys.** `account_id` is the PERSONAL account that was summarised.
+  A recap is a record of the year and must not block, or be removed by, a later
+  change to that account.
+- **Release.** V68 registers `treasury.wrapped`, disabled. Nothing reads or
+  writes the table until an edition has been seeded and the flag enabled.
+- **Who has a row.** Players seen in the last 90 days of the season, under a
+  real name, whose personal account moved money in it. Running the script again
+  removes the rows of players who no longer qualify.
+- **The season travels with the figures.** `facts.season` records the dates and
+  thresholds a row was built with, so a later step reads them from the row and
+  not from its own options.
+- **Read the JSON columns as text.** MariaDB reports a column with a
+  `JSON_VALID` check as JSON, and some drivers hand it back already parsed
+  (mysql2 does). The script compares and writes back the stored text, so it asks
+  the driver for strings.
+- **Runbook and format.** `ops/wrapped/README.md` is the operator runbook. The
+  `recap` format is described at the top of `ops/wrapped/lib/recap.mjs`.
 
 ## Deploying a schema change
 

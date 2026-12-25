@@ -16,6 +16,11 @@ Treasury's settings live in `plugins/Treasury/config.yml`.
 > the tax/salary schedule intervals, and `economy.format` (the currency pattern). Treasury
 > is the economy system of record, so a bad `database.*` value or an invalid
 > `economy.format` pattern will stop the plugin from enabling.
+>
+> `/treasury reload` checks `economy.format`, `economy.starting-balance`, the `tax.cycles.*`
+> hours and days, and the `government.*-account` names before it applies anything. If a value
+> is invalid, the reload is refused, the console names each bad key, and the running
+> configuration is left as it was. The same checks run at startup and log each bad key.
 
 Salary, personal balance-tax, and source-income-tax settings are parsed before
 publication. Invalid YAML, malformed salary amounts, or invalid tax rates reject
@@ -62,7 +67,7 @@ other plugins (Realty, Business) listen and collect during the cycle. Times are 
 |---|---|---|
 | `tax.cycles.daily.enabled` / `.hour` | `true` / `3` | Daily cycle on/off and the hour (0–23) it fires. **Realty property tax runs here.** |
 | `tax.cycles.weekly.enabled` / `.hour` / `.day-of-week` | `true` / `3` / `1` | Weekly cycle; day-of-week is 1=Mon … 7=Sun. **Business balance tax runs here.** |
-| `tax.cycles.monthly.enabled` / `.hour` / `.day-of-month` | `true` / `3` / `1` | Monthly cycle; day-of-month 1–28 (keep it ≤28 so the date exists in every month). |
+| `tax.cycles.monthly.enabled` / `.hour` / `.day-of-month` | `true` / `3` / `1` | Monthly cycle; day-of-month 1–31. A day later than the month has runs on the last day of that month. |
 
 > [!NOTE]
 > A cycle with nothing registered to it fires and collects $0. If the server is down at
@@ -183,6 +188,15 @@ context is set are **skipped** for that cycle; set `skip-afk: false` to pay AFK 
 > If `salaries.government-account` doesn't name an existing government account, **the
 > whole payroll silently does nothing** every cycle (just a log warning). This is the
 > easiest salary mistake to make.
+
+## Command limits — `limits`
+
+| Key | Default | What it does |
+|---|---|---|
+| `limits.leaderboard-cache-seconds` | `30` | `/baltop` pages and the `/economy` totals are recomputed at most this often. A figure can be up to four times this old before it is dropped. `0` turns the cache off. |
+| `limits.export-cooldown-seconds` | `60` | Seconds a player waits between two `/transactions export` runs. `0` turns the wait off; a player can still run only one export at a time. |
+
+Both follow `/treasury reload`.
 
 ## Notifications & misc
 

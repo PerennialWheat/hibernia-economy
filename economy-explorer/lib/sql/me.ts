@@ -599,24 +599,33 @@ export interface MyApiKeyRow {
   revoked: number;
   /** api_rate_limit_override multiplier for the issuer, or null for the default. */
   rate_multiplier: string | null;
+  /** 1 when the player issued the key; 0 for a key of a firm they own that someone else issued. */
+  issued_by_you: number;
 }
 
-/** The player's API keys (idx_api_key_owner) with their issuer rate-limit override. Never the token. */
+/**
+ * The keys the player issued (idx_api_key_owner), plus every active key of each firm they
+ * currently own (idx_firm_proprietor, idx_api_key_firm), so an owner can see a key a previous
+ * proprietor issued (ADT-234). Carries the issuer's rate-limit override. Never the token.
+ */
 export async function selectApiKeysForOwner(playerUuid: string): Promise<MyApiKeyRow[]> {
   const bin = uuidToBin(playerUuid);
   const r = await sql<MyApiKeyRow>`
     SELECT k.key_id, k.key_type, k.account_id, a.display_name AS account_name, aop.current_name AS account_owner_name, k.firm_id, f.display_name AS firm_name,
-           k.issued_at, k.expires_at, k.revoked, o.multiplier AS rate_multiplier
+           k.issued_at, k.expires_at, k.revoked, o.multiplier AS rate_multiplier,
+           (k.owner_uuid_bin = ${bin}) AS issued_by_you
     FROM api_keys k
     LEFT JOIN accounts a ON a.account_id = k.account_id
     LEFT JOIN economy_players aop ON aop.player_uuid_bin = a.owner_uuid_bin
     LEFT JOIN firm f ON f.firm_id = k.firm_id
     LEFT JOIN api_rate_limit_override o ON o.owner_uuid_bin = k.owner_uuid_bin
     WHERE k.owner_uuid_bin = ${bin}
+       OR (k.key_type = 'BUSINESS' AND k.revoked = 0
+           AND k.firm_id IN (SELECT pf.firm_id FROM firm pf WHERE pf.proprietor_uuid_bin = ${bin}))
     ORDER BY k.revoked, k.issued_at DESC, k.key_id DESC
     LIMIT 100
   `.execute(db);
-  return r.rows.map((row) => ({ ...row, revoked: Number(row.revoked) }));
+  return r.rows.map((row) => ({ ...row, revoked: Number(row.revoked), issued_by_you: Number(row.issued_by_you) }));
 }
 
 // ── Market (chestshop_sale) ───────────────────────────────────────────────
@@ -627,8 +636,11 @@ export async function selectApiKeysForOwner(playerUuid: string): Promise<MyApiKe
 // (firm shops stay on the firm's pages). `bought` is from the player's side:
 // customer + BUY or owner + SELL.
 
-function playerSales(bin: Buffer, since: Date | null): RawBuilder<unknown> {
-  const window = since ? sql`AND cs.occurred_at >= ${since}` : sql``;
+/** The trades to count: from `from` (inclusive) to `until` (exclusive); a null end is open. */
+export interface MarketWindow { from: Date | null; until: Date | null }
+
+function playerSales(bin: Buffer, { from, until }: MarketWindow): RawBuilder<unknown> {
+  const window = sql`${from ? sql`AND cs.occurred_at >= ${from}` : sql``} ${until ? sql`AND cs.occurred_at < ${until}` : sql``}`;
   return sql`(
     SELECT cs.sale_id, cs.item_key, cs.item_name, cs.material, cs.quantity, cs.total_price,
            (cs.direction = 'BUY') AS bought, 'customer' AS role,
@@ -645,10 +657,10 @@ function playerSales(bin: Buffer, since: Date | null): RawBuilder<unknown> {
 export interface MarketSummaryRow { bought: number; trades: number; quantity: number; amount: string }
 
 /** Trades, quantity and money per side, summed in SQL. */
-export async function selectMarketSummary(playerUuid: string, since: Date | null): Promise<MarketSummaryRow[]> {
+export async function selectMarketSummary(playerUuid: string, window: MarketWindow): Promise<MarketSummaryRow[]> {
   const r = await sql<{ bought: number; trades: string | number; quantity: string | number; amount: string }>`
     SELECT s.bought, COUNT(*) AS trades, COALESCE(SUM(s.quantity), 0) AS quantity, COALESCE(SUM(s.total_price), 0.00) AS amount
-    FROM ${playerSales(uuidToBin(playerUuid), since)} s
+    FROM ${playerSales(uuidToBin(playerUuid), window)} s
     GROUP BY s.bought
   `.execute(db);
   return r.rows.map((row) => ({ bought: Number(row.bought), trades: Number(row.trades), quantity: Number(row.quantity), amount: row.amount }));
@@ -657,13 +669,13 @@ export async function selectMarketSummary(playerUuid: string, since: Date | null
 export interface MarketItemRow { bought: number; item_key: string; item_name: string | null; material: string | null; trades: number; quantity: number; amount: string }
 
 /** Top items per side by money, `limit` each. */
-export async function selectMarketTopItems(playerUuid: string, since: Date | null, limit: number): Promise<MarketItemRow[]> {
+export async function selectMarketTopItems(playerUuid: string, window: MarketWindow, limit: number): Promise<MarketItemRow[]> {
   const r = await sql<{ bought: number; item_key: string; item_name: string | null; material: string | null; trades: string | number; quantity: string | number; amount: string }>`
     SELECT bought, item_key, item_name, material, trades, quantity, amount FROM (
       SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g.bought ORDER BY g.amount DESC, g.item_key) AS rn FROM (
         SELECT s.bought, s.item_key, MAX(s.item_name) AS item_name, MAX(s.material) AS material,
                COUNT(*) AS trades, SUM(s.quantity) AS quantity, SUM(s.total_price) AS amount
-        FROM ${playerSales(uuidToBin(playerUuid), since)} s
+        FROM ${playerSales(uuidToBin(playerUuid), window)} s
         GROUP BY s.bought, s.item_key
       ) g
     ) ranked WHERE rn <= ${limit}
@@ -685,7 +697,7 @@ export interface MarketPartnerRow {
 }
 
 /** Top trading partners per side by money, `limit` each. */
-export async function selectMarketTopPartners(playerUuid: string, since: Date | null, limit: number): Promise<MarketPartnerRow[]> {
+export async function selectMarketTopPartners(playerUuid: string, window: MarketWindow, limit: number): Promise<MarketPartnerRow[]> {
   const r = await sql<Omit<MarketPartnerRow, 'player_uuid' | 'trades'> & { partner_uuid_bin: Buffer | null; trades: string | number }>`
     SELECT ranked.bought, ranked.partner_kind, ranked.firm_id, f.display_name AS firm_name,
            ranked.partner_uuid_bin, pp.current_name AS player_name, ranked.trades, ranked.amount
@@ -697,7 +709,7 @@ export async function selectMarketTopPartners(playerUuid: string, since: Date | 
                CASE WHEN s.is_admin_shop = 1 THEN NULL ELSE s.shop_firm_id END AS firm_id,
                CASE WHEN s.is_admin_shop = 1 OR s.shop_firm_id IS NOT NULL THEN NULL ELSE s.partner_uuid_bin END AS partner_uuid_bin,
                COUNT(*) AS trades, SUM(s.total_price) AS amount
-        FROM ${playerSales(uuidToBin(playerUuid), since)} s
+        FROM ${playerSales(uuidToBin(playerUuid), window)} s
         GROUP BY s.bought, partner_kind, firm_id, partner_uuid_bin
       ) g
     ) ranked

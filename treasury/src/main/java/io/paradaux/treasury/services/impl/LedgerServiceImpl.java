@@ -123,8 +123,13 @@ public class LedgerServiceImpl implements LedgerService {
             personal = accountMapper.lockAccountFlagsForShare(newPersonalId);
         }
 
-        Account startingGov = getOrCreateGovernmentAccount(govConfig.getStartingBalancesAccount());
         BigDecimal startingBalance = economyConfig.getStartingBalance();
+        if (startingBalance == null || startingBalance.signum() <= 0) {
+            // Nothing to grant. A transfer request rejects a non-positive amount, so building
+            // one would make every resolve of a zero-balance account throw.
+            return personal;
+        }
+        Account startingGov = getOrCreateGovernmentAccount(govConfig.getStartingBalancesAccount());
         byte[] dedup = Idempotency.sha256("starting-balance:" + playerUuid);
         TransferRequest seedReq = new TransferRequest(
                 startingGov.getAccountId(),
@@ -410,7 +415,11 @@ public class LedgerServiceImpl implements LedgerService {
                     "Ambiguous player/government account; configure an explicit Vault redirect");
         }
         Integer cached = personalAccountCache.get(playerUuid);
-        if (cached != null) return cached;
+        if (cached != null) {
+            // Account owners can be changed outside this plugin, so confirm the mapping.
+            if (accountMapper.isPersonalAccountOwnedBy(cached, playerUuid)) return cached;
+            personalAccountCache.invalidate(playerUuid);
+        }
         // Miss: resolve (creating + seeding starting balance if needed).
         // resolveOrCreatePersonal caches the id only when it reads an existing,
         // committed account — never a freshly created (possibly-rolled-back) one.
@@ -553,7 +562,11 @@ public class LedgerServiceImpl implements LedgerService {
         // Primitive GOVERNMENT accounts (starting-balances, tax-income, fines, Eco)
         // are system faucets/sinks; the -1 sentinel disables the credit-limit check.
         Account account = AccountFactory.primitiveGovernment(name);
-        account = account.withAccountId(accountMapper.insertAccount(account));
+        try {
+            account = account.withAccountId(accountMapper.insertAccount(account));
+        } catch (RuntimeException e) {
+            throw AccountFactory.insertFailure(name, e);
+        }
         accountMapper.seedBalance(account.getAccountId());
         log.info("Created GOVERNMENT account '{}' (id={})", name, account.getAccountId());
         return account;

@@ -81,13 +81,25 @@ Signing in proves who you are on the *website*; linking connects that to your
 1. Open **[Link your account](/link)** (before you're linked, the account menu
    starts with **Link your Minecraft account**).
 2. Generate a short **code** on that page.
-3. Join the Minecraft server and run this command within **5 minutes**:
+3. Join the Minecraft server and run this command within **5 minutes**. It
+   shows what the code would do and links nothing:
 
 ```text
 /treasuryapi ui link <code>
 ```
 
-4. Come back and refresh — you're linked.
+4. Read the warning. If the code is the one you just generated, confirm it:
+
+```text
+/treasuryapi ui link confirm <code>
+```
+
+5. Come back and refresh — you're linked.
+
+Only confirm a code you generated yourself. Confirming someone else's code gives
+their web login access to your Minecraft finances. Never enter a code sent by
+another person, and never send your code to another player. Each new code you
+generate replaces your earlier unused codes.
 
 Bedrock/Floodgate players use this same in-game linking flow. Run the command
 while signed in as the Minecraft player whose records you want to access; the
@@ -228,6 +240,10 @@ plugins behind those changes. Transfers between someone's own accounts are left
 out. The ledger is shown as it is: a payment routed through a system bridge
 account appears as money into and out of System. Money flow covers up to 92 days
 at a time. Comparison with a previous period is not currently available.
+
+In the spending and income breakdowns, `/pay` payments between players and
+firms count as **Transfers** (a `/pay` to a government account counts as
+**Other**), and firm direct-debit collections count as **Business**.
 
 [Taxation](/economy/taxation) is public and shows collections, fine refunds,
 net revenue by type, revenue by day and the receiving government accounts for
@@ -383,6 +399,11 @@ Click a column heading to sort by it, and click it again to reverse the order.
   | `archived:yes` | Archived accounts, which are otherwise hidden |
 
 - Backspace in an empty search box removes the last chip.
+- Before you log in, the account, firm and player directories search with up to
+  64 characters and show 50 rows a page, whatever the page address asks for.
+  Signed-in players keep their chosen page size. A page number past the end of
+  the accounts directory or the market firms ranking shows the last page, and an
+  item address that is not a valid item code shows a not-found page.
 - **Columns** hides the Type and Created columns. The explorer remembers your
   choice on this device.
 - Filters are part of the page address, so you can bookmark or share a filtered

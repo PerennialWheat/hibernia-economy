@@ -50,6 +50,7 @@ public class DatabaseModule extends AbstractModule {
                 addMapperClass(ElementsServerShopAccountMapper.class);
                 addMapperClass(ExplorerAuditMapper.class);
                 addMapperClass(EconomyConfigMapper.class);
+                addMapperClass(WrappedMapper.class);
 
                 addTypeHandlerClass(UuidBinaryTypeHandler.class);
                 addTypeHandlerClass(Sha256BinaryTypeHandler.class);

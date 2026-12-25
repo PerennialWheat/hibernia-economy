@@ -9,7 +9,8 @@ are in [Permissions and roles](../economy-explorer/docs/concepts/permissions-and
 | Existing ability | Action or source | Enforcement |
 | --- | --- | --- |
 | Public balances, shop totals and public profiles | Public | Existing public pages and commands |
-| Roster and role inspection | Employment or ownership | Business role lists and Explorer Access |
+| Staff list, account list, account members and authorizers in game | Public | `/business staff list`, `/business account list`, `members` and `authorizers`, and the lists in `/firm menu <firm>`, answer any player |
+| Role inspection in game, and the roster on the Explorer | Employment or ownership | Business role lists and Explorer Access |
 | Hiring and rescinding offers | staff.invite, staff.rescind | Rechecked at acceptance. New hires join the lowest rank |
 | Termination | staff.remove | Business staff service |
 | Direct assignment and movement through the ranks | staff.assign, staff.promote, staff.demote | Any non-owner role. Check the target role before delegating this power |
@@ -23,6 +24,7 @@ are in [Permissions and roles](../economy-explorer/docs/concepts/permissions-and
 | Firm shop signs and stock | chestshop.create, chestshop.destroy, chestshop.stock | Includes automated purchases on shop terms. No general withdrawal right |
 | Private sales report and export | sales.read, sales.summary, sales.export | Business sales commands and Explorer shop reports |
 | Sales notification settings | sales.configure | Sales toggle |
+| Receiving sale, digest and direct-debit alerts | sales.read, sales.summary, finance.read | Real-time alerts go to the proprietor and online staff holding the matching permission. In legacy mode this is decided by the same role grants as the commands, so CHESTSHOP and DEFAULT roles no longer receive sale alerts |
 | Firm subscriptions | webhook.manage | Includes transaction notifications. Check on creation and before queue delivery |
 | Business key issuance, transfer and disband | Proprietorship | A role name or proprietor-like metadata conveys no ownership |
 
@@ -49,8 +51,18 @@ Personal transaction requests for another account still require current member
 access. Scoped business keys require the current proprietor and their existing
 account or firm scope. Service and government identities remain separate.
 Existing direct debits are firm mandates and continue on staff changes.
-Pending webhook deliveries recheck authority on selection. A delivery already
-in flight cannot be recalled.
+Webhook subscriptions are rechecked when a transaction is matched to them and
+when a queued delivery is selected, with the switch off or on (ADT-236). A
+subscription made with an API key needs that key to be unrevoked. Its owner
+must still hold what creating it needed: the account's current owner for a
+personal account, the current proprietor for a firm account or a key-made firm
+subscription, and for an Explorer-made firm subscription the proprietor or an
+employee with financial access (`webhook.manage` once the switch is on, where
+the `authorized_webhook` view also checks the key's expiry and an unarchived
+firm). Key expiry is not checked while the switch is off. Revoking a key,
+changing a personal account's owner or a firm's proprietor also marks the
+affected subscriptions inactive; a revocation made inside the Paper plugin only
+stops delivery by the recheck. A delivery already in flight cannot be recalled.
 
 ## Staged rollout
 

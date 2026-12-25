@@ -164,6 +164,16 @@ A collection happens in three steps:
 Charging is in-game only. A REST charging endpoint would need the same
 reservation step, because `treasury-rest-api` has its own transfer engine.
 
+### Tax cycles
+
+`TaxCycleTask` fires one `TaxCycleEvent` per enabled cycle (daily, weekly,
+monthly). Each run schedules the next one in a `finally` block, so a failure
+while firing or reporting is logged at WARN and does not stop the cycle. The next
+fire time is logged at WARN, which the shipped log level shows. Fire times are
+computed from the clock at startup and are not stored, so a period that passes
+while the server is down is not backfilled; consumers keyed on `periodStart`
+should expect gaps.
+
 ### `business/business-api/` — public Business API (library jar)
 
 `FirmApi`, `StaffApi`, `RolePermission`, and firm model types. Published as
@@ -265,6 +275,14 @@ A REST/HTTP surface over the ledger for tooling and integrations.
   (`security/`, `ratelimit/`, `config/`).
 - Writes to the **same** ledger tables as the Treasury plugin — concurrency safety
   comes from the database owning balance maintenance.
+- **Admin webhook mutators (ADT-230).** `PATCH /api/v1/admin/webhooks/{id}/active`,
+  `/url`, `/secret` and `DELETE /api/v1/admin/webhooks/{id}` need a SERVICE token and
+  exactly one query parameter: `ownerUuid=<uuid>` changes the subscription only if that
+  owner has it, `anyOwner=true` changes it whoever owns it. Neither, both,
+  `anyOwner=false` alone or a malformed UUID is `400 INVALID_PARAM`. A subscription of
+  another owner answers `{affected: 0}`, the same as a missing one. The mapper has an
+  owner statement and a fleet statement for each mutator; the service picks one from a
+  `WebhookOwnerScope`. The Explorer sends one of the two on every call.
 
 ---
 
@@ -302,6 +320,18 @@ Treasury and Business so a sale can pay a player or a firm.
   any public repository (committed to the repo).
 - Compiles against `treasury-api` and `business-api` (resolved as local projects in
   the build). See [build-and-test.md](build-and-test.md) for the shading details.
+- **Naming an item never writes to the item store.** `ItemCodeService.findItemCode`
+  is read-only; `getOrCreateItemCode` and `encodeAndRegister` (and
+  `ItemService.registerSignName` / `registerName`) store a row for an item with custom data.
+  Four things use the creating calls: shop creation, the click-to-fill sign, `/iteminfo`
+  (where players and staff get the name for a sign, an alias or a permission node) and a
+  recorded sale (so an item sold through a wildcard shop keeps its own market key).
+  `CustomItemResolver.registerString` is the custom-item half of those calls. Everything
+  else (`/find`, wildcard matching, stock counts, inventory naming, trade messages,
+  permission checks, shop records) uses the read-only ones. An item with no stored code is
+  then named by its custom id or plain material (`ItemService.hasFallbackName` is true):
+  that name is shared with other items, so it is never cached and is never used as a key
+  (`/find` and market records append `ItemService.UNREGISTERED_KEY_MARKER`).
 - **Sign shorthands:** `ShorthandItemCodec` gives plain potions and single-enchant books
   a readable sign name (`Bk Sharpness V`, `Spl Healing II`) in place of a `#code`.
   `ItemServiceImpl` consults it after custom resolvers and configured aliases in `parse`,
@@ -324,25 +354,57 @@ Treasury and Business so a sale can pay a player or a firm.
   |---|---|---|
   | 1 | main | `prepare`, then the world checks (`TradeValidator.validateWorld`): sign, container, stock, space, permissions |
   | 2 | worker | the ledger checks (`validateEconomy`): owner wallet closed/missing, funds; the market's owner lookup |
-  | 3 | main | the world checks again (the world moves on while stage 2 runs, and the shop must still match what was priced), the preview-confirmation gate, then the atomic goods move (`GoodsTransfer`); everything the money leg and the market row need from Bukkit is read here |
-  | 4 | worker | `settleMoney` (transfer and sales tax), then the market sale write |
-  | 5 | main | if the money failed, `GoodsTransfer.reverse`; otherwise the post-trade reactions in the order `process` always ran them |
+  | 3 | main | the world checks again (the world moves on while stage 2 runs, and the shop must still match what was priced), the preview-confirmation gate, then the goods are taken out of their *source only* (`GoodsTransfer.take`, all or nothing: the shop's container for a buy, the client's inventory for a sell) and held by the trade; everything the money leg and the market row need from Bukkit is read here |
+  | 4 | worker | `settleMoney` (transfer and sales tax; answers `SETTLED`, `REFUSED` or `UNKNOWN`), then the market sale write if it settled |
+  | 5 | main | the ledger's answer decides who gets the held goods: `SETTLED` delivers them (`GoodsTransfer.deliver`), `REFUSED` gives them back to the source (`giveBack`), `UNKNOWN` leaves them out of both inventories and records them (`retainForReview`); then the post-trade reactions in the order `process` always ran them |
 
-  Money never moves without goods or the reverse: the goods move before the money and are
-  reversed if it fails; the ledger enforces funds atomically under a row lock, so the stage-2
-  funds check is a courtesy, not the guarantee. Every accepted click is its own trade, queued and run strictly in click order per shop (sign
+  The goods are held between stages 3 and 5, in neither party's inventory, so neither can change
+  who gets them (ADT-232): a settled payment delivers them and a refused one returns them. Goods
+  are never destroyed silently. What cannot be placed where it belongs (the buyer's inventory
+  filled up, the shop's container filled up or is gone, the player left) is placed as far as it
+  fits and the remainder is dropped at the player if the goods are theirs and they are online,
+  and otherwise written to `trade_recovery` (`TradeRecoveryService.recordOutstanding`: the
+  `reason`, who the items are `owed-to`, the exact `owed-items`, and the ledger dedup keys). An
+  admin shop with no container keeps nothing for a sale and makes the stock for a buy, so it
+  has nothing to return or deliver on that side. The ledger enforces funds atomically under a
+  row lock, so the stage-2 funds check is a courtesy, not the guarantee. `EconomyService.settle`
+  distinguishes a definite refusal (an unknown or identical account, a failed authorizer,
+  `IllegalStateException("Insufficient funds")`) from any other failure, which may have come
+  after the ledger committed (ADT-261): it retries once with the same `chestshop:settle:<tradeId>`
+  dedup key, for which `LedgerServiceImpl.transferInternal` returns the committed transaction
+  instead of posting again. Only a transaction id settles a retried payment: if the retry fails
+  too, or the ledger refuses it (the first attempt may have committed and changed what the
+  ledger checks, the payer's balance for one), the outcome is `UNKNOWN`: the goods are
+  neither delivered nor returned, a `SETTLEMENT_OUTCOME_UNKNOWN` row holds them and staff settle
+  the trade from the ledger. An exception the money stage did not classify is also `UNKNOWN`,
+  and so is a database fault that rolls back before committing, because the plugin cannot tell
+  it from one that came after. Held goods exist only in memory: there is no persistent pending-hold
+  table, so a crash while goods are held writes no row, and staff reconcile from the ledger and the last
+  world save. Every accepted click is its own trade, queued and run strictly in click order per shop (sign
   location) and per player: a trade starts its world checks only when every earlier trade of that
   player and of that shop has ended, so it sees the state they left (two buyers at one shop never
   oversell; the later one gets the normal out-of-stock message). Unrelated shops and players run in
   parallel. A player may have 8 trades waiting or running; a click beyond that is dropped silently,
-  like the click throttle drops it. A player who quits drops their queued trades, and one who quits before the goods move ends the trade quietly. On shutdown, trades that never started are cancelled (the player is told) and in-flight ones drain. One who
-  quits while the money is in flight is never reversed into (their inventory is already saved
-  with the goods): the trade is written to `trade_recovery` for staff instead. On disable,
+  like the click throttle drops it. A player who quits drops their queued trades, and one who quits before the goods move ends the trade quietly. On shutdown, trades that never started are cancelled (the player is told) and in-flight ones drain.
+  A trade belongs to the session that clicked (`LiveSession`): if that player left and came back
+  before the goods were taken, the trade ends without trading. Goods already held are placed
+  with whoever is online for that player when they are due, in the inventory they hold then. If
+  nobody is, or the player is dead at that moment, goods owed to the player are written to
+  `trade_recovery` for staff (an offline player's saved inventory is never written to, and a dead
+  player's inventory does not outlast the respawn), while goods owed to the shop go back to its
+  container as usual. A player who is dead when their trade reaches the goods stage is told it
+  failed, and nothing moves. On disable,
   `TransactionService.shutdown` refuses new trades and waits (bounded) for those in flight,
   running their main-thread stages on the disabling thread because the Bukkit scheduler is
-  gone. If the wait times out, every trade still in flight is written to `trade_recovery`
-  (`TradeRecoveryService.recordInFlight`: state, trade id, whether the goods moved or the money
-  settled, the ledger txn id if one was reported, and the `chestshop:settle:<tradeId>` /
+  gone, so a trade that is waiting for its final stage delivers or returns its held goods there.
+  If the wait times out, each trade still in flight places the goods it holds by what is known
+  of its money: a money leg that has not started is cancelled for good and the goods go back to
+  their source (`RETURNED_TO_SOURCE`), as they do after a refusal; a settled one has them
+  delivered (`DELIVERED`); one that has started and not answered, or answered `UNKNOWN`, has
+  them recorded for staff and placed nowhere (`HELD_FOR_REVIEW`). The trade is then written
+  to `trade_recovery`
+  (`TradeRecoveryService.recordInFlight`: state, trade id, whether the goods were taken or the money
+  settled, what became of the held goods (`goods-disposition`, one of the three values above or `PLACEMENT_FAILED`), the ledger txn id if one was reported, and the `chestshop:settle:<tradeId>` /
   `chestshop:tax:<tradeId>` dedup keys to look the legs up by). The trade id is chosen when the
   trade starts, so that row and the ledger name the same trade. `process`/`execute` remain as the
   synchronous form of the same trade.
@@ -479,12 +541,15 @@ into the browser's zone. Daily charts label this distinction.
   (`bigint`), sums them, and formats them; `fmtAmt`/`fmtAmtFull` delegate to it.
   Never add amounts with `parseFloat` or `Number`. `toNumber` and `ratio` exist
   only for chart coordinates and percentages.
-- **`memo(key, windowMs, producer, { maxStaleMs, lockMs })`** in `lib/cache.ts`
+- **`memo(key, windowMs, producer, { maxStaleMs, lockMs, persistMs })`** in `lib/cache.ts`
   is stale-while-revalidate with a bounded L1 (5,000 entries, about 64 MiB).
   A value older than `maxStaleMs` (default 60 windows) is recomputed before it
   is served, falling back to the old value only if that recompute fails. Cold
   misses take a Redis lock: one pod computes and the others poll for its result
-  until the lock TTL (default 20 s) ends. Failures are never stored.
+  until the lock TTL (default 20 s) ends. Failures are never stored. Redis
+  keeps an entry for `persistMs`, default four times `maxStaleMs` (at most 7
+  days); give keys built from caller-chosen values (typeahead text, search
+  terms, pages, custom ranges) a short one.
 - **Request dedupe.** `lib/auth/access.ts` exports React `cache()` wrappers of
   `findAccount`, `canReadAccount`, `findFirmByDisplayName`, `findFirmById`,
   `isFirmMember` and `hasFirmFinancialAccess`. Pages import those rather than
@@ -781,6 +846,17 @@ Operator instructions are in `economy-explorer/docs/admin/account-redirects.md`.
   `404 REDIRECT_NOT_FOUND`. A new target must be an active GOVERNMENT account
   (`404 ACCOUNT_NOT_FOUND`, `400 INVALID_REDIRECT_TARGET`). Keeping an archived
   target is allowed, so its note can still be edited.
+- **Retiring the player name.** `POST /api/v1/admin/account-redirects/{playerUuid}/retire-player-name`
+  with `{expectedAccountId, expectedName}` sets the player's `economy_players.current_name`
+  to `HEX(player_uuid_bin)` (the "no name" placeholder) and returns
+  `{playerUuid, accountId, retiredName}`. It needs a SERVICE token and an existing redirect to
+  `expectedAccountId`. The player's row is kept and `last_seen` is not changed. It answers
+  `409 PLAYER_NAME_CHANGED` when the player no longer holds `expectedName`, and
+  `409 PLAYER_NAME_NOT_SHARED` when that is not the name of a GOVERNMENT account
+  `expectedAccountId`. The Explorer offers it on **Admin → Names** for linked rows
+  (`lib/services/name-retire.ts`, audit action `player.name.retire`) and needs
+  `account_redirects.manage`. The player takes the name back by joining again, until the
+  name namespace is enforced by a Treasury release that keeps a linked name retired.
 - **Permissions.** `account_redirects.read` shows the tool.
   `account_redirects.manage` changes redirects and is as powerful as
   `account.transfer`: the redirected Minecraft account can then spend the

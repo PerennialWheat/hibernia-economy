@@ -11,11 +11,15 @@ import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.AuditService;
 import io.paradaux.treasury.services.DataExportService;
 import io.paradaux.treasury.services.LedgerService;
-import io.paradaux.treasury.services.PlayerDirectoryService;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
-import net.minecraft.server.level.ServerPlayer;
-
 import java.util.Optional;
+import io.paradaux.treasury.services.PlayerDirectoryService;
+import io.paradaux.treasury.internal.model.config.CommandLimitsConfiguration;
+import net.minecraft.server.level.ServerPlayer;
 
 @Slf4j
 @Command({"transactions", "txns"})
@@ -31,14 +35,45 @@ public class TransactionsCommand implements CommandHandler {
     private final AuditService auditService;
     private final PlayerDirectoryService playerDirectory;
     private final Message message;
+    private final CommandLimitsConfiguration limits;
+    private final LongSupplier clock;
+
+    /** When each player last started an export, and which players have one running. */
+    private final Map<UUID, Long> lastExportStart = new ConcurrentHashMap<>();
+
+    private final Map<UUID, Boolean> exportRunning = new ConcurrentHashMap<>();
 
     @Inject
-    public TransactionsCommand(AccountService accountService,
-                               LedgerService ledgerService,
-                               DataExportService dataExportService,
-                               AuditService auditService,
-                               PlayerDirectoryService playerDirectory,
-                               Message message) {
+    public TransactionsCommand(
+            AccountService accountService,
+            LedgerService ledgerService,
+            DataExportService dataExportService,
+            AuditService auditService,
+            PlayerDirectoryService playerDirectory,
+            Message message,
+            CommandLimitsConfiguration limits) {
+        this(
+                accountService,
+                ledgerService,
+                dataExportService,
+                auditService,
+                playerDirectory,
+                message,
+                limits,
+                System::currentTimeMillis);
+    }
+
+    TransactionsCommand(
+            AccountService accountService,
+            LedgerService ledgerService,
+            DataExportService dataExportService,
+            AuditService auditService,
+            PlayerDirectoryService playerDirectory,
+            Message message,
+            CommandLimitsConfiguration limits,
+            LongSupplier clock) {
+        this.limits = limits;
+        this.clock = clock;
         this.accountService = accountService;
         this.ledgerService = ledgerService;
         this.dataExportService = dataExportService;
@@ -63,8 +98,7 @@ public class TransactionsCommand implements CommandHandler {
     @Route("<page>")
     @Async
     @Description("View your transaction history")
-    public void transactionsPage(@Sender ServerPlayer sender,
-                                 @Arg("page") int page) {
+    public void transactionsPage(@Sender ServerPlayer sender, @Arg("page") int page) {
         showTransactions(sender, page);
     }
 
@@ -80,9 +114,7 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View another player's transaction history (staff/DOC)")
-    public void auditPlayerPage(@Sender ServerPlayer sender,
-                                @Arg("target") String target,
-                                @Arg("page") int page) {
+    public void auditPlayerPage(@Sender ServerPlayer sender, @Arg("target") String target, @Arg("page") int page) {
         showPlayerAudit(sender, target, page);
     }
 
@@ -98,9 +130,7 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View any account's transaction history by id (staff/DOC)")
-    public void auditAccountPage(@Sender ServerPlayer sender,
-                                 @Arg("accountId") int accountId,
-                                 @Arg("page") int page) {
+    public void auditAccountPage(@Sender ServerPlayer sender, @Arg("accountId") int accountId, @Arg("page") int page) {
         showAccountAudit(sender, accountId, page);
     }
 
@@ -109,17 +139,21 @@ public class TransactionsCommand implements CommandHandler {
     @Async
     @Description("Export your transaction history as CSV")
     public void exportTransactions(@Sender ServerPlayer sender) {
-        int accountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
-        String url = dataExportService.exportTransactionsFor(accountId);
-        message.send(sender, "treasury.transactions.export.success", "url", url);
+        if (!beginExport(sender)) return;
+        try {
+            int accountId = accountService.getOrCreatePersonalAccountId(sender.getUUID());
+            String url = dataExportService.exportTransactionsFor(accountId);
+            message.send(sender, "treasury.transactions.export.success", "url", url);
+        } finally {
+            exportRunning.remove(sender.getUUID());
+        }
     }
 
     @Route("export <accountId>")
     @Permission("treasury.transactions.export")
     @Async
     @Description("Export transaction history for an account you are a member of")
-    public void exportTransactionsForAccount(@Sender ServerPlayer sender,
-                                             @Arg("accountId") int accountId) {
+    public void exportTransactionsForAccount(@Sender ServerPlayer sender, @Arg("accountId") int accountId) {
         if (!accountService.hasAccountByAccountId(accountId)) {
             message.send(sender, "treasury.transactions.export.not-found");
             return;
@@ -128,8 +162,40 @@ public class TransactionsCommand implements CommandHandler {
             message.send(sender, "treasury.transactions.export.no-access");
             return;
         }
-        String url = dataExportService.exportTransactionsFor(accountId);
-        message.send(sender, "treasury.transactions.export.success", "url", url);
+        if (!beginExport(sender)) return;
+        try {
+            String url = dataExportService.exportTransactionsFor(accountId);
+            message.send(sender, "treasury.transactions.export.success", "url", url);
+        } finally {
+            exportRunning.remove(sender.getUUID());
+        }
+    }
+
+    /**
+     * Admits one export per player at a time and at most one per
+     * {@code limits.export-cooldown-seconds}. Tells the player why when refused. Call
+     * {@code exportRunning.remove} when the export ends.
+     */
+    private boolean beginExport(ServerPlayer sender) {
+        UUID id = sender.getUUID();
+        if (exportRunning.putIfAbsent(id, Boolean.TRUE) != null) {
+            message.send(sender, "treasury.transactions.export.busy");
+            return false;
+        }
+        long cooldownMs = Math.max(0, limits.getExportCooldownSeconds()) * 1000L;
+        long now = clock.getAsLong();
+        Long last = lastExportStart.get(id);
+        if (last != null && now - last < cooldownMs) {
+            exportRunning.remove(id);
+            long seconds = (cooldownMs - (now - last) + 999) / 1000;
+            message.send(sender, "treasury.transactions.export.cooldown", "seconds", String.valueOf(seconds));
+            return false;
+        }
+        if (lastExportStart.size() > 1024) {
+            lastExportStart.values().removeIf(t -> now - t >= cooldownMs);
+        }
+        lastExportStart.put(id, now);
+        return true;
     }
 
     private static int clampPage(int page) {
@@ -149,15 +215,18 @@ public class TransactionsCommand implements CommandHandler {
             return;
         }
 
-        message.send(sender, "treasury.transactions.header",
-                "page", String.valueOf(result.pageNumber()),
-                "pages", String.valueOf(result.totalPages()));
+        message.send(
+                sender,
+                "treasury.transactions.header",
+                "page",
+                String.valueOf(result.pageNumber()),
+                "pages",
+                String.valueOf(result.totalPages()));
 
         sendEntries(sender, result);
 
         if (result.hasMore()) {
-            message.send(sender, "treasury.transactions.footer",
-                    "next", String.valueOf(page + 1));
+            message.send(sender, "treasury.transactions.footer", "next", String.valueOf(page + 1));
         }
     }
 
@@ -182,8 +251,8 @@ public class TransactionsCommand implements CommandHandler {
             return;
         }
         Account account = accountService.getAccountById(accountId);
-        String label = account != null && account.getDisplayName() != null
-                ? account.getDisplayName() : ("#" + accountId);
+        String label =
+                account != null && account.getDisplayName() != null ? account.getDisplayName() : ("#" + accountId);
         renderAudit(viewer, accountId, page, label, "/transactions auditaccount " + accountId);
     }
 
@@ -193,26 +262,35 @@ public class TransactionsCommand implements CommandHandler {
 
         Page<TransactionEntry> result = ledgerService.getTransactionHistory(accountId, offset, PAGE_SIZE);
 
-        String viewerName = viewer.getGameProfile().getName();
-        log.info("{} audited transactions of {} (account #{}, page {})",
-                viewerName, subjectLabel, accountId, page);
-        auditService.recordTransactionAudit(viewer.getUUID(), viewerName, accountId, navBase, page);
+        // Leave a server-log trail of who audited whom, mirroring the explorer's auditView.
+        log.info(
+                "{} audited transactions of {} (account #{}, page {})",
+                viewer.getName(),
+                subjectLabel,
+                accountId,
+                page);
+        // Durable trail in the shared explorer_audit access log (fail-open).
+        auditService.recordTransactionAudit(viewer.getUUID(), viewer.getGameProfile().getName(), accountId, navBase, page);
 
         if (result.items().isEmpty()) {
             message.send(viewer, "treasury.transactions.audit.empty", "target", subjectLabel);
             return;
         }
 
-        message.send(viewer, "treasury.transactions.audit.header",
-                "target", subjectLabel,
-                "page", String.valueOf(result.pageNumber()),
-                "pages", String.valueOf(result.totalPages()));
+        message.send(
+                viewer,
+                "treasury.transactions.audit.header",
+                "target",
+                subjectLabel,
+                "page",
+                String.valueOf(result.pageNumber()),
+                "pages",
+                String.valueOf(result.totalPages()));
 
         sendEntries(viewer, result);
 
         if (result.hasMore()) {
-            message.send(viewer, "treasury.transactions.audit.footer",
-                    "command", navBase + " " + (page + 1));
+            message.send(viewer, "treasury.transactions.audit.footer", "command", navBase + " " + (page + 1));
         }
     }
 

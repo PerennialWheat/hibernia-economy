@@ -7,6 +7,38 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Upstream merge through 026bb5eb
+
+The previous findings below describe the earlier audit. This follow-up merges Paper through
+026bb5eb and keeps the two existing Elements migrations. See [migration numbering](NEOFORGE.md#flyway-migration-numbering).
+Both a fresh database and an upgrade from the previous release reached V72 with identical
+V68–V72 checksums. No legacy shop data was imported.
+
+- **Treasury and Elements.** A regular customer, the same customer as an operator, and
+  that operator with an explicit LuckPerms denial bought the same $10 offer. The ledger
+  and `/sales` recorded $0.50, $0 and $0.50 in tax. The shop owner was an operator throughout.
+  A government admin denial blocked an operator fine. A non-operator with both fine and
+  government admin permissions could issue one. Explicit-only permissions stay opt-in.
+- **Business and TreasuryAPI.** Upstream changes include exact player handling, name
+  displacement, key revocation, and two-step Explorer linking. A non-operator created
+  a firm with a real Treasury account on MariaDB 11.7. Business production connections
+  use READ COMMITTED. The MariaDB 11.7 test pool's default REPEATABLE READ produced
+  stale-write errors. All 697 Business tests passed on 11.7 with READ COMMITTED and
+  on the CI version (10.11) with its standard isolation. Both used the JVM's local time.
+  Keep the Business database clock aligned with the JVM for wall-clock transfer expiry.
+- **Realty.** Applied Paper default permissions, restored `/realty me` and `/realty tp`,
+  and aligned pooled database sessions with the JVM clock. All 875 backend tests passed
+  with a Pacific JVM and UTC MariaDB. A regular player could use `me`. Teleport required
+  permission, and an operator reached the region lookup.
+- **Wrapped and messages.** NeoForge 1.21.1 uses clickable chat pages in place of the
+  Paper dialog. Tested a reminder, first and second pages, the opened timestamp and a
+  player without a recap against a seeded upstream sample. An old message file receives
+  new defaults in memory and keeps local overrides. Paper's dialog test remains excluded.
+- **Open items.** Offline shop deletions still need authoritative reconciliation.
+  Player resolution checks online players and the economy directory. An offline name
+  present only in a vanilla profile cache may not resolve. The merge was tested in a
+  disposable server copy. The original server installation is unchanged.
+
 ## Findings by severity
 
 - **High, stale settlement.** Reproduced on two clients. After an Economy reload, an old menu

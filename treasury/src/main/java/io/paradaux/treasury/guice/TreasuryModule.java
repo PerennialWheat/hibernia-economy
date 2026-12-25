@@ -3,6 +3,7 @@ package io.paradaux.treasury.guice;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 import io.paradaux.treasury.Treasury;
+import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasury.api.MarketApi;
 import io.paradaux.treasury.api.SalesQueryApi;
 import io.paradaux.treasury.api.ShopQueryApi;
@@ -102,6 +103,11 @@ public class TreasuryModule extends AbstractModule {
         // NeoForge listeners
         bind(FirstPlayerJoinEvent.class).in(Singleton.class);
         bind(PlayerLoginListener.class).in(Singleton.class);
+        bind(WrappedService.class).to(WrappedServiceImpl.class).in(Singleton.class);
+        bind(FeatureFlagApi.class).toInstance(key -> {
+            var flags = io.paradaux.treasury.Treasury.featureFlagApi();
+            return flags != null && flags.isEnabled(key);
+        });
         bind(OnlinePlayerRosterListener.class).in(Singleton.class);
     }
 }

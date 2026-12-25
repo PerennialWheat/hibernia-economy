@@ -89,6 +89,10 @@ See the richest players on the server, ten per page.
 |---|---|---|
 | `page` | no | Which page to view (defaults to 1) |
 
+> [!NOTE]
+> The leaderboard and the `/economy` totals are cached and recomputed at most every 30
+> seconds. A change in balance can take up to two minutes to show.
+
 ### `/economy`
 
 Show server-wide money statistics — the total money supply and related totals across
@@ -124,6 +128,12 @@ Need it as a file? Export a copy:
 > [!TIP]
 > `/transactions export <accountId>` exports the history of a shared account you're a
 > member of (such as a firm or government account).
+
+Each player can start one export per minute, and only one at a time.
+
+In the exported file, a text value that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return is written with a leading `'` so a spreadsheet shows it as text. Amounts
+stay numeric.
 
 ### Staff: auditing other people's history
 
@@ -164,6 +174,40 @@ drawn from Treasury's sale tracker. You only ever see your own sales.
 Each line shows the time, whether you **Sold** or **Bought**, the quantity and item, the
 customer, and the total and tax. The summary rolls those up into sale counts, units,
 volume, and your top items for the window.
+
+### `/treasury wrapped`
+
+Your year in review. Wrapped is a short recap of your season on your personal account:
+money in and out, shops, the people you dealt with, and a closing summary. On NeoForge it opens in
+chat. Click Back or Next to turn pages, or use `/treasury wrapped <page>`. The first
+page says which dates it covers.
+
+```text
+/treasury wrapped
+```
+
+Wrapped appears when staff release it at the end of the year. Until then the command
+says it isn't available.
+
+You get a Wrapped if you played in the last 90 days of the season and money moved on
+your personal account during it. Otherwise the command tells you there is no Wrapped for
+you.
+
+Your recap is a snapshot taken when Wrapped is released. What you do afterwards doesn't
+change it.
+
+Once your Wrapped is ready, you are reminded of it each time you log in. The reminder
+stops when you open your Wrapped, or about two weeks after release.
+
+Some recaps close with lines written by an AI model, and those say so on the last page.
+The model is given a description of your season in general terms: your persona, for
+example, or that wages were your biggest source of money, or the kind of item you sold
+most. It is never given your name, anyone else's name, or any of your figures. The
+figures come from the ledger and are filled in afterwards.
+
+> [!NOTE]
+> Wrapped only covers your personal account. Money held in a firm or other shared account
+> is not counted as yours.
 
 ## Government accounts
 
@@ -356,8 +400,13 @@ amount is taken from the firm and paid into the named government account.
 Fine a debtor identified by its numeric Treasury account ID, paying into the named
 government account. Supports PERSONAL, BUSINESS, GOVERNMENT and SYSTEM accounts.
 Requires `treasury.gov.fine` plus membership/authorizer access to the receiving
-government account, or `treasury.gov.admin`. Fining a SYSTEM account additionally
-requires `treasury.gov.admin`, because SYSTEM sources have unlimited funds.
+government account, or `treasury.gov.admin`.
+
+Fining a GOVERNMENT or SYSTEM account, or any account with an unlimited credit limit,
+additionally requires `treasury.gov.admin`: a GOVERNMENT account is another
+department's budget, and an account with no balance floor has unlimited funds. The
+same rule applies to `/fine issue` and `/fine firm`, which never treat the sender
+as an admin, so use `/fine account` to fine such an account.
 
 Missing or archived debtors and fines into the debtor's own account are rejected.
 Personal account fines retain player history and online notifications.
@@ -475,6 +524,7 @@ these — see [Government accounts](#government-accounts).
 | `/baltop` | `treasury.baltop` | `true` |
 | `/economy` | `treasury.economy` | `true` |
 | `/sales` | `treasury.sales` | `true` |
+| `/treasury wrapped` | `treasury.command.wrapped` | `true` |
 | `/transactions` | `treasury.transactions` | `true` |
 | `/transactions export` | `treasury.transactions.export` | `true` |
 | `/transactions audit` · `auditaccount` | `treasury.transactions.audit` | `op` |

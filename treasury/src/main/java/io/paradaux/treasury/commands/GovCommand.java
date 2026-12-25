@@ -1,6 +1,9 @@
 package io.paradaux.treasury.commands;
 
 import com.google.inject.Inject;
+import io.paradaux.treasury.commands.resolvers.KnownPlayer;
+import io.paradaux.treasury.commands.resolvers.KnownPlayerLookup;
+import io.paradaux.treasury.commands.resolvers.PlayerName;
 import com.google.inject.Provider;
 import io.paradaux.common.AmountInput;
 import io.paradaux.hibernia.framework.commander.HelpGenerator;
@@ -24,7 +27,6 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Command({"government", "gov"})
@@ -40,6 +42,7 @@ public class GovCommand implements CommandHandler {
     private final MembershipService membershipService;
     private final GovService govService;
     private final PlayerDirectoryService playerDirectory;
+    private final KnownPlayerLookup knownPlayers;
     private final Message message;
     private final PermissionChecker permissions;
     // Provider breaks the construction cycle: CommandManager injects Set<CommandHandler>
@@ -61,6 +64,7 @@ public class GovCommand implements CommandHandler {
         this.membershipService = membershipService;
         this.govService = govService;
         this.playerDirectory = playerDirectory;
+        this.knownPlayers = new KnownPlayerLookup(playerDirectory);
         this.message = message;
         this.permissions = permissions;
         this.helpGenerator = helpGenerator;
@@ -292,7 +296,7 @@ public class GovCommand implements CommandHandler {
     @Async
     @Description("Add a player as a member of a government account")
     public void memberAdd(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.account.manage")) {
             message.send(sender, "treasury.gov.no-access");
             return;
@@ -303,22 +307,21 @@ public class GovCommand implements CommandHandler {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
-        membershipService.addMember(account.getAccountId(), target.uuid(), actorOf(sender));
+        membershipService.addMember(account.getAccountId(), target.getUniqueId(), actorOf(sender));
         message.send(
-                sender, "treasury.gov.member.added", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.member.added", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account member remove <account> <player>")
     @Async
     @Description("Remove a player's membership from a government account")
     public void memberRemove(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.account.manage")) {
             message.send(sender, "treasury.gov.no-access");
             return;
@@ -329,15 +332,14 @@ public class GovCommand implements CommandHandler {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
-        membershipService.removeMember(account.getAccountId(), target.uuid());
+        membershipService.removeMember(account.getAccountId(), target.getUniqueId());
         message.send(
-                sender, "treasury.gov.member.removed", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.member.removed", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account member addgroup <account> <group>")
@@ -420,7 +422,7 @@ public class GovCommand implements CommandHandler {
     @Async
     @Description("Grant a player read-only view (balance + history) of a government account")
     public void viewerAdd(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.account.manage")) {
             message.send(sender, "treasury.gov.no-access");
             return;
@@ -431,22 +433,21 @@ public class GovCommand implements CommandHandler {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
-        membershipService.addViewer(account.getAccountId(), target.uuid(), actorOf(sender));
+        membershipService.addViewer(account.getAccountId(), target.getUniqueId(), actorOf(sender));
         message.send(
-                sender, "treasury.gov.viewer.added", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.viewer.added", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account viewer remove <account> <player>")
     @Async
     @Description("Revoke a player's read-only view of a government account")
     public void viewerRemove(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.account.manage")) {
             message.send(sender, "treasury.gov.no-access");
             return;
@@ -457,15 +458,14 @@ public class GovCommand implements CommandHandler {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
-        membershipService.removeViewer(account.getAccountId(), target.uuid());
+        membershipService.removeViewer(account.getAccountId(), target.getUniqueId());
         message.send(
-                sender, "treasury.gov.viewer.removed", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.viewer.removed", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account viewer addgroup <account> <group>")
@@ -548,60 +548,58 @@ public class GovCommand implements CommandHandler {
     @Async
     @Description("Add a player as an authorizer of a government account")
     public void authAdd(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.admin")) {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
         Account account = resolveGovAccount(accountName, sender);
         if (account == null) return;
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
         // Authorizers must be explicit members first. The earlier
         // implementation auto-promoted to member silently, which made the
         // `treasury.gov.auth.not-member` i18n key unreachable and meant
         // operators couldn't tell at a glance whether a player had been
         // intentionally added as a member or implicitly granted via auth.
         boolean isMember = membershipService.getMembers(account.getAccountId()).stream()
-                .anyMatch(m -> m.getMemberUuid().equals(target.uuid()));
+                .anyMatch(m -> m.getMemberUuid().equals(target.getUniqueId()));
         if (!isMember) {
-            message.send(sender, "treasury.gov.auth.not-member", "player", target.name());
+            message.send(sender, "treasury.gov.auth.not-member", "player", target.getName());
             return;
         }
         try {
-            membershipService.addAuthorizer(account.getAccountId(), target.uuid(), actorOf(sender));
+            membershipService.addAuthorizer(account.getAccountId(), target.getUniqueId(), actorOf(sender));
         } catch (IllegalStateException e) {
-            message.send(sender, "treasury.gov.auth.not-member", "player", target.name());
+            message.send(sender, "treasury.gov.auth.not-member", "player", target.getName());
             return;
         }
         message.send(
-                sender, "treasury.gov.auth.added", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.auth.added", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account auth remove <account> <player>")
     @Async
     @Description("Remove a player's authorizer status from a government account")
     public void authRemove(
-            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") String targetName) {
+            @Sender CommandSourceStack sender, @Arg("account") String accountName, @Arg("player") PlayerName targetName) {
         if (!isAllowed(sender, "treasury.gov.admin")) {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
         Account account = resolveGovAccount(accountName, sender);
         if (account == null) return;
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        PlayerLookup.Known target = found.get();
-        membershipService.removeAuthorizer(account.getAccountId(), target.uuid());
+        membershipService.removeAuthorizer(account.getAccountId(), target.getUniqueId());
         message.send(
-                sender, "treasury.gov.auth.removed", "player", target.name(), "account", account.getDisplayName());
+                sender, "treasury.gov.auth.removed", "player", target.getName(), "account", account.getDisplayName());
     }
 
     @Route("account auth addgroup <account> <group>")
@@ -813,22 +811,23 @@ public class GovCommand implements CommandHandler {
                 onlineTarget = PlayerLookup.online(target.getOwnerUuid());
             }
         } else {
-            Optional<PlayerLookup.Known> found = PlayerLookup.resolve(toName, playerDirectory);
+            // Cache-then-directory, so a player outside the usercache can be paid by name
+            // (PAR-150, ADT-252).
+            KnownPlayer knownTarget = knownPlayers.find(toName);
 
             // PAR-144: a name that is both a known player and a non-archived GOVERNMENT
             // account is ambiguous. Don't silently pay the personal account (which is
             // what the player branch below would do) — refuse so the operator types
             // the recipient explicitly rather than relying on cache/lookup order.
-            if (found.isPresent() && accountService.governmentAccountExists(toName)) {
+            if (knownTarget != null && accountService.governmentAccountExists(toName)) {
                 message.send(sender, "treasury.gov.payout.ambiguous", "name", toName);
                 return;
             }
 
-            if (found.isPresent()) {
-                PlayerLookup.Known targetPlayer = found.get();
-                toAccountId = accountService.getOrCreatePersonalAccountId(targetPlayer.uuid());
-                toDisplayName = targetPlayer.name();
-                onlineTarget = targetPlayer.online();
+            if (knownTarget != null) {
+                toAccountId = accountService.getOrCreatePersonalAccountId(knownTarget.getUniqueId());
+                toDisplayName = knownTarget.getName();
+                onlineTarget = knownTarget.getPlayer();
             } else {
                 // BUSINESS account display names follow the convention
                 // "<FirmName> Corporate Account" (FirmServiceImpl line 109). The

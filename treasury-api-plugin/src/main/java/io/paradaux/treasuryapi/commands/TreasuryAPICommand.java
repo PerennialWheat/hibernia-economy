@@ -112,7 +112,7 @@ public class TreasuryAPICommand implements CommandHandler {
     @Route("business list")
     @Permission("treasuryapi.business.list")
     @Async
-    @Description("List business API keys you have issued")
+    @Description("List business API keys you issued and those of firms you own")
     public void businessList(@Sender ServerPlayer sender) {
         businessHandler.doList(sender);
     }
@@ -204,9 +204,17 @@ public class TreasuryAPICommand implements CommandHandler {
     @Route("ui link <code>")
     @Permission("treasuryapi.ui.link")
     @Async
-    @Description("Link your Minecraft account to your explorer login using a code from the web UI")
+    @Description("Preview the web login a link code belongs to (links nothing)")
     public void uiLink(@Sender ServerPlayer sender, @Arg("code") String code) {
-        uiHandler.doLink(sender, code);
+        uiHandler.doLink(sender, code, false);
+    }
+
+    @Route("ui link confirm <code>")
+    @Permission("treasuryapi.ui.link")
+    @Async
+    @Description("Link your Minecraft account to the explorer login that generated the code")
+    public void uiLinkConfirm(@Sender ServerPlayer sender, @Arg("code") String code) {
+        uiHandler.doLink(sender, code, true);
     }
 
     @Route("ui resetpassword")

@@ -189,6 +189,7 @@ class RouteSecurityIT extends EmbeddedDbIT {
             Map.entry("DELETE /api/v1/admin/rate-limit-overrides/{ownerUuid}", service()),
             Map.entry("PUT /api/v1/admin/account-redirects/{playerUuid}", service()),
             Map.entry("DELETE /api/v1/admin/account-redirects/{playerUuid}", service()),
+            Map.entry("POST /api/v1/admin/account-redirects/{playerUuid}/retire-player-name", service()),
             Map.entry("POST /api/v1/admin/transfers", service()),
             Map.entry("POST /api/v1/admin/webhooks", service()),
             Map.entry("PATCH /api/v1/admin/webhooks/{id}/active", service()),
@@ -445,6 +446,7 @@ class RouteSecurityIT extends EmbeddedDbIT {
         MockHttpServletRequestBuilder req = request(r.method(), r.path());
         if (r.path().equals("/api/v1/government/report"))
             req.param("from", "2026-01-01").param("until", "2026-02-01");
+        if (r.path().startsWith("/api/v1/admin/webhooks/")) req.param("anyOwner", "true");
         if (r.path().startsWith("/api/v1/webhooks/") && r.path().endsWith("/direct-debits"))
             req.param("enabled", "true");
         if (r.path().startsWith("/api/v1/government/") || r.path().startsWith("/api/v1/direct-debits")) {

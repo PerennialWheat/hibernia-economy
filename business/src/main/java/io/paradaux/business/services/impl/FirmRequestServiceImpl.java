@@ -92,6 +92,10 @@ public class FirmRequestServiceImpl implements FirmRequestService {
             throw new BadCommandException("You cannot do this to yourself.");
         }
 
+        if (firms.isProprietor(firm.getFirmId(), targetId)) {
+            throw new BadCommandException("The proprietor can't be employed by their own firm.");
+        }
+
         if (requests.hasPendingJobOffer(firm.getFirmId(), targetId.toString())) {
             throw pendingInviteExists(firm);
         }
@@ -321,12 +325,14 @@ public class FirmRequestServiceImpl implements FirmRequestService {
             throw new NoPermissionException("Only the current proprietor can cancel a transfer.");
         }
 
-        requests.rejectTransfer(firm.getFirmId(), newProprietorId.toString());
+        if (requests.rejectTransfer(firm.getFirmId(), newProprietorId.toString()) < 1) {
+            throw new BadCommandException("There is no open ownership transfer to that player for this firm.");
+        }
     }
 
     /**
      * @return the <em>previous</em> proprietor (captured before the handover) so
-     *         callers can notify the outgoing owner. Read up front rather than
+     *         callers can notify the outgoing owner, with the number of API keys revoked. Read up front rather than
      *         from the now-stale local firm after the update (ADT-56).
      */
     // Atomic: the proprietor handover and the treasury-account reassignment must
@@ -342,7 +348,7 @@ public class FirmRequestServiceImpl implements FirmRequestService {
     // occurs before any Treasury write, so rollback is clean.)
     @Transactional
     @Override
-    public UUID completeTransferProprietorship(String firmName, UUID newProprietorId) {
+    public TransferCompletion completeTransferProprietorship(String firmName, UUID newProprietorId) {
         Firm firm = firms.getFirmByNameOrId(firmName);
         if (firm == null) {
             throw new NotFoundException("Firm not found.");
@@ -363,6 +369,14 @@ public class FirmRequestServiceImpl implements FirmRequestService {
             staff.resignFromFirm(firmName, newProprietorId);
         }
 
+        // A consented transfer ends the outgoing proprietor's own employment too, as
+        // the admin transfer does, so the roster and the access to the firm's
+        // accounts both follow the new ownership (ADT-240). Other employees are not
+        // touched.
+        if (staff.isEmployedBy(firm.getFirmId(), previousProprietor)) {
+            staff.resignFromFirm(firm.getFirmId(), previousProprietor);
+        }
+
         firms.updateProprietor(firm.getFirmId(), newProprietorId);
 
         // Reflect the ownership change in Treasury: hand the firm's accounts to
@@ -372,7 +386,11 @@ public class FirmRequestServiceImpl implements FirmRequestService {
         // keeps owner-level access (PAR-141).
         accounts.reassignAccountsToNewProprietor(firm.getFirmId(), newProprietorId);
 
-        return previousProprietor;
+        // The previous proprietor's firm API keys end with their ownership, in the same
+        // transaction as the handover (ADT-234).
+        int revokedKeys = requests.revokeBusinessKeysIssuedBy(firm.getFirmId(), previousProprietor.toString());
+
+        return new TransferCompletion(previousProprietor, revokedKeys);
     }
 
     /**
@@ -393,7 +411,9 @@ public class FirmRequestServiceImpl implements FirmRequestService {
             throw new NoPermissionException("You can only reject a transfer addressed to you.");
         }
 
-        requests.rejectTransfer(firm.getFirmId(), newProprietorId.toString());
+        if (requests.rejectTransfer(firm.getFirmId(), newProprietorId.toString()) < 1) {
+            throw new BadCommandException("There is no open ownership transfer addressed to you for this firm.");
+        }
         return UUID.fromString(firm.getProprietorUuid());
     }
 }

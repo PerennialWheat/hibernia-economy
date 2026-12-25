@@ -51,3 +51,6 @@ gradlew text eol=lf
 *.woff  binary
 *.woff2 binary
 *.pdf   binary
+
+# The Wrapped script compares its generated fixture byte for byte.
+treasury/src/test/resources/wrapped/recap-samples.json text eol=lf

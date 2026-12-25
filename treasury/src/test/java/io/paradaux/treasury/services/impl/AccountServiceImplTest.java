@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
 import io.paradaux.treasury.mappers.AccountMapper;
 import io.paradaux.treasury.mappers.MembershipMapper;
@@ -48,7 +49,14 @@ class AccountServiceImplTest {
     void setUp() {
         EconomyConfiguration econ = TestConfigs.economy();
         // Real PersonalAccountCache (a plain map) so resolve-then-cache behaviour is exercised.
-        svc = new AccountServiceImpl(accountMapper, membershipMapper, redirectCache, new PersonalAccountCache(), econ);
+        svc = new AccountServiceImpl(
+                accountMapper,
+                membershipMapper,
+                redirectCache,
+                new PersonalAccountCache(),
+                econ,
+                TestConfigs.commandLimits(),
+                FeatureFlagApi.DISABLED);
     }
 
     @Test
@@ -600,6 +608,56 @@ class AccountServiceImplTest {
         assertThat(s.getBusiness()).isEqualByComparingTo("25000.00");
         assertThat(s.getGovernment()).isEqualByComparingTo("8000.00");
         assertThat(s.getTotal()).isEqualByComparingTo("139500.00");
+    }
+
+    @Test
+    void getTopBalances_repeatedCallsWithinTheTtlReachTheMapperOnce() {
+        when(accountMapper.getTopBalances(eq(10), eq(0))).thenReturn(List.of());
+        when(accountMapper.countPersonalAccounts()).thenReturn(3);
+
+        var first = svc.getTopBalances(0, 10);
+        var second = svc.getTopBalances(0, 10);
+
+        assertThat(second).isSameAs(first);
+        verify(accountMapper, org.mockito.Mockito.times(1)).getTopBalances(10, 0);
+        verify(accountMapper, org.mockito.Mockito.times(1)).countPersonalAccounts();
+        svc.getTopBalances(10, 10);
+        verify(accountMapper).getTopBalances(10, 10);
+    }
+
+    @Test
+    void getTopBalances_andTheSummary_withTheCacheTurnedOffReachTheMapperEveryTime() {
+        var uncached = new AccountServiceImpl(
+                accountMapper,
+                membershipMapper,
+                redirectCache,
+                new PersonalAccountCache(),
+                TestConfigs.economy(),
+                TestConfigs.commandLimits(0, 60),
+                FeatureFlagApi.DISABLED);
+        when(accountMapper.getTopBalances(eq(10), eq(0))).thenReturn(List.of());
+        when(accountMapper.countPersonalAccounts()).thenReturn(3);
+        when(accountMapper.getEconomyTotalsByType()).thenReturn(List.of());
+
+        uncached.getTopBalances(0, 10);
+        uncached.getTopBalances(0, 10);
+        uncached.getEconomySummary();
+        uncached.getEconomySummary();
+
+        verify(accountMapper, org.mockito.Mockito.times(2)).getTopBalances(10, 0);
+        verify(accountMapper, org.mockito.Mockito.times(2)).countPersonalAccounts();
+        verify(accountMapper, org.mockito.Mockito.times(2)).getEconomyTotalsByType();
+    }
+
+    @Test
+    void getEconomySummary_repeatedCallsWithinTheTtlReachTheMapperOnce() {
+        when(accountMapper.getEconomyTotalsByType()).thenReturn(List.of());
+
+        var first = svc.getEconomySummary();
+        var second = svc.getEconomySummary();
+
+        assertThat(second).isSameAs(first);
+        verify(accountMapper, org.mockito.Mockito.times(1)).getEconomyTotalsByType();
     }
 
     @Test

@@ -10,13 +10,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** NeoForge replacements for Bukkit's OfflinePlayer/usercache lookups. */
-final class PlayerLookup {
+public final class PlayerLookup {
 
-    record Known(UUID uuid, String name, ServerPlayer online) {}
+    public record Known(UUID uuid, String name, ServerPlayer online) {}
 
     private PlayerLookup() {}
 
-    static Optional<Known> resolve(String name, PlayerDirectoryService directory) {
+    public static Optional<Known> resolve(String name, PlayerDirectoryService directory) {
         if (name == null || name.isBlank()) {
             return Optional.empty();
         }
@@ -27,8 +27,7 @@ final class PlayerLookup {
                 return Optional.of(new Known(online.getUUID(), online.getGameProfile().getName(), online));
             }
         }
-        // Offline names come from the login directory (economy_players), matching the
-        // old Paper flow's cached-usercache -> DB-directory order without triggering a
+        // Offline names come from the login directory (economy_players), avoiding a
         // blocking Mojang profile lookup from a command thread.
         Optional<UUID> resolved = directory.resolveUuidByName(name);
         if (resolved.isPresent()) {
@@ -76,7 +75,7 @@ final class PlayerLookup {
         return fallback;
     }
 
-    static ServerPlayer online(UUID uuid) {
+    public static ServerPlayer online(UUID uuid) {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         return server == null ? null : server.getPlayerList().getPlayer(uuid);
     }

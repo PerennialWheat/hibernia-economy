@@ -83,7 +83,23 @@ public class TaxCycleTask {
                 schedule.cycleType(), scheduledFire, delayTicks / 20);
 
         cycleRegistry.notifyNextFire(schedule.cycleType(), scheduledFire);
-        scheduler.runLater(delayTicks, this::fire);
+        scheduler.runLater(delayTicks, this::run);
+    }
+
+    public void run() {
+        try {
+            fire();
+        } catch (RuntimeException e) {
+            log.warn("{} tax cycle run failed; the next cycle is still scheduled", schedule.cycleType(), e);
+        } finally {
+            // The task chain is the only scheduler, so it must always continue.
+            TaxCycleTask next = new TaxCycleTask(scheduler, taxApi, cycleRegistry, webhookService, schedule, clock);
+            next.scheduleAfter(scheduledFire);
+        }
+    }
+
+    void postCycle(TaxCycleType cycleType, Instant periodStart) {
+        NeoForge.EVENT_BUS.post(new TaxCycleBusEvent(cycleType, periodStart, taxApi));
     }
 
     private void fire() {
@@ -92,7 +108,15 @@ public class TaxCycleTask {
         log.info("Firing {} tax cycle (period start: {})", cycleType, periodStart);
 
         cycleRegistry.startSession(cycleType, periodStart, false, null);
-        NeoForge.EVENT_BUS.post(new TaxCycleBusEvent(cycleType, periodStart, taxApi));
+
+        try {
+            postCycle(cycleType, periodStart);
+        } catch (RuntimeException e) {
+            // Close the session so it does not linger on this thread.
+            cycleRegistry.endSession();
+            throw e;
+        }
+
         TaxCycleReport report = cycleRegistry.endSession();
         if (report != null) {
             log.info("{} cycle complete: collected={} skipped={} failed={} total={}",
@@ -100,8 +124,5 @@ public class TaxCycleTask {
                     report.failedCount(), report.totalCollected());
             webhookService.sendCycleReport(report);
         }
-
-        TaxCycleTask next = new TaxCycleTask(scheduler, taxApi, cycleRegistry, webhookService, schedule, clock);
-        next.scheduleAfter(scheduledFire);
     }
 }

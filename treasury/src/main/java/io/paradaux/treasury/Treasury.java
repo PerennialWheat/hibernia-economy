@@ -25,6 +25,7 @@ import io.paradaux.treasury.guice.DatabaseModule;
 import io.paradaux.treasury.guice.TreasuryModule;
 import io.paradaux.treasury.internal.api.TaxApiImpl;
 import io.paradaux.treasury.internal.api.TreasuryApiImpl;
+import io.paradaux.treasury.internal.model.config.CoreConfigValidation;
 import io.paradaux.treasury.internal.model.config.DatabaseConfiguration;
 import io.paradaux.treasury.internal.model.config.GovernmentConfiguration;
 import io.paradaux.treasury.internal.model.config.LoggingConfiguration;
@@ -77,6 +78,7 @@ public class Treasury {
     public static final String VERSION = "1.0.0-neoforge";
 
     private static final Set<String> DEFAULT_PERMISSIONS = Set.of(
+            "treasury.command.wrapped",
             "treasury.command",
             "treasury.pay",
             "treasury.balance",
@@ -206,9 +208,11 @@ public class Treasury {
                         io.paradaux.treasury.internal.model.config.DiscordWebhookConfiguration.class,
                         io.paradaux.treasury.internal.model.config.FineWebhookConfiguration.class,
                         io.paradaux.treasury.internal.model.config.TaxCycleConfiguration.class,
+                        io.paradaux.treasury.internal.model.config.CommandLimitsConfiguration.class,
                         io.paradaux.treasury.internal.model.config.ElementsConfiguration.class)
                 .handlers(
                         TreasuryCommand.class,
+                        WrappedCommand.class,
                         PayCommand.class,
                         PayAccountCommand.class,
                         BalanceCommand.class,
@@ -223,11 +227,14 @@ public class Treasury {
                         FindCommand.class,
                         ChestShopToggleCommand.class,
                         ChestShopServerAccountCommand.class)
-                .resolvers(PayTargetResolver.class)
-                .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class)
+                .resolvers(PayTargetResolver.class, io.paradaux.treasury.commands.resolvers.PlayerNameResolver.class)
+                .listeners(FirstPlayerJoinEvent.class, PlayerLoginListener.class, OnlinePlayerRosterListener.class, io.paradaux.treasury.events.WrappedReminderListener.class)
                 .permissions(TreasuryPermissions.create(DEFAULT_PERMISSIONS, groupResolver))
                 .build();
 
+        for (String problem : io.paradaux.treasury.internal.model.config.CoreConfigValidation.problems(hiberniaModule.configurationLoader().config())) {
+            logger.severe("Invalid config.yml: " + problem);
+        }
         LoggingConfiguration logCfg = hiberniaModule.configuration(LoggingConfiguration.class);
         if (logCfg != null) {
             LoggingConfigurer.apply(logCfg.getLevel());

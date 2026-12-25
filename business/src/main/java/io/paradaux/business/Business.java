@@ -170,6 +170,7 @@ public class Business {
                         DirectDebitCommands.class)
                 .resolvers(
                         FirmPlayerResolver.class,
+                        io.paradaux.business.commands.resolvers.ExactFirmPlayerResolver.class,
                         FirmNameResolver.class,
                         OnlineFirmNameResolver.class,
                         RolePermissionResolver.class)
@@ -177,7 +178,7 @@ public class Business {
                         FirmBalanceTaxListener.class,
                         ChestShopSaleListener.class,
                         OnlineRosterListener.class,
-                        DebitReminders.class)
+                        DebitReminders.class, io.paradaux.business.listeners.DisplacedFirmNotices.class)
                 .permissions(BusinessPermissions.create())
                 .build();
 
@@ -205,6 +206,7 @@ public class Business {
 
         HiberniaScheduler scheduler = injector.getInstance(HiberniaScheduler.class);
         injector.getInstance(ExpireRequestsJob.class).schedule();
+        injector.getInstance(io.paradaux.business.jobs.DisplacedFirmSweepJob.class).schedule();
         injector.getInstance(ReconcileAccountMembersJob.class).schedule();
         injector.getInstance(DirectDebitJob.class).schedule();
         injector.getInstance(DebitReminders.class).schedule();

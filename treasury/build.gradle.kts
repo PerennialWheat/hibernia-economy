@@ -51,6 +51,7 @@ val buildVault by tasks.registering(Exec::class) {
 
 dependencies {
     testFixturesImplementation(project(":treasury:treasury-api"))
+    testFixturesImplementation(project(":common"))
     testFixturesImplementation(libs.guice)
     testFixturesImplementation(libs.hibernia.framework)
 
@@ -104,6 +105,7 @@ sourceSets {
         java {
             exclude(
                 "io/paradaux/treasury/adapters/**",
+                "io/paradaux/treasury/dialogs/WrappedDialog.java",
                 "io/paradaux/treasury/integration/TreasuryPlaceholderExpansion.java",
                 "io/paradaux/treasury/integration/TreasuryPlaceholderHook.java",
                 "io/paradaux/treasury/guice/VaultModule.java",
@@ -118,6 +120,7 @@ sourceSets {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
             "io/paradaux/treasury/adapters/VaultEconomyAdapterTest.java",
+            "io/paradaux/treasury/dialogs/WrappedDialogTest.java",
             "io/paradaux/treasury/commands/BalanceCommandTest.java",
             "io/paradaux/treasury/commands/FineCommandAuthorizationTest.java",
             "io/paradaux/treasury/commands/FineCommandTest.java",

@@ -41,6 +41,11 @@ public class BusinessKeyHandler {
             return;
         }
 
+        if (Boolean.TRUE.equals(firm.getArchived())) {
+            message.send(sender, "treasuryapi.business.issue.firm-archived");
+            return;
+        }
+
         ApiKey key = accountId == null
                 ? apiKeyService.issueBusinessKey(firm.getFirmId(), sender.getUUID())
                 : apiKeyService.issueBusinessKey(firm.getFirmId(), accountId, sender.getUUID());
@@ -60,7 +65,7 @@ public class BusinessKeyHandler {
     }
 
     public void doList(ServerPlayer sender) {
-        List<ApiKey> keys = apiKeyService.listKeys(sender.getUUID(), KeyType.BUSINESS);
+        List<ApiKey> keys = apiKeyService.listBusinessKeysForProprietor(sender.getUUID());
         if (keys.isEmpty()) {
             message.send(sender, "treasuryapi.business.list.empty");
             return;

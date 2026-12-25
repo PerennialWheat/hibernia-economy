@@ -11,6 +11,7 @@ import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.GovService;
 import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.exceptions.FineAlreadyRevokedException;
+import io.paradaux.treasury.services.exceptions.FineDebtorNotAllowedException;
 import io.paradaux.treasury.services.exceptions.FineNotFoundException;
 import io.paradaux.treasury.services.exceptions.GovAccountNotFoundException;
 import io.paradaux.treasury.services.exceptions.InsufficientFineFundsException;
@@ -232,7 +233,7 @@ class GovServiceIT extends IntegrationTestBase {
         fund(funder, firm.getAccountId(), new BigDecimal("500.00"));
 
         GovernmentFine fine = govService.issueFine(
-                firm.getAccountId(), police.getAccountId(), new BigDecimal("200.00"), "illegal dumping", issuer);
+                firm.getAccountId(), police.getAccountId(), new BigDecimal("200.00"), "illegal dumping", issuer, true);
 
         // Firm fines record the debtor account, not a player.
         assertThat(fine.getPlayerUuid()).isNull();
@@ -268,6 +269,147 @@ class GovServiceIT extends IntegrationTestBase {
                         govService.issueFine(999_999, police.getAccountId(), new BigDecimal("10.00"), "x", issuer))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("No account found");
+    }
+
+    // ---- Debtors only a government admin may fine (ADT-231) ----
+
+    private long countLedgerTxns() throws Exception {
+        try (Connection c = dataSource.getConnection();
+                Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM ledger_txns")) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
+    private void removeBalanceFloor(Account account) {
+        accountService.updateAccount(account.withAllowOverdraft(true).withCreditLimit(BigDecimal.valueOf(-1)));
+    }
+
+    private Account unlimitedGovernmentAccount(String name) {
+        Account account = accountService.createAccount(AccountType.GOVERNMENT, UUID.randomUUID(), name);
+        removeBalanceFloor(account);
+        return account;
+    }
+
+    @Test
+    void issueFine_againstUnlimitedGovernmentAccounts_isRefusedWithoutAdminAndMovesNothing() throws Exception {
+        UUID issuer = UUID.randomUUID();
+        Account police = govService.createDepartmentAccount("Police", issuer);
+        int startingBalances =
+                accountService.getGovernmentAccountByName("starting-balances").getAccountId();
+        int eco = unlimitedGovernmentAccount("Eco").getAccountId();
+        BigDecimal startingBefore = accountService.getBalanceReadOnly(startingBalances);
+        BigDecimal ecoBefore = accountService.getBalanceReadOnly(eco);
+        long txnsBefore = countLedgerTxns();
+        long finesBefore = countFines();
+
+        for (int debtor : new int[] {startingBalances, eco}) {
+            assertThatThrownBy(() ->
+                            govService.issueFine(debtor, police.getAccountId(), new BigDecimal("1000.00"), "x", issuer))
+                    .isInstanceOf(FineDebtorNotAllowedException.class);
+            assertThatThrownBy(() -> govService.issueFine(
+                            debtor, police.getAccountId(), new BigDecimal("1000.00"), "x", issuer, false))
+                    .isInstanceOf(FineDebtorNotAllowedException.class);
+        }
+
+        assertThat(accountService.getBalanceReadOnly(startingBalances)).isEqualByComparingTo(startingBefore);
+        assertThat(accountService.getBalanceReadOnly(eco)).isEqualByComparingTo(ecoBefore);
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("0.00");
+        assertThat(countLedgerTxns()).isEqualTo(txnsBefore);
+        assertThat(countFines()).isEqualTo(finesBefore);
+    }
+
+    @Test
+    void issueFine_againstAnUnlimitedGovernmentAccount_isAllowedForAGovernmentAdmin() {
+        UUID issuer = UUID.randomUUID();
+        Account police = govService.createDepartmentAccount("Police", issuer);
+        int eco = unlimitedGovernmentAccount("Eco").getAccountId();
+        BigDecimal ecoBefore = accountService.getBalanceReadOnly(eco);
+
+        GovernmentFine fine =
+                govService.issueFine(eco, police.getAccountId(), new BigDecimal("1000.00"), "x", issuer, true);
+
+        assertThat(fine.getDebtorAccountId()).isEqualTo(eco);
+        assertThat(accountService.getBalanceReadOnly(eco))
+                .isEqualByComparingTo(ecoBefore.subtract(new BigDecimal("1000.00")));
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    void issueFine_againstAPlayerWhoseAccountHasNoBalanceFloor_isRefusedAndMovesNothing() throws Exception {
+        UUID player = UUID.randomUUID();
+        UUID issuer = UUID.randomUUID();
+        Account personal = ledgerService.resolveOrCreatePersonal(player);
+        removeBalanceFloor(personal);
+        Account police = govService.createDepartmentAccount("Police", issuer);
+        BigDecimal before = accountService.getBalanceReadOnly(personal.getAccountId());
+        long txnsBefore = countLedgerTxns();
+
+        assertThatThrownBy(() ->
+                        govService.issueFine(player, police.getAccountId(), new BigDecimal("1000.00"), "x", issuer))
+                .isInstanceOf(FineDebtorNotAllowedException.class);
+
+        assertThat(accountService.getBalanceReadOnly(personal.getAccountId())).isEqualByComparingTo(before);
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("0.00");
+        assertThat(countLedgerTxns()).isEqualTo(txnsBefore);
+    }
+
+    @Test
+    void issueFine_againstALimitedGovernmentAccount_needsAGovernmentAdmin() throws Exception {
+        UUID issuer = UUID.randomUUID();
+        UUID funder = UUID.randomUUID();
+        ledgerService.resolveOrCreatePersonal(funder);
+        Account police = govService.createDepartmentAccount("Police", issuer);
+        Account other = govService.createDepartmentAccount("Works", issuer);
+        fund(funder, other.getAccountId(), new BigDecimal("100.00"));
+        long txnsBefore = countLedgerTxns();
+
+        assertThatThrownBy(() -> govService.issueFine(
+                        other.getAccountId(), police.getAccountId(), new BigDecimal("30.00"), "x", issuer))
+                .isInstanceOf(FineDebtorNotAllowedException.class);
+        assertThatThrownBy(() -> govService.issueFine(
+                        other.getAccountId(), police.getAccountId(), new BigDecimal("30.00"), "x", issuer, false))
+                .isInstanceOf(FineDebtorNotAllowedException.class);
+        assertThat(countLedgerTxns()).isEqualTo(txnsBefore);
+        assertThat(accountService.getBalanceReadOnly(other.getAccountId())).isEqualByComparingTo("100.00");
+
+        govService.issueFine(other.getAccountId(), police.getAccountId(), new BigDecimal("30.00"), "x", issuer, true);
+
+        assertThat(accountService.getBalanceReadOnly(other.getAccountId())).isEqualByComparingTo("70.00");
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("30.00");
+    }
+
+    @Test
+    void issueFine_againstASystemAccount_isRefusedWithoutAdminAndMovesNothing() throws Exception {
+        UUID issuer = UUID.randomUUID();
+        Account police = govService.createDepartmentAccount("Police", issuer);
+        Account system = accountService.createAccount(AccountType.SYSTEM, UUID.randomUUID(), "Faucet");
+        long txnsBefore = countLedgerTxns();
+
+        assertThatThrownBy(() ->
+                        govService.issueFine(system.getAccountId(), police.getAccountId(), BigDecimal.TEN, "x", issuer))
+                .isInstanceOf(FineDebtorNotAllowedException.class);
+        assertThatThrownBy(() -> govService.issueFine(
+                        system.getAccountId(), police.getAccountId(), BigDecimal.TEN, "x", issuer, false))
+                .isInstanceOf(FineDebtorNotAllowedException.class);
+
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("0.00");
+        assertThat(countLedgerTxns()).isEqualTo(txnsBefore);
+    }
+
+    @Test
+    void issueFine_againstAPersonalAccountId_isStillAllowed() {
+        UUID owner = UUID.randomUUID();
+        UUID issuer = UUID.randomUUID();
+        int debtorId = ledgerService.resolveOrCreatePersonal(owner).getAccountId();
+        Account police = govService.createDepartmentAccount("Police", issuer);
+
+        GovernmentFine fine =
+                govService.issueFine(debtorId, police.getAccountId(), new BigDecimal("10.00"), "ok", issuer, false);
+
+        assertThat(fine.getPlayerUuid()).isEqualTo(owner);
+        assertThat(accountService.getBalanceReadOnly(police.getAccountId())).isEqualByComparingTo("10.00");
     }
 
     @Test
@@ -465,6 +607,47 @@ class GovServiceIT extends IntegrationTestBase {
         assertThatThrownBy(() -> govService.revokeFine(fine.getFineId(), UUID.randomUUID()))
                 .isInstanceOf(FineAlreadyRevokedException.class)
                 .hasMessageContaining("already revoked");
+    }
+
+    @Test
+    void revokeFine_concurrentRevokersByDifferentOfficials_refundOnce() throws Exception {
+        UUID player = UUID.randomUUID();
+        ledgerService.resolveOrCreatePersonal(player);
+        GovernmentFine fine = govService.issueFine(player, new BigDecimal("100.00"), "x", UUID.randomUUID());
+        BigDecimal afterFine = accountService.getBalanceByOwnerUuid(player);
+
+        int callers = 4;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(callers);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Object>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < callers; i++) {
+            UUID revoker = UUID.randomUUID();
+            results.add(pool.submit(() -> {
+                start.await();
+                try {
+                    return govService.revokeFine(fine.getFineId(), revoker);
+                } catch (FineAlreadyRevokedException e) {
+                    return e;
+                }
+            }));
+        }
+        start.countDown();
+        int refunded = 0;
+        int refused = 0;
+        for (var f : results) {
+            Object r = f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            if (r instanceof FineAlreadyRevokedException) {
+                refused++;
+            } else {
+                refunded++;
+            }
+        }
+        pool.shutdownNow();
+
+        assertThat(refunded).isEqualTo(1);
+        assertThat(refused).isEqualTo(callers - 1);
+        assertThat(accountService.getBalanceByOwnerUuid(player))
+                .isEqualByComparingTo(afterFine.add(new BigDecimal("100.00")));
     }
 
     @Test

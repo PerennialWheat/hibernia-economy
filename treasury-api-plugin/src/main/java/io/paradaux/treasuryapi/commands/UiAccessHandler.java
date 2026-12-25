@@ -96,7 +96,16 @@ public class UiAccessHandler {
         }
     }
 
-    public void doLink(ServerPlayer sender, String code) {
+    public void doLink(ServerPlayer sender, String code, boolean confirmed) {
+        if (!confirmed) {
+            ExplorerUiService.LinkPreview preview = service.previewLinkCode(code, sender.getGameProfile().getName());
+            if (preview.webUsername() == null) {
+                message.send(sender, "treasuryapi.ui.link.preview.unnamed", "code", code);
+            } else {
+                message.send(sender, "treasuryapi.ui.link.preview", "code", code, "login", preview.webUsername());
+            }
+            return;
+        }
         ExplorerUiService.LinkOutcome outcome = service.redeemLinkCode(code, sender.getUUID(), sender.getGameProfile().getName());
         if (outcome == ExplorerUiService.LinkOutcome.LINKED_KEYCLOAK_PENDING) {
             message.send(sender, "treasuryapi.ui.link.partial");

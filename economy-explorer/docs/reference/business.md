@@ -163,6 +163,11 @@ members and **authorizers**, on every account.
 | `/business account authorizers <firm> <accountId>` | List an account's authorizers. |
 | `/business account sync <firm> <accountId>` | Re-sync members/authorizers to match staff roles. |
 
+> [!NOTE]
+> `/business staff list`, `/business account list`, `account members` and
+> `account authorizers` answer for any firm, whether or not you belong to it. On the
+> website, a firm's roster is shown to its members, and to moderators and administrators.
+
 ### Moving money (specific account)
 
 To include a memo, type it after the amount without quotes or fill in the optional
@@ -210,7 +215,7 @@ Shorthand that acts on the firm's **default** account, so you don't pass an ID
 | `/business deposit <firm> <amount> [memo]` | Deposit into the default account; an optional memo is recorded on the transaction. |
 | `/business withdraw <firm> <amount> [memo]` | Withdraw from the default account. |
 | `/business pay into <firm> <amount> [memo]` | Pay your money into the default account. |
-| `/business pay player <firm> <player> <amount> [memo]` | Pay a player from the default account. |
+| `/business pay player <firm> <player> <amount> [memo]` | Pay a player from the default account. The player must be given by their full name (or UUID); a partial name is refused. |
 | `/business pay business <firm> <target> <amount> [memo]` | Pay another firm from the default account. |
 | `/business pay government <firm> <name> <amount> [memo]` | Pay a government account by name. |
 | `/business pay account <firm> <targetId> <amount> [memo]` | Pay an external Treasury account by number. |
@@ -253,6 +258,11 @@ access still needs repair. The automatic reconciliation job retries ownership an
 permissions from the committed firm state; rerunning the command also retries.
 Until repair completes, some accounts may still grant the previous owner access.
 
+When the proprietor changes, through the admin command or a completed transfer, the
+firm's business API keys that the previous proprietor issued are revoked in the same
+step. The new owner is told how many were revoked when they complete a transfer, and
+issues new keys if they need them. Disbanding a firm revokes all of its business API keys.
+
 
 Handing the firm to someone else is a confirmed, two-sided handshake:
 
@@ -261,8 +271,8 @@ Handing the firm to someone else is a confirmed, two-sided handshake:
 | `/business transfer begin <firm> <player>` | Start a transfer; gives you a code. |
 | `/business transfer confirm <firm> <player> <code>` | Confirm it with that code. |
 | `/business transfer complete <firm> <player>` | The new owner accepts and takes over. |
-| `/business transfer cancel <firm> <player>` | Call off a transfer you started. |
-| `/business transfer reject <firm> <player>` | Decline an incoming transfer. |
+| `/business transfer cancel <firm> <player>` | Call off a transfer you started, before or after it is confirmed. You are told if there is no open transfer. |
+| `/business transfer reject <firm> <player>` | Decline an incoming transfer, before or after it is confirmed. |
 
 ## Tax
 
@@ -282,7 +292,7 @@ firm's books, not public.
 | `/business sales <firm> [page]` | List the firm's recent shop sales (paginated). |
 | `/business sales summary <firm> [days]` | Aggregate sales report — totals, top items, top customers (default 30 days). |
 | `/business sales export <firm> <days>` | Get an Economy Explorer link to the firm's sales report for the last `<days>` days (capped by `sales.max-export-days`). The command and the report require `sales.export` or ownership. Explorer also checks website access. |
-| `/business sales toggle <firm>` | Turn real-time sale notifications on/off for the firm (owner or `sales.configure`). |
+| `/business sales toggle <firm>` | Turn real-time sale notifications on/off for the firm (owner or `sales.configure`). Alerts reach the owner and online staff who can read sales (`sales.read` for a single sale, `sales.summary` for a digest). Direct-debit alerts go to those with `finance.read`. |
 
 ## Chat
 
@@ -331,8 +341,8 @@ in-firm role.
 | `/firm access` | `business.staff.role.list` | Firm member or proprietor |
 | `/business staff list` | `business.staff.list` | — |
 | `/business staff role create` · `rename` · `delete` | `business.staff.role.create` · `.rename` · `.delete` | `roles.manage` |
-| `/business staff role permission add` · `remove` · `list` | `business.staff.role.permission.add` · `.remove` · `.list` | `roles.manage` (add/remove) |
-| `/business staff role list` | `business.staff.role.list` | — |
+| `/business staff role permission add` · `remove` | `business.staff.role.permission.add` · `.remove` | `roles.manage` |
+| `/business staff role list` · `permission list` | `business.staff.role.list` · `business.staff.role.permission.list` | Firm member or proprietor (`roles.manage` until the Access tab appears) |
 | `/business account create` · `setdefault` · `archive` | `business.account.create` · `.setdefault` · `.archive` | `account.create`, `account.default`, `account.archive` |
 | `/business account alias` · `clearalias` | `business.account.alias` | `account.alias` |
 | `/business account sync` | `business.account.sync` | — (operator) |
@@ -376,7 +386,7 @@ the default account. Money forms support deposits, withdrawals and payments to a
 player, another firm, or the selected firm from your personal account.
 
 Choose an action, fill its required fields and press **Submit**. Enter ordinary decimal amounts such as `10.50`. Recipient
-names/IDs and new account names use one word per field. Actions run the existing
+names/IDs and new account names use one word per field (letters, numbers, `.`, `_` and `-` only), and an invalid entry keeps the form open. **Set default account** is chosen from a list of the firm's accounts. Actions run the existing
 commands with current server and firm-role permissions. An open menu does not
 retain permissions after they are revoked. Each menu session submits once; reopen
 `/firm menu` after an action to see updated data. **Refresh overview** reloads the

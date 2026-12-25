@@ -359,6 +359,7 @@ export interface ExplorerLinkCode {
   expiresAt: Date;
   keycloakSub: string;
   minecraftName: Generated<string | null>;
+  webUsername: Generated<string | null>;
 }
 
 export interface ExplorerLpGroupMember {
@@ -819,6 +820,35 @@ export interface LedgerTxnVolume {
   volume: Generated<Decimal>;
 }
 
+export interface NameClaimEvents {
+  claimantKind: "FIRM" | "GOVERNMENT" | "PLAYER";
+  claimantRef: string;
+  createdAt: Generated<Date>;
+  eventId: Generated<number>;
+  holderKind: "FIRM" | "GOVERNMENT" | "PLAYER";
+  holderRef: string;
+  nameKey: string;
+  outcome: "DISPLACED" | "KEPT" | "WOULD_REFUSE";
+}
+
+export interface NameClaims {
+  claimedAt: Generated<Date>;
+  holderKind: "FIRM" | "GOVERNMENT" | "PLAYER";
+  holderRef: string;
+  nameKey: string;
+}
+
+export interface TreasuryWrapped {
+  accountId: number;
+  builtAt: Generated<Date>;
+  captions: Generated<string | null>;
+  edition: number;
+  facts: string;
+  openedAt: Generated<Date | null>;
+  playerUuidBin: Buffer;
+  recap: string;
+}
+
 export interface WebhookCursor {
   id: Generated<number>;
   lastDispatchedTxnId: Generated<number>;
@@ -962,6 +992,9 @@ export interface DB {
   ledgerPostings: LedgerPostings;
   ledgerTxns: LedgerTxns;
   ledgerTxnVolume: LedgerTxnVolume;
+  nameClaimEvents: NameClaimEvents;
+  nameClaims: NameClaims;
+  treasuryWrapped: TreasuryWrapped;
   webhookCursor: WebhookCursor;
   webhookDelivery: WebhookDelivery;
   webhookSubscription: WebhookSubscription;

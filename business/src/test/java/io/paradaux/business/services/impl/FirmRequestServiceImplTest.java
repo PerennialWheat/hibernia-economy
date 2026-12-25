@@ -490,8 +490,17 @@ class FirmRequestServiceImplTest {
     void cancelTransferProprietorship_callsReject() {
         // Only the proprietor may cancel (ADT-34): the actor must own the firm.
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firmOwnedBy(actor));
+        when(requests.rejectTransfer(1, target.toString())).thenReturn(1);
         svc.cancelTransferProprietorship("Acme", target, actor);
         verify(requests).rejectTransfer(1, target.toString());
+    }
+
+    @Test
+    void cancelTransferProprietorship_noOpenTransfer_throws() {
+        when(firms.getFirmByNameOrId("Acme")).thenReturn(firmOwnedBy(actor));
+        when(requests.rejectTransfer(1, target.toString())).thenReturn(0);
+        assertThatThrownBy(() -> svc.cancelTransferProprietorship("Acme", target, actor))
+                .isInstanceOf(BadCommandException.class);
     }
 
     @Test
@@ -508,7 +517,11 @@ class FirmRequestServiceImplTest {
         when(requests.acceptTransfer(1, target.toString())).thenReturn(1);
         when(staff.isEmployedBy(1, target)).thenReturn(true);
 
-        UUID old = svc.completeTransferProprietorship("Acme", target);
+        when(requests.revokeBusinessKeysIssuedBy(1, f.getProprietorUuid())).thenReturn(2);
+
+        var completion = svc.completeTransferProprietorship("Acme", target);
+        UUID old = completion.previousProprietor();
+        assertThat(completion.revokedKeys()).isEqualTo(2);
         assertThat(old).isEqualTo(UUID.fromString(f.getProprietorUuid()));
 
         verify(staff).resignFromFirm("Acme", target);
@@ -564,9 +577,18 @@ class FirmRequestServiceImplTest {
     void rejectTransferProprietorship_returnsCurrentProprietor() {
         Firm f = firm();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(f);
+        when(requests.rejectTransfer(1, target.toString())).thenReturn(1);
         UUID returned = svc.rejectTransferProprietorship("Acme", target, target);
         assertThat(returned).isEqualTo(UUID.fromString(f.getProprietorUuid()));
         verify(requests).rejectTransfer(1, target.toString());
+    }
+
+    @Test
+    void rejectTransferProprietorship_noOpenTransfer_throws() {
+        when(firms.getFirmByNameOrId("Acme")).thenReturn(firm());
+        when(requests.rejectTransfer(1, target.toString())).thenReturn(0);
+        assertThatThrownBy(() -> svc.rejectTransferProprietorship("Acme", target, target))
+                .isInstanceOf(BadCommandException.class);
     }
 
     // ---------- int-id overloads (structure/0004) ----------

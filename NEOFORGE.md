@@ -80,3 +80,16 @@ including deleted files and resources. A conflict-free merge cannot establish ga
    variants and their version declarations alone. Update CI pins when the forks change.
 5. Push verified submodule commits on their fork branches first. Resolve parent gitlinks to
    those revisions and rerun the complete build sequence before publishing the parent.
+
+## Flyway migration numbering
+
+This fork and Paper share the economy migrations through V67. NeoForge databases already
+use V68 for multi-offer shops and V69 for Elements server accounts. Keep their filenames
+and checksums intact. The incoming Paper migrations V68 (Wrapped), V69 (name claims)
+and V70 (Explorer link username) are V70, V71 and V72 here, in that order.
+
+For each subsequent merge, compare incoming SQL by filename and content against the
+last merged upstream revision. Assign the next free consecutive fork version to each
+new script in upstream order, update test resource references, and verify a fresh
+database and an upgrade from the prior fork release. Never renumber an applied file.
+Do not run the Paper migration chain against an upgraded NeoForge database.

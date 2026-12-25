@@ -1,9 +1,14 @@
 package io.paradaux.treasury.commands;
 
 import com.google.inject.Inject;
+import io.paradaux.hibernia.framework.platform.PermissionChecker;
+import io.paradaux.common.OverdraftPolicy;
 import io.paradaux.hibernia.framework.commander.annotations.*;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
+import io.paradaux.treasury.commands.resolvers.KnownPlayer;
+import io.paradaux.treasury.commands.resolvers.KnownPlayerLookup;
+import io.paradaux.treasury.commands.resolvers.PlayerName;
 import io.paradaux.treasury.internal.utils.MiniMessageText;
 import io.paradaux.treasury.internal.utils.Money;
 import io.paradaux.treasury.model.economy.Account;
@@ -15,6 +20,7 @@ import io.paradaux.treasury.services.GovService;
 import io.paradaux.treasury.services.MembershipService;
 import io.paradaux.treasury.services.PlayerDirectoryService;
 import io.paradaux.treasury.services.exceptions.FineAlreadyRevokedException;
+import io.paradaux.treasury.services.exceptions.FineDebtorNotAllowedException;
 import io.paradaux.treasury.services.exceptions.FineNotFoundException;
 import io.paradaux.treasury.services.exceptions.GovAccountNotFoundException;
 import io.paradaux.treasury.services.exceptions.InsufficientFineFundsException;
@@ -24,7 +30,6 @@ import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Command({"fine"})
@@ -38,7 +43,9 @@ public class FineCommand implements CommandHandler {
     private final GovService govService;
     private final MembershipService membershipService;
     private final PlayerDirectoryService playerDirectory;
+    private final KnownPlayerLookup knownPlayers;
     private final FineWebhookService fineWebhook;
+    private final PermissionChecker permissions;
     private final Message message;
 
     @Inject
@@ -48,11 +55,14 @@ public class FineCommand implements CommandHandler {
             MembershipService membershipService,
             PlayerDirectoryService playerDirectory,
             FineWebhookService fineWebhook,
-            Message message) {
+            Message message,
+            PermissionChecker permissions) {
+        this.permissions = permissions;
         this.accountService = accountService;
         this.govService = govService;
         this.membershipService = membershipService;
         this.playerDirectory = playerDirectory;
+        this.knownPlayers = new KnownPlayerLookup(playerDirectory);
         this.fineWebhook = fineWebhook;
         this.message = message;
     }
@@ -75,7 +85,7 @@ public class FineCommand implements CommandHandler {
     public void issue(
             @Sender ServerPlayer sender,
             @Arg("account") String accountName,
-            @Arg("player") String targetName,
+            @Arg("player") PlayerName targetArg,
             @Arg("amount") BigDecimal amount,
             @GreedyArg("reason") String reason) {
         Account account = resolveGovAccount(accountName, sender);
@@ -85,14 +95,17 @@ public class FineCommand implements CommandHandler {
             return;
         }
 
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+        KnownPlayer known = knownPlayers.find(targetArg);
+        if (known == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        UUID targetUuid = found.get().uuid();
-        String resolvedName = found.get().name();
-
+        UUID targetUuid = known.getUniqueId();
+        String targetName = known.getName();
+        // Pre-validate against the service's full amount rules (positive, ≤ 2
+        // decimal places, ≥ $0.01) so a malformed amount surfaces as
+        // "invalid-amount" instead of leaking through the service's IAE path
+        // below — which was previously mis-routed to "unknown-player".
         try {
             Money.requirePositive(amount, "fine amount > 0");
         } catch (IllegalArgumentException e) {
@@ -103,8 +116,11 @@ public class FineCommand implements CommandHandler {
         GovernmentFine fine;
         try {
             fine = govService.issueFine(targetUuid, account.getAccountId(), amount, reason, sender.getUUID());
+        } catch (FineDebtorNotAllowedException e) {
+            message.send(sender, "treasury.gov.no-access");
+            return;
         } catch (InsufficientFineFundsException e) {
-            message.send(sender, "treasury.fine.insufficient", "player", resolvedName);
+            message.send(sender, "treasury.fine.insufficient", "player", targetName);
             return;
         } catch (GovAccountNotFoundException e) {
             message.send(sender, "treasury.gov.not-found", "account", e.getIdentifier());
@@ -115,7 +131,7 @@ public class FineCommand implements CommandHandler {
         }
 
         String formattedAmount = accountService.formatAmount(fine.getAmount());
-        message.send(sender, "treasury.fine.issued", "player", resolvedName, "amount", formattedAmount, "reason", reason);
+        message.send(sender, "treasury.fine.issued", "player", targetName, "amount", formattedAmount, "reason", reason);
 
         ServerPlayer online = PlayerLookup.online(targetUuid);
         if (online != null) {
@@ -155,7 +171,11 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.issueFine(business.getAccountId(), govAccount.getAccountId(), amount, reason, sender.getUUID());
+            fine = govService.issueFine(
+                    business.getAccountId(), govAccount.getAccountId(), amount, reason, sender.getUUID());
+        } catch (FineDebtorNotAllowedException e) {
+            message.send(sender, "treasury.gov.no-access");
+            return;
         } catch (InsufficientFineFundsException e) {
             message.send(sender, "treasury.fine.firm.insufficient", "firm", business.getDisplayName());
             return;
@@ -196,7 +216,17 @@ public class FineCommand implements CommandHandler {
             message.send(sender, "treasury.account.target.not-found", "id", String.valueOf(debtorAccountId));
             return;
         }
-        if (debtor.getAccountType() == AccountType.SYSTEM && !sender.hasPermissions(2)) {
+        // A source with no balance floor can mint money, and a GOVERNMENT source is
+        // another department's budget. Department membership must not grant the
+        // equivalent of /eco give, or a debit of another department, through an
+        // involuntary fine. The service enforces the same rule under a lock; this
+        // check gives the early message.
+        boolean governmentAdmin = permissions.has(sender.createCommandSourceStack(), "treasury.gov.admin");
+        AccountType debtorType = debtor.getAccountType();
+        boolean adminOnlyDebtor = debtorType == AccountType.GOVERNMENT
+                || OverdraftPolicy.isUnlimited(
+                        debtor.isAllowOverdraft(), debtor.getCreditLimit(), debtorType == AccountType.SYSTEM);
+        if (adminOnlyDebtor && !governmentAdmin) {
             message.send(sender, "treasury.gov.no-access");
             return;
         }
@@ -207,7 +237,11 @@ public class FineCommand implements CommandHandler {
 
         GovernmentFine fine;
         try {
-            fine = govService.issueFine(debtorAccountId, government.getAccountId(), amount, reason, sender.getUUID());
+            fine = govService.issueFine(
+                    debtorAccountId, government.getAccountId(), amount, reason, sender.getUUID(), governmentAdmin);
+        } catch (FineDebtorNotAllowedException e) {
+            message.send(sender, "treasury.gov.no-access");
+            return;
         } catch (InsufficientFineFundsException e) {
             message.send(sender, "treasury.fine.account.insufficient", "account", debtor.getDisplayName());
             return;
@@ -279,20 +313,20 @@ public class FineCommand implements CommandHandler {
     @Async
     @Description("List your own fines")
     public void listSelf(@Sender ServerPlayer sender) {
-        listFines(sender, sender.getUUID(), sender.getGameProfile().getName());
+        listFines(sender, new KnownPlayer(sender.getUUID(), sender.getGameProfile().getName()));
     }
 
     @Route("list <player>")
     @Permission("treasury.gov.fine.view")
     @Async
     @Description("List fines for a player")
-    public void listPlayer(@Sender ServerPlayer sender, @Arg("player") String targetName) {
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
-        if (found.isEmpty()) {
+    public void listPlayer(@Sender ServerPlayer sender, @Arg("player") PlayerName targetName) {
+        KnownPlayer target = knownPlayers.find(targetName);
+        if (target == null) {
             message.send(sender, "treasury.general.unknown-player");
             return;
         }
-        listFines(sender, found.get().uuid(), found.get().name());
+        listFines(sender, target);
     }
 
     @Route("info <id>")
@@ -335,17 +369,17 @@ public class FineCommand implements CommandHandler {
     }
 
     private boolean canFineFrom(ServerPlayer player, Account account) {
-        return player.hasPermissions(2)
+        return permissions.has(player.createCommandSourceStack(), "treasury.gov.admin")
                 || membershipService.canSpend(account.getAccountId(), player.getUUID());
     }
 
-    private void listFines(ServerPlayer sender, UUID targetUuid, String targetName) {
-        List<GovernmentFine> fines = govService.getPlayerFines(targetUuid);
+    private void listFines(ServerPlayer sender, KnownPlayer target) {
+        List<GovernmentFine> fines = govService.getPlayerFines(target.getUniqueId());
         if (fines.isEmpty()) {
             message.send(sender, "treasury.fine.list.empty");
             return;
         }
-        message.send(sender, "treasury.fine.list.header", "player", targetName);
+        message.send(sender, "treasury.fine.list.header", "player", target.getName());
         for (GovernmentFine fine : fines) {
             String formattedAmount = accountService.formatAmount(fine.getAmount());
             String date = fine.getIssuedAt() != null ? DATE_FMT.format(fine.getIssuedAt()) : "—";

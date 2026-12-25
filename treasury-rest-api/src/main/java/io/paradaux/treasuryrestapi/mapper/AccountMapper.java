@@ -74,6 +74,14 @@ public interface AccountMapper {
     AccountBalance findBalanceForUpdate(@Param("accountId") long accountId);
 
     /**
+     * Current (not snapshot) archived flag of an account, read with a shared lock. Used
+     * after the balance locks are held to detect an archive that committed while the
+     * caller waited for them. {@code null} when the account does not exist.
+     */
+    @Select("SELECT is_archived FROM accounts WHERE account_id = #{accountId} LOCK IN SHARE MODE")
+    Boolean findArchivedForShare(@Param("accountId") long accountId);
+
+    /**
      * Marks an account archived (read-only). Used by the admin firm-disband flow
      * after sweeping the balance, mirroring the in-game plugin's account archival.
      * Idempotent: re-archiving an archived account is a no-op.
@@ -98,6 +106,14 @@ public interface AccountMapper {
     @Update("UPDATE api_keys SET revoked = 1 WHERE key_type = 'PERSONAL' "
             + "AND account_id = #{accountId} AND owner_uuid_bin <> #{ownerUuid}")
     int revokeFormerPersonalOwnerKeys(@Param("accountId") long accountId, @Param("ownerUuid") UUID ownerUuid);
+
+    /**
+     * Marks a PERSONAL account's webhook subscriptions held by anyone but the new owner
+     * inactive (ADT-236), covering both key-created and Explorer-created rows.
+     */
+    @Update("UPDATE webhook_subscription SET active = 0, disabled_at = NOW() "
+            + "WHERE account_id = #{accountId} AND owner_uuid_bin <> #{ownerUuid} AND active = 1")
+    int deactivateFormerOwnerWebhooks(@Param("accountId") long accountId, @Param("ownerUuid") UUID ownerUuid);
 
     /** The account's type (PERSONAL|BUSINESS|GOVERNMENT|SYSTEM), or null if absent. */
     @Select("SELECT account_type FROM accounts WHERE account_id = #{accountId}")

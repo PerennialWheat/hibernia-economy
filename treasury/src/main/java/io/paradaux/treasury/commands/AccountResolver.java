@@ -2,15 +2,15 @@ package io.paradaux.treasury.commands;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import io.paradaux.treasury.commands.resolvers.KnownPlayer;
+import io.paradaux.treasury.commands.resolvers.KnownPlayerLookup;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.services.AccountService;
-import io.paradaux.treasury.services.PlayerDirectoryService;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Locale;
-import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -25,12 +25,12 @@ public final class AccountResolver {
     public record Resolved(int accountId, String label) {}
 
     private final AccountService accountService;
-    private final PlayerDirectoryService playerDirectory;
+    private final KnownPlayerLookup knownPlayers;
 
     @Inject
-    public AccountResolver(AccountService accountService, PlayerDirectoryService playerDirectory) {
+    public AccountResolver(AccountService accountService, KnownPlayerLookup knownPlayers) {
         this.accountService = accountService;
-        this.playerDirectory = playerDirectory;
+        this.knownPlayers = knownPlayers;
     }
 
     public Resolved resolve(CommandSourceStack sender, String side, String type, String token, boolean create) {
@@ -46,24 +46,24 @@ public final class AccountResolver {
     private Resolved resolve(Consumer<String> fail, String side, String type, String token, boolean create) {
         switch (type.toLowerCase(Locale.ROOT)) {
             case "player" -> {
-                Optional<PlayerLookup.Known> found = PlayerLookup.resolve(token, playerDirectory);
-                if (found.isEmpty()) {
+                // Online players first, then the player directory (ADT-252). Callers are @Async.
+                KnownPlayer target = knownPlayers.find(token);
+                if (target == null) {
                     fail.accept("Unknown player for <" + side + ">: " + token);
                     return null;
                 }
-                PlayerLookup.Known target = found.get();
                 int id;
                 if (create) {
-                    id = accountService.getOrCreatePersonalAccountId(target.uuid());
+                    id = accountService.getOrCreatePersonalAccountId(target.getUniqueId());
                 } else {
-                    Integer existing = accountService.findPersonalAccountId(target.uuid());
+                    Integer existing = accountService.findPersonalAccountId(target.getUniqueId());
                     if (existing == null) {
-                        fail.accept("Player " + target.name() + " has no Treasury account yet.");
+                        fail.accept("Player " + target.getName() + " has no Treasury account yet.");
                         return null;
                     }
                     id = existing;
                 }
-                return new Resolved(id, "player " + target.name());
+                return new Resolved(id, "player " + target.getName());
             }
             case "government", "gov" -> {
                 Account a = accountService.getGovernmentAccountByName(token);
