@@ -1,6 +1,0 @@
-node_modules/
-dist/
-*.tsbuildinfo
-
-# Per-deployment settings, like .env: never commit a real one.
-public/config.json
