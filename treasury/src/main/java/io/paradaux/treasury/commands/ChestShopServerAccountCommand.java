@@ -22,11 +22,12 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.Optional;
 
 /**
- * {@code /chestshop server-account <shop> <account>} - assign a live government account to an
- * Elements server shop (the equivalent of ChestShop's {@code G:<name>} owner on a sign shop), or
- * clear the assignment so the shop returns to the configured server economy / SYSTEM account.
+ * {@code /chestshop server-account <shop> <account>} (alias {@code /cs}, and {@code /shop
+ * server-account}) - assign a live government account to an Elements server shop or admin
+ * container shop (the equivalent of ChestShop's {@code G:<name>} owner on a sign shop), or clear
+ * the assignment so the shop returns to the configured server economy / SYSTEM account.
  */
-@Command({"chestshop", "cs"})
+@Command({"chestshop", "cs", "shop"})
 public final class ChestShopServerAccountCommand implements CommandHandler {
 
     private final ServerShopAccounts accounts;

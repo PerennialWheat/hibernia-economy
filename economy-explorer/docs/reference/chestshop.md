@@ -98,7 +98,7 @@ shop accounts cannot trade and are excluded from shop spending power.
 | `/shop toggle preview <true\|false>` | Show or hide floating item displays for yourself (the text sign stays). |
 | `/find [item]` | Search shops in your current world and open the chest finder. |
 | `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. When Treasury is installed both command families share ownership rules and `SHOP »` messages; linked server shops can be toggled with `/chestshop toggle`. |
-| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's (or admin container shop's) trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. `<shop>` is the server shop id or display name, or an admin container shop's name or id. |
+| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's (or admin container shop's) trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. `<shop>` is the server shop id or display name, or an admin container shop's name or id. `/shop server-account` is an equivalent alias. |
 | `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
 | `/economy shop edit <name>` | Staff: open the server shop editor. |
 | `/economy shop list` | Staff: list server shops. |
@@ -147,7 +147,7 @@ While admin mode is on:
 - **No till.** Existing till money is paid to the shop's Elements owner before admin mode turns on.
   The owner screen shows an admin-shop note instead of earnings/funds controls.
 - **Server-account payments.** Trades follow the server shop account rules: a per-shop government
-  account assigned with `/chestshop server-account <shop name|id> <account>`, then
+  account assigned with `/chestshop server-account` (or `/shop server-account`) `<shop name|id> <account>`, then
   `elements.server-economy-account` (and its UUID fallback), otherwise the shared SYSTEM account.
   Buying from players is limited only by the paying account's balance and overdraft rules (the
   shared SYSTEM account is unlimited). An assigned account behaves like a `G:` shop (normal
