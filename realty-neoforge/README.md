@@ -56,17 +56,28 @@ On first start Realty creates `config/realty/` from the bundled templates:
 type: government }`); the legacy `config.yml` `defaults` strings are used as a fallback for optional
 create arguments and for party resolution when a settings default is not resolved.
 
-**JDBC URL / time zone:** when `database.url` is empty, `MariaDatabase` builds
-`mariadb://<host>:<port>/<database>` and appends `connectionTimeZone=LOCAL` only (not
+**JDBC URL / time zone / collation:** when `database.url` is empty, `MariaDatabase` builds
+`mariadb://<host>:<port>/<database>` and appends `connectionTimeZone=LOCAL` (not
 `forceConnectionTimeZoneToSession=true`, which fails on MariaDB servers without named time zone
-tables).
+tables) and `connectionCollation=utf8mb4_unicode_ci` (the driver default `utf8mb4_general_ci`
+otherwise breaks the activity feed's UNION against `utf8mb4_unicode_ci` tables). Explicit values in
+`database.url` are left untouched.
 
-## Standalone web explorer (`realty-rest` / `realty-explorer`)
+## Web explorer (`realty-web`)
 
-The upstream `realty-web-dist` artifact (Java 25) can run beside the NeoForge server and use this
-port's `QueryService` for live geometry and names. Set a non-empty `shared-secret` in
-`config/realty/query-service.yml` (then `/realty module reload query-service` or `/realty reload`),
-and start the web jar with the same secret:
+The web explorer is ported into `realty-neoforge/realty-web` as a companion build, mirroring
+upstream Realty's separate `realty-web-dist` process:
+
+- `src/main/java` ? ported `realty-rest` API + `RealtyWebDistMain`, compiled against the backend
+  already in `realty-neoforge` (Java 21).
+- `explorer/` ? ported React/Vite front end (listings, region pages with 3D schematic preview,
+  map, auctions, activity, owners, players). `npm test` covers 31 files / 274 tests.
+- Build: `cd realty-neoforge/realty-web && ./gradlew.bat build` (or `./gradlew build`) produces
+  `build/libs/realty-web-dist-2.7.1-neoforge-all.jar`, a single jar serving `/v1` and the UI.
+
+It uses this port's `QueryService` for live WorldGuard geometry and names. Set a non-empty
+`shared-secret` in `config/realty/query-service.yml` (then `/realty module reload query-service`
+or `/realty reload`), and start the companion jar with the same secret:
 
 ```bash
 REALTY_DB_URL='mariadb://127.0.0.1:3306/treasury?connectionTimeZone=LOCAL' \
@@ -74,14 +85,13 @@ REALTY_DB_USERNAME=treasury REALTY_DB_PASSWORD=... \
 REALTY_REST_HOST=127.0.0.1 REALTY_REST_PORT=8080 \
 REALTY_REST_MODULE_URL=http://127.0.0.1:8123 \
 REALTY_REST_MODULE_SECRET=the-same-secret \
-java -jar realty-web-dist-<version>-all.jar
+java -jar realty-web-dist-2.7.1-neoforge-all.jar
 ```
 
-`connectionTimeZone=LOCAL` avoids MariaDB's named-time-zone tables requirement on servers that do
-not have them. The upstream build is `./gradlew :realty-web:realty-web-dist:shadowJar` in the
-`realty` module; it is not bundled into the NeoForge mod jar. Verified end-to-end against this
-port's `QueryService` (health, worlds, regions, region dimensions, members, regions-at, geometry,
-schematic bytes and the static explorer routes).
+`MariaDatabase` adds `connectionCollation=utf8mb4_unicode_ci` when absent, so the activity feed
+works without extra URL flags. `config.json` beside the jar customises worlds, currency, logo and
+the BlueMap base URL exactly as upstream. It is a separate process like upstream, not embedded in
+the mod jar.
 
 ## Layout
 
@@ -108,6 +118,8 @@ schematic bytes and the static explorer routes).
     `--now`, modify, terminate, rentable, rename, redefine, sync, group, fee, levy),
     `RealtyWorldCommands` (tag, cleanup, sign, schematic capture, subregion wand/confirm/delete/
     redefine), `RealtyCommandSupport`.
+- `realty-web/` ? ported web explorer companion (see above): `realty-rest` Java sources,
+  `RealtyWebDistMain`, the React `explorer/` front end and its Gradle/Node build.
 - `src/main/resources/sql/migrations/` — V1–V25 bundled migrations.
 - `src/main/resources/{config.yml,settings.yml,fees.yml,taxes.yml,profiles.yml,region-tags.yml,messages.yml}`
   — bundled templates.
@@ -192,7 +204,7 @@ schematic bytes and the static explorer routes).
 - **Query service**: `QueryService` serves the secret-authenticated HTTP endpoints expected by
   `realty-rest` (health, resource-pack, region dimensions/members/regions-at, player and account
   names), reading WorldGuard on the main thread and names from the server/Treasury/Business.
-  Verified end-to-end against upstream `realty-web-dist` 2.7.1.
+  Verified end-to-end with the ported `realty-web` jar (Java 21).
 - **Firm closure**: `/realty sync` runs closed-firm plot succession before reconciling plot access.
 - **World projection**: loaded levels are projected into `realtyworld` on level load and startup.
 - **Sweeper**: holding-account watch/pause, expired auction bidding/payments, pending sale
@@ -210,8 +222,8 @@ schematic bytes and the static explorer routes).
   extension, Vault fallback economy and Paper's `player-notifications` plugin are Paper-only.
   NeoForge uses its own LuckPerms-backed group membership (including offline members), native
   offline notification inbox, default hazard-aware teleport safety and NeoForge's `ServerChatEvent`
-  for firm chat. The standalone `realty-rest`/`realty-explorer` processes are not bundled; the
-  upstream `realty-web-dist` jar runs against `QueryService` (see above).
+  for firm chat. The web explorer is a separate companion jar (`realty-neoforge/realty-web`),
+  matching upstream's separate process model, rather than being embedded in the mod jar.
 - **Schematics**: blocks are still read on the server thread (WorldGuard/WorldEdit require it),
   but in `schematic-capture-blocks-per-tick` slices rather than one blocking pass; encoding, shell
   culling and storage run off-thread. There is no paste/download command (matching upstream, which
@@ -279,9 +291,11 @@ schematic bytes and the static explorer routes).
   - Reload: database URL override switch rebuilt the backend and kept commands working; sweep
     interval 200 -> 40 -> 200 applied live; a bad DB URL failed the reload and left the previous
     backend usable; config restored.
-  - Web explorer: built upstream `realty-web-dist` 2.7.1 (Java 25) and verified `/v1/health`
-    (`module: ok`), worlds, regions, region dimensions, members, regions-at, geometry, schematic
-    bytes and static explorer routes against `QueryService` with a shared secret.
+  - Web explorer: built the ported `realty-web-dist-2.7.1-neoforge-all.jar` (Java 21) and
+    verified `/v1/health` (`module: ok`), worlds, regions, region, search, stats, tags, activity,
+    auctions, leaderboard, players, regions-at, members, geometry, history, OpenAPI/docs,
+    schematic bytes (138-byte `RLTY` capture with chest/sign ids and no payload leaks) and static
+    explorer routes against `QueryService`; explorer `npm test` passed 31 files / 274 tests.
   - Message parity: localized version, search help/query results, auction list, offerer list,
     usage hints, unknown-region/party errors, permission messages and module list.
 - Earlier test data (regions `rtest1`-`rtest3`, `rchild`, temporary client2 operator status) was

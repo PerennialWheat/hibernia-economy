@@ -1,0 +1,34 @@
+/* Ant Design draws the interface. This file covers only what it cannot reach: the
+   WebGL canvas, and the anchor that makes a whole listing card one link. */
+
+html, body, #root { margin: 0; min-height: 100%; }
+
+/* The card is the link, so the link must not recolour everything inside it. */
+.listing-link { display: block; height: 100%; color: inherit; }
+.listing-link:hover { color: inherit; }
+
+/* Badge.Ribbon wraps the card in its own element, which must fill the grid cell for
+   cards in one row to stand the same height. */
+.listing-ribbon { height: 100%; }
+
+.viewer-body {
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+}
+
+.viewer-body canvas { width: 100%; height: 100%; display: block; }
+
+.viewer-drop { position: relative; width: 100%; height: 100%; }
+
+.viewer-drop-note {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 12px;
+}
