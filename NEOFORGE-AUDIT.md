@@ -1,0 +1,109 @@
+# NeoForge 1.21.1 feature audit
+
+The comparison uses stock Economy `d62c4db0`, Realty `56098ab5`, framework `bfdfb11`,
+Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this pass at
+`4558315a`, `9f84d231`, `bb7b79c`, `c07decd` and `b6d69b7` respectively. See
+[build and upstream review](NEOFORGE.md) for local dependency resolution and merge checks.
+The scope is the NeoForge target. Paper source retained for merging does not establish runtime
+support. No legacy shop migration is needed or performed.
+
+## Findings by severity
+
+- **High, stale settlement.** Reproduced on two clients. After an Economy reload, an old menu
+  sold a diamond for $10 from a former admin shop. The customer lost $10, the chest stayed at
+  13 diamonds and the owner received nothing. Shop and row identity, ownership, mode, distance
+  and quoted terms are now checked where applicable. Detached shops cannot overwrite storage.
+- **High, inventory and money divergence.** The sell path paid before it knew whether the actual
+  stacks fit. Filtering components can make items trade-equivalent without allowing stacking.
+  The new path stages deposits, tracks inserted quantities by slot and reverses them on refusal.
+  Buy failures restore stock through both shop and vault, dropping surplus at the shop as a
+  last resort. Built-in payments wait for extraction. Quantities are checked before multiplying.
+- **High, permission bypass.** Operator and default grants previously short-circuited explicit
+  denials. Treasury, Business, Treasury API and Realty now distinguish an undefined node from
+  a denial. Low-level non-player sources no longer get unconditional Realty access.
+- **High, ledger isolation.** The Treasury handler inherited the catch-all currency predicate.
+  Both quoted and total money must now be Treasury credits. Negative prices fail. Foreign
+  prices stay out of Treasury discovery and receipts, and till controls remain available for
+  internal settlement. The handler reuses the memo and logs post-transfer tax failures so a
+  failed lookup cannot reverse the inventory side of an already committed transaction.
+- **Medium, registry and integration gaps.** Economy reload now publishes a Vault event.
+  Treasury reconciles current-session positions, handles moves, runs initial sync after shop
+  loading and filters archived accounts and firms from search and suggestions. Realty exposes
+  cancellable preflight on the NeoForge game bus. The Treasury ingest entry point is restored.
+
+## Coverage matrix
+
+| Subsystem | Evidence and status | Outstanding work |
+| --- | --- | --- |
+| Treasury and Treasury API | All 89 and 25 stock file/route pairs present. Nine additional Treasury routes for Elements integration. Tested permissions, ledger settlement, tax, discovery and error handling. | Paper integrations such as PlaceholderAPI and Plan require platform adapters. Tax status lists registered participants but cannot attribute arbitrary bus listeners to plugins. |
+| Business | All 120 stock file/route pairs present. Tested permission denial and recovery, firm creation, deposit, withdrawal, overdraft refusal and payment. Shared database tests cover business rules. | The native firm chat path differs from CarbonChat. Full staff, debit and succession flows need multi-user replay. |
+| Elements Economy | Reviewed fork changes against main, including trade, shop lifecycle, matching and management. Live container trades exercise both directions. Exact matches avoid component copies. Mismatches inspect the stack's components instead of the global registry. | Direct edits can take 20 seconds to appear. Test modded inventories that prevent extraction after insertion. No cross-process transaction joins Minecraft storage and MariaDB. |
+| Elements Vault | Reviewed the added shop API and event contract. The new reload event is additive and fired after storage and currencies reload. | Deploy both forks and Treasury together. A handler chosen by customer context may differ from the owner's till preview. |
+| Realty | Compared Paper commands and events with the port and shared backend. Exercised creation, purchase, notifications, rent, deletion refusal and refund. | Native dialogs, other Paper event families, Vault group fallback, offline delivery, auction recovery, teleport hazards and modded schematic rendering need further coverage. |
+| Realty Web | Shared upstream REST and Explorer. Exercised health, worlds, regions, search, stats, tags, activity, auctions, owner leaderboard, docs, OpenAPI and root over loopback. Purchase appeared in activity. | Docker-backed tests were skipped locally. Browser rendering, schematic bytes and custom resources were not replayed in this pass. |
+| Docs | Checked build instructions, command declarations, role assumptions and test exclusions. | Stock wiki pages still describe Paper and legacy ChestShop. Follow the NeoForge guide for deployment. |
+| Cross-cutting | Reviewed framework default permissions, scheduling boundaries, local build links and CI pins. No changes to generated Elements versions or stock checkouts. | Full Paper-only test exclusions, reload races and long-running scheduler behavior remain outside the verified scenarios. |
+
+Route counts use unique Java filename and literal `@Route` pairs in each main source tree.
+They do not prove command registration, authorization or message equivalence. Shop parity uses
+Elements mechanics. The web directory and in-game search have different filters. Server shops
+without positions cannot be represented by coordinate rows. Rows for shops removed while the
+server was offline lack a reliable persisted Elements identity. Do not globally deactivate old
+rows or repurpose historical ChestShop records to address that gap.
+
+## Integration contracts
+
+- Register a Treasury `IngestApi` with `IngestProviders.register` at server startup and unregister
+  on shutdown. The admin command resolves lowercase sources and invokes the first match on
+  its async command executor. This port does not bundle a data importer.
+- Listen for `io.github.md5sha256.realty.event.RegionActionEvent` on the NeoForge game bus.
+  CREATE, REGISTER, DELETE, BUY, RENT, UNRENT and EXTEND run before command mutation. The
+  event includes the region, actor and, for BUY, the paying party. Call `setCanceled(true)`
+  to veto. Existing notification events remain post-commit.
+- Listen for `ShopRegistryReloadedEvent` and re-read the Vault registry after an Economy reload.
+  The full scan is limited to startup and reload. Stock sweeps update existing offers only.
+
+## Repeating the live checks
+
+Use a private copy of the world and configs, a new MariaDB schema and two connected clients.
+Verify the configured database host and port for every mod before starting. The operator owns
+a normal container shop. The customer is a non-operator in survival. The observed run used
+NeoForge 21.1.268, Java 21, MariaDB 11.4.5, a 5% player-shop rate and 2% server rate.
+
+1. Issue balance, business list and personal API key list as the customer. Deny
+   `treasury.balance`, `business.list` and `treasuryapi.personal.list` through LuckPerms.
+   All three calls were blocked and worked again after removing the denials. Explicitly
+   denying `realty.command.info` blocked the operator too. The customer could not run
+   admin ingest. The operator received a no-provider response for an unknown source.
+2. Begin with $1,000 for the owner, $500 for the customer and 13 diamonds in the shop.
+   Buy one at $10 and sell one at $5. Chest counts were 13, 12, 13. Final balances were
+   $1,004.50 and $494.75. Admin mode kept the chest and owner balance unchanged and
+   deducted $0.10 tax on the $5 sale.
+3. For the stale quote regression, leave the customer on the admin purchase confirmation.
+   Reload Economy and switch the shop back to normal as the operator. Accept the old offer.
+   The customer was prompted to review it. Neither balance, inventory nor sale count changed.
+4. For the partial insert regression, exclude `minecraft:repair_cost` from matching and use
+   two diamonds per bundle. Fill 26 chest slots with stone and put 62 plain diamonds in the
+   last slot. Sell a plain diamond and one with repair cost 1 together. Both were returned
+   intact, the chest stayed at 62 and no payment or sale was recorded. Replacing the second
+   item with a plain diamond succeeded. Chest stock reached 64 and the customer netted $4.75.
+5. Remove one linked server shop from the isolated JSON store. Reload Economy, restore the
+   entry and reload again. Its active flag went from 1 to 0 to 1. Both player-shop rows
+   remained active.
+6. Grant the customer Realty buy, rent, unrent and info. A $45 freehold purchase moved $45
+   between accounts, updated the holder and notified the seller. A $5 lease blocked ordinary
+   deletion while occupied and returned $5 on immediate unrent.
+7. In a temporary test mod, register a game-bus listener that calls `event.setCanceled(true)`
+   when `event.region().id().equalsIgnoreCase("veto" + event.action())`. Creation of
+   `vetocreate` was blocked. Creating `vetobuy` succeeded but buying it was blocked. The
+   listener ran on the server thread and balances and region count confirmed the vetoes.
+8. With the final release jars, mark all three disposable listings inactive before startup.
+   All three became active on boot. A two-item purchase and sale returned the chest to 64
+   diamonds. Temporarily archiving the owner removed only that shop from the customer's
+   diamond search. Restoring the account restored eligibility.
+9. Open a firm, deposit $50, withdraw $10, attempt a $100 overdraft and pay the other
+   player $20. The overdraft was rejected. The firm retained $20 and the recipient's
+   balance increased by $20.
+
+Stop the isolated server before removing its database and world. The test listener is not a
+release dependency.

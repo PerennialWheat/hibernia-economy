@@ -74,6 +74,7 @@ dependencies {
     // Optional runtime soft-dependency: the LuckPerms NeoForge mod provides the API.
     compileOnly(libs.luckperms.api)
     compileOnly(files(vaultJar).builtBy(buildVault))
+    testImplementation(files(vaultJar).builtBy(buildVault))
     // Optional soft dependencies for the WorldGuard region companion.
     compileOnly("curse.maven:worldguard-neoforge-1706897:8944941")
     compileOnly("curse.maven:worldedit-225608:5830452")
@@ -126,7 +127,6 @@ sourceSets {
             "io/paradaux/treasury/commands/TransactionEntryRendererTest.java",
             "io/paradaux/treasury/commands/TransactionsCommandTest.java",
             "io/paradaux/treasury/commands/TreasuryCommandAsyncTest.java",
-            "io/paradaux/treasury/commands/TreasuryCommandErrorTest.java",
             "io/paradaux/treasury/deployment/TasklieDeploymentListenerTest.java",
             "io/paradaux/treasury/flags/FeatureFlagProviderTest.java",
             "io/paradaux/treasury/integration/TreasuryPlaceholderExpansionTest.java",

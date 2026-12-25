@@ -60,6 +60,22 @@ class ShopQueryApiImplIT extends IntegrationTestBase {
     }
 
     @Test
+    void archivedShopIsHiddenFromDiscoveryButAvailableForReconciliation() throws Exception {
+        int id = insertGovernmentAccount("Closed shop");
+        insertOwnedShop("world", 10, 64, 10, "DIAMOND", id, "GOVERNMENT");
+        var query = ShopSearchQuery.builder().itemKey("DIAMOND").build();
+        assertEquals(1, shopQuery.searchShops(query).size());
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement("UPDATE accounts SET is_archived = 1 WHERE account_id = ?")) {
+            ps.setInt(1, id);
+            assertEquals(1, ps.executeUpdate());
+        }
+        assertTrue(shopQuery.searchShops(query).isEmpty());
+        assertTrue(shopQuery.matchingItemKeys("DIAMOND", 10).isEmpty());
+        assertEquals(1, shopQuery.shopsInChunk("world", 0, 0).size());
+    }
+
+    @Test
     void searchShops_equivalentKeysMatchExactlyAlongsideTheItemKey() {
         insertShop("world", 20, 64, 10, "Enchanted Book#9fD", "Bk Mending", bd("5.00"), null, 4, 0, 1, 1);
         insertShop("world", 21, 64, 10, "Enchanted Book#ahr", "Bk Mending", bd("6.00"), null, 4, 0, 1, 1);

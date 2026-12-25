@@ -8,33 +8,27 @@ import io.paradaux.treasury.services.ConfigReloadService;
 import io.paradaux.treasury.services.LedgerService;
 import java.math.BigDecimal;
 import java.sql.SQLIntegrityConstraintViolationException;
-import java.util.List;
+import io.paradaux.treasury.api.ingest.IngestProviders;
 import java.util.Set;
 import org.apache.ibatis.exceptions.PersistenceException;
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-import org.bukkit.plugin.RegisteredServiceProvider;
-import org.bukkit.plugin.ServicePriority;
-import org.bukkit.plugin.ServicesManager;
+import net.minecraft.commands.CommandSourceStack;
 import org.junit.jupiter.api.Test;
 
 class TreasuryCommandErrorTest {
     @Test
     void ingestFailureDoesNotExposeExceptionTypeOrSqlDetails() {
         Message message = mock(Message.class);
-        CommandSender sender = mock(CommandSender.class);
+        CommandSourceStack sender = mock(CommandSourceStack.class);
         IngestApi ingest = mock(IngestApi.class);
-        ServicesManager services = mock(ServicesManager.class);
         when(ingest.supportedSources()).thenReturn(Set.of("legacy"));
-        when(services.getRegistrations(IngestApi.class))
-                .thenReturn(List.of(
-                        new RegisteredServiceProvider<>(IngestApi.class, ingest, ServicePriority.Normal, null)));
-        when(ingest.ingest("legacy", sender)).thenThrow(new PersistenceException("private SQL details"));
+        when(ingest.ingest("legacy")).thenThrow(new PersistenceException("private SQL details"));
         var command = new TreasuryCommand(null, message, null, null, null, null, null, null);
 
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::getServicesManager).thenReturn(services);
-            command.adminIngest(sender, "legacy");
+        IngestProviders.register(ingest);
+        try {
+            command.adminIngest(sender, "Legacy");
+        } finally {
+            IngestProviders.unregister(ingest);
         }
 
         verify(message).send(sender, "treasury.admin.ingest.starting", "source", "legacy");
@@ -50,7 +44,7 @@ class TreasuryCommandErrorTest {
     @Test
     void transferDatabaseFailureDoesNotExposeSqlDetails() {
         Message message = mock(Message.class);
-        CommandSender sender = mock(CommandSender.class);
+        CommandSourceStack sender = mock(CommandSourceStack.class);
         LedgerService ledger = mock(LedgerService.class);
         AccountResolver resolver = mock(AccountResolver.class);
         when(resolver.resolve(sender, "from", "account", "1", true))
@@ -78,7 +72,7 @@ class TreasuryCommandErrorTest {
     @Test
     void reloadFailureDoesNotExposeExceptionDetails() {
         Message message = mock(Message.class);
-        CommandSender sender = mock(CommandSender.class);
+        CommandSourceStack sender = mock(CommandSourceStack.class);
         ConfigReloadService reload = mock(ConfigReloadService.class);
         doThrow(new RuntimeException("private configuration details"))
                 .when(reload)

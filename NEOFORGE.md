@@ -1,5 +1,7 @@
 # Building the NeoForge fork
 
+See the [feature audit and live test evidence](NEOFORGE-AUDIT.md) for current coverage and integration hooks.
+
 Use JDK 21, Python 3 and Git. Set `JAVA_HOME` to the JDK, especially for Gradle 8.
 Use the checked-in wrappers. On Windows substitute `.\gradlew.bat` for `sh gradlew`.
 The first build needs network access for public dependencies and Minecraft tooling.

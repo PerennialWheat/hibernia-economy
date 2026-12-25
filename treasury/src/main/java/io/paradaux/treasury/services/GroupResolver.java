@@ -24,6 +24,11 @@ public interface GroupResolver {
     /** Whether the player has the given permission node. */
     boolean hasPermission(UUID uuid, String permission);
 
+    /** Use command defaults only when the backend has no explicit decision. */
+    default boolean hasPermission(UUID uuid, String permission, boolean fallback) {
+        return fallback || hasPermission(uuid, permission);
+    }
+
     /** Whether the underlying permissions backend is available. */
     boolean isAvailable();
 }

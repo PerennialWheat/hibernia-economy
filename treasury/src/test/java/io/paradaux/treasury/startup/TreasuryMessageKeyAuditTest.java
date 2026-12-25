@@ -25,8 +25,8 @@ class TreasuryMessageKeyAuditTest {
                 // Framework-/template-consumed prefixes, exempt from the dead-key check:
                 // placeholder.* are MiniMessage tokens expanded into other messages, not
                 // sent as keys themselves.
-                // The two Paper-only administration paths retain their translations for merges.
+                // NeoForge does not expose Bukkit listener ownership for tax diagnostics.
                 List.of("placeholder.", "find.placeholder.", "shop.placeholder.",
-                        "treasury.admin.ingest.", "treasury.tax.status.unregistered-"));
+                        "treasury.tax.status.unregistered-"));
     }
 }

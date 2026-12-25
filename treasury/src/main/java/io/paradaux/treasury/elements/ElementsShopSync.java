@@ -55,15 +55,27 @@ public final class ElementsShopSync {
         this.saleHandler = saleHandler;
     }
 
-    /** Initial full structural sync (server start). */
+    /** Reconcile the current session on startup or an Elements reload. */
     public void syncAll() {
         Optional<EconomyService> eco = EconomyAPI.get();
         if (eco.isEmpty()) return;
         Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
         if (registryOpt.isEmpty()) return;
         ShopRegistry registry = registryOpt.get();
-        for (ShopInfo shop : registry.playerShops()) syncShop(shop, registry);
-        for (ShopInfo shop : registry.serverShops()) syncShop(shop, registry);
+        List<ShopInfo> shops = registry.all();
+        // Retire old positions first, including swaps and removals. Never sweep unrelated rows.
+        Set<ShopPosition> active = new HashSet<>();
+        for (ShopInfo shop : shops) {
+            if (!shop.positions().isEmpty()) active.add(shop.positions().get(0));
+        }
+        for (ShopPosition old : new HashSet<>(lastPositions.values())) {
+            if (!active.contains(old)) {
+                market.deactivateShop(ElementsIds.worldName(old.dimension()),
+                        old.pos().getX(), old.pos().getY(), old.pos().getZ());
+            }
+        }
+        lastPositions.clear();
+        for (ShopInfo shop : shops) syncShop(shop, registry);
     }
 
     /** Full structural sync for one shop after a create/link/owner/offer/flag change. */
@@ -114,7 +126,11 @@ public final class ElementsShopSync {
             return;
         }
         ShopPosition main = shop.positions().get(0);
-        lastPositions.put(shopKey, main);
+        ShopPosition previous = lastPositions.put(shopKey, main);
+        if (previous != null && !previous.equals(main)) {
+            market.deactivateShop(ElementsIds.worldName(previous.dimension()),
+                    previous.pos().getX(), previous.pos().getY(), previous.pos().getZ());
+        }
         String world = ElementsIds.worldName(main.dimension());
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
@@ -129,16 +145,18 @@ public final class ElementsShopSync {
 
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
+            if (!ElementsSaleHandler.treasuryPrice(offer.buyPrice())
+                    && !ElementsSaleHandler.treasuryPrice(offer.sellPrice())) continue;
             ItemStack item = offer.item();
             if (item.isEmpty()) continue;
             ElementsItemMapper.Identity id = ElementsItemMapper.identity(item);
             if (!currentKeys.add(id.itemKey())) continue;
             BigDecimal buyPrice = null;
             BigDecimal sellPrice = null;
-            if (shop.open() && offer.buyListed(allowFree) && offer.buyPrice() != null) {
+            if (shop.open() && offer.buyListed(allowFree) && ElementsSaleHandler.treasuryPrice(offer.buyPrice())) {
                 buyPrice = ElementsIds.amount(offer.buyPrice().amount());
             }
-            if (shop.open() && offer.sellListed(allowFree) && offer.sellPrice() != null) {
+            if (shop.open() && offer.sellListed(allowFree) && ElementsSaleHandler.treasuryPrice(offer.sellPrice())) {
                 sellPrice = ElementsIds.amount(offer.sellPrice().amount());
             }
             Integer currentStock = null;
@@ -187,6 +205,8 @@ public final class ElementsShopSync {
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         Set<String> seen = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
+            if (!ElementsSaleHandler.treasuryPrice(offer.buyPrice())
+                    && !ElementsSaleHandler.treasuryPrice(offer.sellPrice())) continue;
             if (offer.item().isEmpty()) continue;
             String itemKey = ElementsItemMapper.identity(offer.item()).itemKey();
             if (!seen.add(itemKey)) continue;

@@ -70,13 +70,18 @@ public final class LuckPermsGroupResolver implements GroupResolver {
 
     @Override
     public boolean hasPermission(UUID uuid, String permission) {
+        return hasPermission(uuid, permission, false);
+    }
+
+    @Override
+    public boolean hasPermission(UUID uuid, String permission, boolean fallback) {
         LuckPerms lp = luckPerms();
         if (lp == null || uuid == null || permission == null || permission.isBlank()) {
-            return false;
+            return fallback;
         }
         User user = lp.getUserManager().getUser(uuid);
         if (user == null) {
-            return false;
+            return fallback;
         }
         QueryOptions options = user.getQueryOptions();
         ServerPlayer player = onlinePlayer(uuid);
@@ -88,9 +93,9 @@ public final class LuckPermsGroupResolver implements GroupResolver {
             }
         }
         // LuckPerms stores permission nodes lower-case; normalise before querying.
-        return user.getCachedData().getPermissionData(options)
-                .checkPermission(permission.toLowerCase(Locale.ROOT))
-                .asBoolean();
+        var result = user.getCachedData().getPermissionData(options)
+                .checkPermission(permission.toLowerCase(Locale.ROOT));
+        return result == net.luckperms.api.util.Tristate.UNDEFINED ? fallback : result.asBoolean();
     }
 
     @Override

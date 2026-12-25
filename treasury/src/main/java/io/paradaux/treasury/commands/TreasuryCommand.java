@@ -9,6 +9,9 @@ import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.hibernia.framework.platform.MinecraftText;
 import io.paradaux.treasury.Treasury;
+import io.paradaux.treasury.api.ingest.IngestApi;
+import io.paradaux.treasury.api.ingest.IngestProviders;
+import io.paradaux.treasury.api.ingest.IngestReport;
 import io.paradaux.treasury.internal.utils.TreasuryConstants;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.TransferRequest;
@@ -20,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.minecraft.commands.CommandSourceStack;
 
 import java.math.BigDecimal;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -89,6 +93,45 @@ public class TreasuryCommand implements CommandHandler {
     @Description("Show a page of the Treasury help index")
     public void helpPage(@Sender CommandSourceStack sender, @Arg("page") int page) {
         MinecraftText.sendNow(sender, helpGenerator.get().render(sender, "treasury", page));
+    }
+
+    @Route("admin ingest <source>")
+    @Permission("treasury.admin.ingest")
+    @Async
+    @Description("Ingest player + balance data from a legacy economy backend")
+    public void adminIngest(@Sender CommandSourceStack sender, @Arg("source") String source) {
+        String wanted = source.toLowerCase(Locale.ROOT);
+        IngestApi target = IngestProviders.find(wanted).orElse(null);
+        if (target == null) {
+            message.send(sender, "treasury.admin.ingest.no-provider", "source", source);
+            return;
+        }
+        message.send(sender, "treasury.admin.ingest.starting", "source", wanted);
+        try {
+            IngestReport report = target.ingest(wanted);
+            message.send(
+                    sender,
+                    "treasury.admin.ingest.complete",
+                    "created",
+                    report.playersCreated(),
+                    "skipped",
+                    report.playersSkipped(),
+                    "failed",
+                    report.playersFailed(),
+                    "scanned",
+                    report.filesScanned(),
+                    "total",
+                    report.totalIngestedAmount(),
+                    "millis",
+                    report.durationMillis());
+        } catch (RuntimeException t) {
+            log.error("Ingest from source '{}' failed", wanted, t);
+            message.send(
+                    sender,
+                    "treasury.admin.ingest.failed",
+                    "error",
+                    "Import could not be completed. Check the server logs before retrying.");
+        }
     }
 
     @Route("admin transfer <fromType> <from> <toType> <to> <amount>")

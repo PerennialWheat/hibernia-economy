@@ -35,17 +35,17 @@ final class TreasuryApiPermissions {
 
     static PermissionChecker create() {
         return (source, permission) -> {
-            if (DEFAULTS.has(source, permission)) return true;
+            boolean fallback = DEFAULTS.has(source, permission);
             ServerPlayer player = source.getPlayer();
-            return player != null && luckPermsHas(player.getUUID(), permission);
+            return player == null ? fallback : luckPermsHas(player.getUUID(), permission, fallback);
         };
     }
 
-    private static boolean luckPermsHas(UUID uuid, String permission) {
+    private static boolean luckPermsHas(UUID uuid, String permission, boolean fallback) {
         LuckPerms lp = luckPerms();
-        if (lp == null || uuid == null || permission == null || permission.isBlank()) return false;
+        if (lp == null || uuid == null || permission == null || permission.isBlank()) return fallback;
         User user = lp.getUserManager().getUser(uuid);
-        if (user == null) return false;
+        if (user == null) return fallback;
         QueryOptions options = user.getQueryOptions();
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(uuid);
@@ -54,8 +54,9 @@ final class TreasuryApiPermissions {
             QueryOptions contextual = contextManager.getQueryOptions(player);
             if (contextual != null) options = contextual;
         }
-        return user.getCachedData().getPermissionData(options)
-                .checkPermission(permission.toLowerCase(Locale.ROOT)).asBoolean();
+        var result = user.getCachedData().getPermissionData(options)
+                .checkPermission(permission.toLowerCase(Locale.ROOT));
+        return result == net.luckperms.api.util.Tristate.UNDEFINED ? fallback : result.asBoolean();
     }
 
     private static LuckPerms luckPerms() {

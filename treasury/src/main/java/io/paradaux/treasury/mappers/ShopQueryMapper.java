@@ -62,6 +62,8 @@ public interface ShopQueryMapper {
             FROM chestshop_shop s
             """ + OWNER_JOINS + """
             WHERE s.active = 1 AND s.visible = 1
+              AND (s.shop_account_id IS NULL OR a.is_archived = 0)
+              AND (s.shop_firm_id IS NULL OR f.is_archived = 0)
               AND (
               <choose>
                 <when test="fuzzy">s.item_key LIKE CONCAT('%', #{itemKey}, '%')</when>
@@ -134,7 +136,11 @@ public interface ShopQueryMapper {
     @Select("""
             SELECT DISTINCT s.item_key
             FROM chestshop_shop s
+            LEFT JOIN accounts a ON a.account_id = s.shop_account_id
+            LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
             WHERE s.active = 1 AND s.visible = 1
+              AND (s.shop_account_id IS NULL OR a.is_archived = 0)
+              AND (s.shop_firm_id IS NULL OR f.is_archived = 0)
               AND s.item_key LIKE CONCAT('%', #{substring}, '%')
             ORDER BY s.item_key ASC
             LIMIT #{limit}

@@ -26,6 +26,7 @@ import java.util.UUID;
  * Settles Elements shop trades through the Treasury ledger: a direct transfer from buyer to
  * seller, then sales tax from the seller, matching the old ChestShop settlement.
  */
+@lombok.extern.slf4j.Slf4j
 public final class ElementsSaleHandler implements ShopSaleHandler {
 
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("treasury", "chestshop_ledger");
@@ -56,6 +57,23 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     @Override
     public ResourceLocation id() {
         return ID;
+    }
+
+    static boolean treasuryPrice(Money price) {
+        return price != null && ElementsCurrency.ID.equals(price.currency().id());
+    }
+
+    @Override
+    public boolean handles(ShopSale sale) {
+        return handlesPrices(sale.bundlePrice(), sale.total());
+    }
+
+    static boolean handlesPrices(Money bundle, Money total) {
+        return treasuryPrice(bundle) && treasuryPrice(total);
+    }
+
+    static boolean validPrices(Money bundle, Money total) {
+        return handlesPrices(bundle, total) && bundle.amount().signum() >= 0 && total.amount().signum() >= 0;
     }
 
     @Override
@@ -104,7 +122,10 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     @Override
     public ShopSaleSettlement settle(ShopSale sale) {
         BigInteger cents = sale.total().amount();
-        if (cents == null || cents.signum() <= 0) {
+        if (!validPrices(sale.bundlePrice(), sale.total())) {
+            return ShopSaleSettlement.fail(Component.literal("Invalid Treasury shop price."));
+        }
+        if (cents.signum() == 0) {
             return ShopSaleSettlement.ok(currency.zero(), null); // free trade, no ledger txn
         }
         BigDecimal amount = ElementsIds.amount(cents);
@@ -155,26 +176,32 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         UUID senderInitiator = initiatorFor(sender, sale.customer());
         UUID receiverInitiator = initiatorFor(receiver, sale.customer());
 
+        String description = memo(sale);
+        boolean receiverIsAdmin = customerBought && server && !serverEconomyConfigured(sale.shopId());
         long txnId;
         try {
             if (sender == receiver) {
                 txnId = 0;
             } else {
                 byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
-                txnId = api.transfer(new TransferRequest(sender, receiver, amount, memo(sale), senderInitiator,
+                txnId = api.transfer(new TransferRequest(sender, receiver, amount, description, senderInitiator,
                         null, "ChestShop", dedup));
             }
         } catch (RuntimeException ex) {
-            String msg = ex.getMessage() == null ? "Payment failed" : ex.getMessage();
-            return ShopSaleSettlement.fail(Component.literal(msg));
+            log.warn("Shop payment failed for trade {}", sale.tradeId(), ex);
+            return ShopSaleSettlement.fail(Component.literal("Payment failed."));
         }
 
         BigDecimal taxCharged = BigDecimal.ZERO;
         // An admin BUY shop (customer pays, no server economy account) is a money sink: no tax.
         // An admin SELL shop pays the customer, so the customer is the taxed seller (server rate).
-        boolean receiverIsAdmin = customerBought && server && !serverEconomyConfigured(sale.shopId());
         if (txnId > 0 && !receiverIsAdmin && receiver > 0) {
-            taxCharged = collectSalesTax(receiver, receiverInitiator, amount, server, assignedGovernmentShop, sale, memo(sale));
+            // A post-commit failure must never make Elements reverse the inventory transfer.
+            try {
+                taxCharged = collectSalesTax(receiver, receiverInitiator, amount, server, assignedGovernmentShop, sale, description);
+            } catch (RuntimeException failure) {
+                log.warn("Sales tax failed after committed shop transaction {}", txnId, failure);
+            }
         }
         String reference = txnId > 0 ? Long.toString(txnId) : null;
         return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), reference);
@@ -190,16 +217,12 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         if (groups.hasPermission(sale.customer(), "ChestShop.notax.buy")) return BigDecimal.ZERO;
         BigDecimal rate = BigDecimal.valueOf(pct).divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
         if (rate.signum() <= 0) return BigDecimal.ZERO;
-        try {
-            byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
-            String description = "ChestShop sales tax ("
-                    + rate.movePointRight(2).stripTrailingZeros().toPlainString() + "% of " + amount + ") \u2014 " + memo;
-            TaxResult result = taxApi.collectRateTax(receiverAccount, amount, rate, "chestshop-sales-tax",
-                    description, receiverInitiator, "ChestShop", dedup);
-            if (result instanceof TaxResult.Collected collected) return collected.amountCharged();
-        } catch (RuntimeException ignored) {
-            // tax is best effort after the primary transfer committed
-        }
+        byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
+        String description = "ChestShop sales tax ("
+                + rate.movePointRight(2).stripTrailingZeros().toPlainString() + "% of " + amount + ") \u2014 " + memo;
+        TaxResult result = taxApi.collectRateTax(receiverAccount, amount, rate, "chestshop-sales-tax",
+                description, receiverInitiator, "ChestShop", dedup);
+        if (result instanceof TaxResult.Collected collected) return collected.amountCharged();
         return BigDecimal.ZERO;
     }
 

@@ -49,13 +49,7 @@ public final class BusinessPermissions {
     private BusinessPermissions() {}
 
     public static PermissionChecker create() {
-        return (source, permission) -> {
-            if (DEFAULTS.has(source, permission)) {
-                return true;
-            }
-            ServerPlayer player = source.getPlayer();
-            return player != null && luckPermsHas(player.getUUID(), permission);
-        };
+        return BusinessPermissions::has;
     }
 
     public static boolean has(ServerPlayer player, String permission) {
@@ -66,21 +60,23 @@ public final class BusinessPermissions {
     }
 
     public static boolean has(CommandSourceStack source, String permission) {
-        if (DEFAULTS.has(source, permission)) {
-            return true;
-        }
+        boolean fallback = DEFAULTS.has(source, permission);
         ServerPlayer player = source.getPlayer();
-        return player != null && luckPermsHas(player.getUUID(), permission);
+        return player == null ? fallback : luckPermsHas(player.getUUID(), permission, fallback);
     }
 
     public static boolean luckPermsHas(UUID uuid, String permission) {
+        return luckPermsHas(uuid, permission, false);
+    }
+
+    private static boolean luckPermsHas(UUID uuid, String permission, boolean fallback) {
         LuckPerms lp = luckPerms();
         if (lp == null || uuid == null || permission == null || permission.isBlank()) {
-            return false;
+            return fallback;
         }
         User user = lp.getUserManager().getUser(uuid);
         if (user == null) {
-            return false;
+            return fallback;
         }
         QueryOptions options = user.getQueryOptions();
         ServerPlayer player = onlinePlayer(uuid);
@@ -91,10 +87,10 @@ public final class BusinessPermissions {
                 options = contextual;
             }
         }
-        return user.getCachedData()
+        var result = user.getCachedData()
                 .getPermissionData(options)
-                .checkPermission(permission.toLowerCase(Locale.ROOT))
-                .asBoolean();
+                .checkPermission(permission.toLowerCase(Locale.ROOT));
+        return result == net.luckperms.api.util.Tristate.UNDEFINED ? fallback : result.asBoolean();
     }
 
     private static LuckPerms luckPerms() {

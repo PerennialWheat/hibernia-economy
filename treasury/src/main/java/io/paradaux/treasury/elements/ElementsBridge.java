@@ -7,6 +7,7 @@ import com.tac5studios.elementsvault.event.RegisterShopSaleHandlersEvent;
 import com.tac5studios.elementsvault.event.ShopAccessEvent;
 import com.tac5studios.elementsvault.event.ShopCreateEvent;
 import com.tac5studios.elementsvault.event.ShopCreatedEvent;
+import com.tac5studios.elementsvault.event.ShopRegistryReloadedEvent;
 import com.tac5studios.elementsvault.event.ShopRemovedEvent;
 import com.tac5studios.elementsvault.event.ShopSaleEvent;
 import com.tac5studios.elementsvault.event.ShopUpdatedEvent;
@@ -80,10 +81,12 @@ public final class ElementsBridge {
         NeoForge.EVENT_BUS.addListener(this::onSalePost);
         NeoForge.EVENT_BUS.addListener(this::onShopCreated);
         NeoForge.EVENT_BUS.addListener(this::onShopRemoved);
+        NeoForge.EVENT_BUS.addListener((ShopRegistryReloadedEvent event) -> sync.syncAll());
         NeoForge.EVENT_BUS.addListener(this::onShopUpdated);
         NeoForge.EVENT_BUS.addListener(this::onShopCreatePolicy);
         NeoForge.EVENT_BUS.addListener(this::onShopAccessPolicy);
-        NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        // Elements populates both registries at normal priority on this same event.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
     }
 
@@ -166,6 +169,7 @@ public final class ElementsBridge {
 
     private void onSalePost(ShopSaleEvent.Post event) {
         ShopSale sale = event.sale();
+        if (!saleHandler.handles(sale)) return;
         ShopSaleReceipt receipt = event.receipt();
         boolean admin = sale.server() && saleHandler.assignedServerAccountId(sale.shopId()) < 0;
         Integer accountId = null;

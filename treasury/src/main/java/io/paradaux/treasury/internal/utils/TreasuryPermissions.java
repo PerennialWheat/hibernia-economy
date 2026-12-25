@@ -5,6 +5,7 @@ import io.paradaux.treasury.services.GroupResolver;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Set;
+import java.util.UUID;
 
 /** Combines the framework's op/default-true rules with an optional permissions backend. */
 public final class TreasuryPermissions {
@@ -14,11 +15,13 @@ public final class TreasuryPermissions {
     public static PermissionChecker create(Set<String> defaultTruePermissions, GroupResolver groupResolver) {
         PermissionChecker defaults = PermissionChecker.defaults(defaultTruePermissions);
         return (source, permission) -> {
-            if (defaults.has(source, permission)) {
-                return true;
-            }
+            boolean fallback = defaults.has(source, permission);
             ServerPlayer player = source.getPlayer();
-            return player != null && groupResolver.hasPermission(player.getUUID(), permission);
+            return allowed(groupResolver, player == null ? null : player.getUUID(), permission, fallback);
         };
+    }
+
+    static boolean allowed(GroupResolver resolver, UUID player, String permission, boolean fallback) {
+        return player == null ? fallback : resolver.hasPermission(player, permission, fallback);
     }
 }
