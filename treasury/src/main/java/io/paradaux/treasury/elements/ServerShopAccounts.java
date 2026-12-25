@@ -129,7 +129,8 @@ public final class ServerShopAccounts {
         if (player == null) return false;
         return player.hasPermissions(2)
                 || groups.hasPermission(player.getUUID(), "ChestShop.admin")
-                || groups.hasPermission(player.getUUID(), "economy.shop.others");
+                || groups.hasPermission(player.getUUID(), "economy.shop.others")
+                || groups.hasPermission(player.getUUID(), "economy.shop.admin");
     }
 
     /** Whether the player may clear this server shop's assigned account. */

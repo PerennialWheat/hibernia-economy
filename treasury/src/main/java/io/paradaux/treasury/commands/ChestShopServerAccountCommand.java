@@ -3,6 +3,7 @@ package io.paradaux.treasury.commands;
 import com.google.inject.Inject;
 import com.tac5studios.elementsvault.EconomyAPI;
 import com.tac5studios.elementsvault.EconomyService;
+import com.tac5studios.elementsvault.shop.ShopInfo;
 import com.tac5studios.elementsvault.shop.ShopRegistry;
 import com.tac5studios.elementsvault.shop.ShopSource;
 import io.paradaux.hibernia.framework.commander.annotations.Arg;
@@ -43,11 +44,10 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
     @Description("Route a server shop's trades through a government account, or clear the assignment")
     public void serverAccount(@Sender ServerPlayer player, @Arg("shop") String shopArg,
                               @GreedyArg(value = "account", sanitize = false) String accountArg) {
-        String shopId = ServerShopAccounts.normalizeShopId(shopArg);
         Optional<ShopRegistry> registry = EconomyAPI.get().flatMap(EconomyService::shopRegistry);
-        boolean exists = registry.map(r -> r.serverShop(shopId).isPresent()).orElse(false);
-        if (!exists) {
-            send(player, "shop.server-account.unknown-shop", "shop", shopId);
+        String shopId = registry.map(r -> resolveServerShopId(r, shopArg)).orElse(null);
+        if (shopId == null) {
+            send(player, "shop.server-account.unknown-shop", "shop", ServerShopAccounts.normalizeShopId(shopArg));
             return;
         }
         String token = accountArg == null ? "" : accountArg.trim();
@@ -79,6 +79,27 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
         bridge.sync().syncShopById(ShopSource.SERVER, shopId);
         send(player, "shop.server-account.set", "shop", shopId,
                 "account", resolution.account().getDisplayName());
+    }
+
+    /**
+     * Resolve a server shop by its normalised id or by its display name. Container-backed admin
+     * shops keep a random Elements shop id, so staff can name them instead of typing that id.
+     */
+    private static String resolveServerShopId(ShopRegistry registry, String shopArg) {
+        if (registry == null || shopArg == null || shopArg.isBlank()) return null;
+        String normalized = ServerShopAccounts.normalizeShopId(shopArg);
+        if (!normalized.isEmpty() && registry.serverShop(normalized).isPresent()) return normalized;
+        String wanted = shopArg.trim();
+        String normalizedName = ServerShopAccounts.normalizeShopId(wanted);
+        String match = null;
+        for (ShopInfo info : registry.serverShops()) {
+            if (info.id().equalsIgnoreCase(wanted)) return info.id();
+            if (!info.name().equalsIgnoreCase(wanted)
+                    && !ServerShopAccounts.normalizeShopId(info.name()).equals(normalizedName)) continue;
+            if (match != null) return null; // ambiguous name: ask for the id instead
+            match = info.id();
+        }
+        return match;
     }
 
     private void send(ServerPlayer player, String key, Object... pairs) {

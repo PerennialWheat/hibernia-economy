@@ -58,9 +58,13 @@ A shared account has three access tiers: **Viewer** < **Member** < **Authorizer*
   automatically through a chest menu.
 - **Server shop** — a staff-run shop with no container; it can be opened by command, NPC,
   villager or linked block, and can optionally be backed by a government account.
+- **Admin container shop** - a container shop staff mark with `/shop admin true`; the container
+  stays the physical shop block, but stock and space are unlimited and payments follow the server
+  shop account rules.
 - **Shop code** — a legacy Business sign alias (like `B:16`) from `/business account list`;
   Elements shops use account UUIDs with `/shop owner` instead.
-- **Admin shop** — an older name for a server shop with unlimited stock/funds, run by staff.
+- **Admin shop** — an older name for a server shop with unlimited stock/funds, run by staff; in
+  Elements it is either a server shop or a container-backed admin container shop.
 
 ## Charges & pay
 

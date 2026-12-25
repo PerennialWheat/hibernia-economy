@@ -90,8 +90,10 @@ hooks and account backend.
 | `system-account-name` | `ChestShop System` | Display name of the shared SYSTEM account. The account is identified by its fixed owner UUID, so renaming it renames the existing account instead of creating a new one. |
 | `government-shop-blocked-accounts` | `[starting-balances, GovernmentFines, TreasuryIngest]` | Government accounts that can never own or back a shop (case-insensitive). Defaults apply even when the key is missing from an older config. |
 
-Server shops can also be assigned a live government account individually with
-`/chestshop server-account <shop> <account>` (or `clear`); the assignment is stored in
+Server shops (and container-backed admin shops marked with `/shop admin true`) can also be
+assigned a live government account individually with
+`/chestshop server-account <shop> <account>` (or `clear`); `<shop>` accepts the server shop id or
+display name, or an admin container shop's name or id. The assignment is stored in
 `elements_server_shop_account` and takes precedence over the configured server economy account.
 An assigned government account behaves like a ChestShop `G:` shop (owner shown in `/find`,
 government account named in the ledger memo, normal `tax-amount` rate, funds checked against the
@@ -157,7 +159,9 @@ Elements nodes use the `economy.` prefix and go through NeoForge's permission AP
 shop nodes are `economy.shop.create.buy`, `economy.shop.create.sell`,
 `economy.shop.create.both`, `economy.shop.manage`, `economy.shop.rename`,
 `economy.shop.remove`, `economy.shop.others`, `economy.shop.bypass`,
-`economy.shop.nolimit`, and `economy.servershop.use`/`create`/`edit`/`delete`.
+`economy.shop.admin`, `economy.shop.nolimit`, and `economy.servershop.use`/`create`/`edit`/`delete`.
+`economy.shop.admin` gates `/shop admin <true|false>` (container-backed admin shops) and is
+accepted alongside `economy.shop.others` for `/chestshop toggle` and `/chestshop server-account`.
 `ChestShop.find` gates `/find`; `ChestShop.admin` gates admin compatibility commands such as
 `/chestshop toggle` and `/chestshop server-account`; `ChestShop.government.<name>` (or
 `ChestShop.government.*`) grants control of shops backed by that government account;

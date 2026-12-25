@@ -108,7 +108,8 @@ public final class ShopToggleService {
         }
         boolean admin = player.hasPermissions(2)
                 || groups.hasPermission(player.getUUID(), "ChestShop.admin")
-                || groups.hasPermission(player.getUUID(), "economy.shop.others");
+                || groups.hasPermission(player.getUUID(), "economy.shop.others")
+                || groups.hasPermission(player.getUUID(), "economy.shop.admin");
         boolean owner = canManageShop(player, shop);
         if (!owner && !admin) {
             send(player, "shop.sign-no-access");

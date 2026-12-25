@@ -89,6 +89,7 @@ shop accounts cannot trade and are excluded from shop spending power.
 | `/shop rename <name>` | Rename your shop. |
 | `/shop remove` | Remove the shop (the container stays). |
 | `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to any account UUID (including a firm/government account). An untouched default name follows the new owner; custom names are kept. |
+| `/shop admin <true\|false>` | Staff with `economy.shop.admin`: turn the container shop you are looking at into an admin shop (unlimited stock and server-account payments), or back into a normal container shop. |
 | `/shop vault link` | Register the Create stock vault you are looking at. |
 | `/shop vault add` | Link the registered vault to the shop you are looking at. |
 | `/shop vault remove` | Unlink the shop's vault. |
@@ -97,7 +98,7 @@ shop accounts cannot trade and are excluded from shop spending power.
 | `/shop toggle preview <true\|false>` | Show or hide floating item displays for yourself (the text sign stays). |
 | `/find [item]` | Search shops in your current world and open the chest finder. |
 | `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. When Treasury is installed both command families share ownership rules and `SHOP »` messages; linked server shops can be toggled with `/chestshop toggle`. |
-| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. |
+| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's (or admin container shop's) trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. `<shop>` is the server shop id or display name, or an admin container shop's name or id. |
 | `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
 | `/economy shop edit <name>` | Staff: open the server shop editor. |
 | `/economy shop list` | Staff: list server shops. |
@@ -130,6 +131,38 @@ its `/find` owner name and ledger memo use the government account name. Unassign
 remain admin shops (`is_admin_shop = 1`, owner `Admin Shop`). Linked server shops sync finite
 stock limits to the registry and sale rows; unlimited server shops record stock as `NULL`.
 
+## Admin container shops
+
+A container shop can be explicitly marked as an **admin shop** by staff with `economy.shop.admin`
+(or OP 2). Look at the container shop and run `/shop admin true`; `/shop admin false` returns it
+to a normal container shop. The container stays the physical shop block, so its position is used
+by `/find`, the Explorer, `/chestshop toggle`, WorldGuard checks and region flags, and container
+protection still applies.
+
+While admin mode is on:
+
+- **Unlimited stock and space.** Customers can buy any quantity the shop lists (items are spawned
+  for them) and sell any quantity the shop accepts (items are voided). The chest contents, stock
+  vaults and hopper restocks are ignored; the chest can still be opened by staff as storage.
+- **No till.** Existing till money is paid to the shop's Elements owner before admin mode turns on.
+  The owner screen shows an admin-shop note instead of earnings/funds controls.
+- **Server-account payments.** Trades follow the server shop account rules: a per-shop government
+  account assigned with `/chestshop server-account <shop name|id> <account>`, then
+  `elements.server-economy-account` (and its UUID fallback), otherwise the shared SYSTEM account.
+  Buying from players is limited only by the paying account's balance and overdraft rules (the
+  shared SYSTEM account is unlimited). An assigned account behaves like a `G:` shop (normal
+  `elements.tax-amount` and account name in `/find` and ledger memos); unassigned/configured
+  server accounts use `elements.server-tax-amount` and show `Admin Shop`. An assigned account that
+  is archived or blocked fails closed.
+- **Registry and sales.** Trades are recorded like server shop sales. Unassigned admin container
+  shops are recorded as admin shops (`is_admin_shop = 1`, owner `Admin Shop`); assigned ones record
+  the government account as owner. Unlimited stock/capacity is stored as `NULL` in
+  `chestshop_shop` and `chestshop_sale` (shown as unlimited/infinite in `/find`).
+- **Management.** `/shop owner` only changes the Elements manager/display name for an admin
+  container shop; account routing is controlled by `/chestshop server-account`. Row prices,
+  bundle sizes, daily limits and wanted caps stay editable in the owner screen and survive
+  switching admin mode off (which restores normal container stock).
+
 ## Permissions
 
 Elements uses `economy.` permission nodes through NeoForge's permission API (LuckPerms, Nexus
@@ -146,6 +179,7 @@ ranks or plain OP levels when no permission mod is installed). The server shops 
 | `economy.shop.remove` | everyone | Remove your shop. |
 | `economy.shop.others` | staff | Manage/transfer any player shop. |
 | `economy.shop.bypass` | staff | Open and break shop containers you don't own. |
+| `economy.shop.admin` | staff | Mark a container shop as an admin shop with `/shop admin <true\|false>`; also accepted for `/chestshop toggle` and `/chestshop server-account`. |
 | `economy.shop.nolimit` | staff | No shop-count limit. |
 | `economy.servershop.create` / `.edit` / `.delete` | admin | Create, edit and delete server shops. |
 | `economy.servershop.use` | everyone | Trade at server shops. |

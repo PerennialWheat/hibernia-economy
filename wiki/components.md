@@ -284,6 +284,9 @@ workflows (info → migrate, plus a staging-clean for dry runs). See
 > shops come from the **Elements: Economy** mod; Treasury's `io.paradaux.treasury.elements`
 > package registers the currency backend, sale settlement handler, shop lifecycle mirror,
 > `/find` presentation and WorldGuard companion against Elements: Vault's generic APIs.
+> Container shops can be explicitly marked as admin shops with `/shop admin <true|false>`:
+> the container remains the physical shop block, stock/space are unlimited, and payments follow
+> the server shop account rules (`/chestshop server-account`, server economy account, else SYSTEM).
 
 A fork of **ChestShop-3** that turns signs into automated shops, integrated with
 Treasury and Business so a sale can pay a player or a firm.
