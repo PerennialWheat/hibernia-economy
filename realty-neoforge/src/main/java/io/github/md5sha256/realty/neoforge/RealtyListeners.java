@@ -194,6 +194,14 @@ public final class RealtyListeners {
     }
 
     @SubscribeEvent
+    public void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            // Let the player finish joining, then hand over notices queued while they were away.
+            realty.mainThread().executeLater(() -> realty.notifications().deliverPending(player));
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             realty.subregionWand().clear(player.getUUID());

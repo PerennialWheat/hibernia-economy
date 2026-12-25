@@ -155,7 +155,7 @@ final class RealtyAdminCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty " + (add ? "add" : "remove") + " <player|party|group:name> [region]");
+            sup.fail(source, MessageKeys.USAGE_ADD_REMOVE, Placeholder.unparsed("action", add ? "add" : "remove"));
             return 0;
         }
         String targetArg = tokens.get(0);
@@ -833,7 +833,7 @@ final class RealtyAdminCommands {
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
         if (opts.positional.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty set landlord <party> [region] [--now]");
+            sup.fail(source, MessageKeys.USAGE_SET_LANDLORD);
             return 0;
         }
         String partyArg = opts.positional.get(0);
@@ -896,7 +896,7 @@ final class RealtyAdminCommands {
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
         if (opts.positional.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty set titleholder <party|none> [region] [--now]");
+            sup.fail(source, MessageKeys.USAGE_SET_TITLEHOLDER);
             return 0;
         }
         String partyArg = opts.positional.get(0);
@@ -975,7 +975,7 @@ final class RealtyAdminCommands {
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
         if (opts.positional.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty set tenant <player|none> [region] [--now]");
+            sup.fail(source, MessageKeys.USAGE_SET_TENANT);
             return 0;
         }
         String playerArg = opts.positional.get(0);
@@ -1043,7 +1043,7 @@ final class RealtyAdminCommands {
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
         if (opts.positional.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty set authority <party> [region]");
+            sup.fail(source, MessageKeys.USAGE_SET_AUTHORITY);
             return 0;
         }
         String partyArg = opts.positional.get(0);
@@ -1934,7 +1934,7 @@ final class RealtyAdminCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.size() < 2) {
-            sup.plainFail(source, "Usage: /realty group map <group> <account>");
+            sup.fail(source, MessageKeys.USAGE_GROUP_MAP);
             return 0;
         }
         String groupName = tokens.get(0);
@@ -2223,7 +2223,7 @@ final class RealtyAdminCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty fee " + (approve ? "approve" : "reject") + " <recipient> [region]");
+            sup.fail(source, MessageKeys.USAGE_FEE_APPROVE_REJECT, Placeholder.unparsed("action", approve ? "approve" : "reject"));
             return 0;
         }
         String recipientArg = tokens.get(0);

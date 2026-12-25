@@ -50,6 +50,7 @@ public final class NotificationService {
     private final MessageContainer messages;
     private final PartyNames names;
     private final Executor dbExec;
+    private final OfflineNotificationStore offline;
     private final RepeatLimit<Deal> offerNotices = new RepeatLimit<>(Clock.systemUTC(), OFFER_NOTICE_WINDOW,
             OFFER_NOTICE_LIMIT);
 
@@ -58,6 +59,8 @@ public final class NotificationService {
         this.messages = realty.messages();
         this.names = realty.partyNames();
         this.dbExec = realty.executors().dbExec();
+        this.offline = new OfflineNotificationStore(
+                realty.configDir().resolve("pending-notifications.json"), realty.logger(), this.dbExec);
         register();
     }
 
@@ -69,7 +72,7 @@ public final class NotificationService {
         switch (party) {
             case Party.Personal personal -> recipients.add(personal.playerUuid());
             case Party.Account account -> addAccountPeople(recipients, account.accountId());
-            case Party.Group group -> addOnlineGroupMembers(recipients, group.groupName());
+            case Party.Group group -> addGroupMembers(recipients, group.groupName());
         }
         return List.copyOf(recipients);
     }
@@ -89,16 +92,17 @@ public final class NotificationService {
         }
     }
 
-    private static void addOnlineGroupMembers(Set<UUID> recipients, String groupName) {
+    private static void addGroupMembers(Set<UUID> recipients, String groupName) {
         MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
-        if (server == null) {
-            return;
-        }
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (LuckPermsBridge.playerInGroup(player.getUUID(), groupName)) {
-                recipients.add(player.getUUID());
+        if (server != null) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (LuckPermsBridge.playerInGroup(player.getUUID(), groupName)) {
+                    recipients.add(player.getUUID());
+                }
             }
         }
+        // Include offline members too: their notice is kept in the offline inbox until login.
+        recipients.addAll(LuckPermsBridge.groupMembers(groupName));
     }
 
     private static void addAll(Set<UUID> recipients, List<AccountMember> rows) {
@@ -235,16 +239,38 @@ public final class NotificationService {
     private void deliverNotification(RealtyEvents.Notification event) {
         realty.mainThread().execute(() -> {
             MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
-            if (server == null) {
-                return;
-            }
             for (UUID target : event.targets()) {
-                ServerPlayer player = server.getPlayerList().getPlayer(target);
+                ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(target);
                 if (player != null) {
                     AdventureSupport.send(player, event.message());
+                } else {
+                    offline.enqueue(target, event.message());
                 }
             }
         });
+    }
+
+    /** Sends and clears notices queued while the player was offline. Main thread. */
+    public void deliverPending(@NotNull ServerPlayer player) {
+        List<Component> waiting = offline.drain(player.getUUID());
+        for (Component message : waiting) {
+            AdventureSupport.send(player, message);
+        }
+    }
+
+    /** Re-reads the offline notification file (module reload). */
+    public void reloadOffline() {
+        offline.reload();
+    }
+
+    /** Writes any queued offline notices before shutdown. */
+    public void flushOffline() {
+        offline.flush();
+    }
+
+    /** Number of notices waiting for a player, exposed for diagnostics. */
+    public int pendingCount(@NotNull UUID playerId) {
+        return offline.count(playerId);
     }
 
     private void onRegionBought(RealtyEvents.RegionBought event) {

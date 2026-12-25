@@ -259,7 +259,7 @@ final class RealtyCommandSupport {
 
     @Nullable RealtyBackend backend(CommandSourceStack source) {
         if (!realty.ready()) {
-            plainFail(source, "Realty's backend is not available. Check the server log and config/realty/config.yml, then run /realty reload.");
+            fail(source, MessageKeys.COMMON_BACKEND_UNAVAILABLE);
             return null;
         }
         return Realty.backend();
@@ -282,11 +282,11 @@ final class RealtyCommandSupport {
         ServerPlayer player = source.getPlayer();
         if (regionId == null) {
             if (player == null) {
-                plainFail(source, "Specify a region id when running this command from the console.");
+                fail(source, MessageKeys.COMMON_CONSOLE_REGION_REQUIRED);
                 return null;
             }
             if (!RegionOps.worldGuardAvailable()) {
-                plainFail(source, "WorldGuard is not installed; cannot find the region at your location.");
+                fail(source, MessageKeys.COMMON_WORLDGUARD_UNAVAILABLE);
                 return null;
             }
             RegionOps.RegionRef atPlayer = RegionOps.regionAt(player);
@@ -299,11 +299,11 @@ final class RealtyCommandSupport {
         ServerLevel preferred = player != null ? player.serverLevel() : source.getLevel();
         RegionOps.RegionRef ref = RegionOps.findRegion(source.getServer(), preferred, regionId, backend);
         if (ref == null) {
-            plainFail(source, "Unknown region '" + regionId + "' (not in WorldGuard or Realty).");
+            fail(source, MessageKeys.COMMON_UNKNOWN_REGION, Placeholder.unparsed("region", regionId));
             return null;
         }
         if (requireWorldGuard && ref.bounds() == null) {
-            plainFail(source, "Region '" + regionId + "' is registered in Realty but does not exist in WorldGuard.");
+            fail(source, MessageKeys.COMMON_REGION_NOT_IN_WORLDGUARD, Placeholder.unparsed("region", regionId));
             return null;
         }
         return ref;
@@ -321,7 +321,7 @@ final class RealtyCommandSupport {
             return null;
         }
         if (!(parsed instanceof PartyName name)) {
-            plainFail(source, "Invalid party name '" + raw + "'.");
+            fail(source, MessageKeys.COMMON_INVALID_PARTY, Placeholder.unparsed("party", raw));
             return null;
         }
         ServerPlayer player = source.getPlayer();
@@ -333,7 +333,7 @@ final class RealtyCommandSupport {
             sendRefusal(source, refusal);
             return null;
         }
-        plainFail(source, "Could not resolve party '" + raw + "'.");
+        fail(source, MessageKeys.COMMON_PARTY_UNRESOLVED, Placeholder.unparsed("party", raw));
         return null;
     }
 

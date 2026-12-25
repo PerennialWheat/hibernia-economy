@@ -4,12 +4,11 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.Capability;
-import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
+import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.neoforge.NeoForgeAdapter;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
-import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldguard.protection.managers.RegionManager;
 import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.Realty;
@@ -27,6 +26,7 @@ import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.schematic.CaptureEncoding;
 import io.github.md5sha256.realty.schematic.Occlusion;
+import io.github.md5sha256.realty.schematic.TickSlicedCopy;
 import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.Settings;
 import net.kyori.adventure.text.Component;
@@ -415,9 +415,7 @@ final class RealtyWorldCommands {
             return 0;
         }
         if (!RegionOps.worldEditAvailable()) {
-            sup.fail(source, MessageKeys.SCHEMATIC_FAILED,
-                    Placeholder.unparsed("region", "?"),
-                    Placeholder.unparsed("error", "WorldEdit is required for schematic capture."));
+            sup.fail(source, MessageKeys.SCHEMATIC_WORLDEDIT_REQUIRED);
             return 0;
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
@@ -473,49 +471,56 @@ final class RealtyWorldCommands {
             sup.fail(source, MessageKeys.SCHEMATIC_NOT_REGISTERED, Placeholder.unparsed("region", ref.id()));
             return 0;
         }
-        if (!realty.beginCapture(ref.id(), ref.worldId())) {
-            sup.fail(source, MessageKeys.SCHEMATIC_ALREADY_RUNNING, Placeholder.unparsed("region", ref.id()));
+        String regionId = ref.id();
+        UUID worldId = ref.worldId();
+        com.sk89q.worldedit.world.World weWorld = NeoForgeAdapter.adapt(ref.level());
+        CuboidRegion weRegion = new CuboidRegion(weWorld,
+                BlockVector3.at(ref.bounds().minX(), floor, ref.bounds().minZ()),
+                BlockVector3.at(ref.bounds().maxX(), ref.bounds().maxY(), ref.bounds().maxZ()));
+        int dataVersion = WorldEdit.getInstance().getPlatformManager()
+                .queryCapability(Capability.WORLD_EDITING).getDataVersion();
+        TickSlicedCopy copy = TickSlicedCopy.start(weWorld, weRegion,
+                settings.schematicCaptureBlocksPerTick(), realty.tickScheduler(),
+                clipboard -> persistSchematic(source, backend, regionId, worldId, clipboard, dataVersion),
+                reason -> {
+                    realty.captureRegistry().finish(regionId, worldId);
+                    sup.fail(source, MessageKeys.SCHEMATIC_ABORTED,
+                            Placeholder.unparsed("region", regionId), Placeholder.unparsed("reason", reason));
+                });
+        if (!realty.captureRegistry().begin(regionId, worldId, copy)) {
+            copy.cancel();
+            sup.fail(source, MessageKeys.SCHEMATIC_ALREADY_RUNNING, Placeholder.unparsed("region", regionId));
             return 0;
         }
-        try {
-            com.sk89q.worldedit.world.World weWorld = NeoForgeAdapter.adapt(ref.level());
-            CuboidRegion weRegion = new CuboidRegion(weWorld,
-                    BlockVector3.at(ref.bounds().minX(), floor, ref.bounds().minZ()),
-                    BlockVector3.at(ref.bounds().maxX(), ref.bounds().maxY(), ref.bounds().maxZ()));
-            BlockArrayClipboard clipboard = new BlockArrayClipboard(weRegion);
-            for (BlockVector3 position : weRegion) {
-                BaseBlock block = weWorld.getFullBlock(position);
-                clipboard.setBlock(position, block);
-            }
-            int dataVersion = WorldEdit.getInstance().getPlatformManager()
-                    .queryCapability(Capability.WORLD_EDITING).getDataVersion();
-            sup.info(source, MessageKeys.SCHEMATIC_STARTED,
-                    Placeholder.unparsed("region", ref.id()), Placeholder.unparsed("volume", String.valueOf(volume)));
-            realty.executors().dbExec().execute(() -> {
-                try {
-                    byte[] bytes = CaptureEncoding.encode(clipboard, Occlusion::hides, dataVersion);
-                    boolean stored = backend.storeSchematic(ref.id(), ref.worldId(), bytes);
-                    realty.mainThread().execute(() -> {
-                        if (stored) {
-                            realty.captureCooldown().record(ref.id(), ref.worldId());
-                            sup.info(source, MessageKeys.SCHEMATIC_CAPTURED,
-                                    Placeholder.unparsed("region", ref.id()),
-                                    Placeholder.unparsed("size", String.valueOf(bytes.length)));
-                        } else {
-                            sup.fail(source, MessageKeys.SCHEMATIC_NOT_REGISTERED, Placeholder.unparsed("region", ref.id()));
-                        }
-                    });
-                } catch (Throwable failure) {
-                    realty.mainThread().execute(() -> sup.failError(source, MessageKeys.SCHEMATIC_FAILED, failure));
-                } finally {
-                    realty.endCapture(ref.id(), ref.worldId());
-                }
-            });
-        } catch (Throwable failure) {
-            realty.endCapture(ref.id(), ref.worldId());
-            sup.failError(source, MessageKeys.SCHEMATIC_FAILED, failure);
-        }
+        sup.info(source, MessageKeys.SCHEMATIC_STARTED,
+                Placeholder.unparsed("region", regionId), Placeholder.unparsed("volume", String.valueOf(volume)));
         return 1;
+    }
+
+    /** Encodes and stores a finished capture off the server thread, then releases the in-flight claim. */
+    private void persistSchematic(@NotNull CommandSourceStack source, @NotNull RealtyBackend backend,
+                                  @NotNull String regionId, @NotNull UUID worldId, @NotNull Clipboard clipboard,
+                                  int dataVersion) {
+        realty.executors().dbExec().execute(() -> {
+            try {
+                byte[] bytes = CaptureEncoding.encode(clipboard, Occlusion::hides, dataVersion);
+                boolean stored = backend.storeSchematic(regionId, worldId, bytes);
+                realty.mainThread().execute(() -> {
+                    if (stored) {
+                        realty.captureCooldown().record(regionId, worldId);
+                        sup.info(source, MessageKeys.SCHEMATIC_CAPTURED,
+                                Placeholder.unparsed("region", regionId),
+                                Placeholder.unparsed("size", String.valueOf(bytes.length)));
+                    } else {
+                        sup.fail(source, MessageKeys.SCHEMATIC_NOT_REGISTERED, Placeholder.unparsed("region", regionId));
+                    }
+                });
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.SCHEMATIC_FAILED, failure));
+            } finally {
+                realty.captureRegistry().finish(regionId, worldId);
+            }
+        });
     }
 
     // =============================================================================================
@@ -596,7 +601,7 @@ final class RealtyWorldCommands {
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs, Set.of("--price", "--duration",
                 "--maxrenewals", "--max-renewals", "--floor", "--ceiling", "--tags"));
         if (opts.positional.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty subregion confirm <name> [price] [duration] [maxrenewals] [--floor y --ceiling y] [--tags a,b]");
+            sup.fail(source, MessageKeys.USAGE_SUBREGION_CONFIRM);
             return 0;
         }
         String name = opts.positional.get(0);
@@ -655,7 +660,7 @@ final class RealtyWorldCommands {
         }
         RegionManager manager = WorldGuardBridge.manager(level);
         if (manager == null) {
-            sup.fail(source, MessageKeys.SUBREGION_CREATE_ERROR, Placeholder.unparsed("error", "Region manager unavailable."));
+            sup.fail(source, MessageKeys.COMMON_REGION_MANAGER_UNAVAILABLE);
             return 0;
         }
         if (manager.getRegion(name) != null) {
@@ -1017,7 +1022,7 @@ final class RealtyWorldCommands {
         ServerLevel level = player.serverLevel();
         RegionManager manager = WorldGuardBridge.manager(level);
         if (manager == null) {
-            sup.fail(source, MessageKeys.REDEFINE_ERROR, Placeholder.unparsed("error", "Region manager unavailable."));
+            sup.fail(source, MessageKeys.COMMON_REGION_MANAGER_UNAVAILABLE);
             return 0;
         }
         ProtectedRegion parent = manager.getRegion(ref.bounds().parentId());

@@ -793,4 +793,39 @@ public final class MessageKeys {
     public static final String LEVY_LIST_ENTRY = "levy.list-entry";
     public static final String LEVY_LIST_EMPTY = "levy.list-empty";
     public static final String LEVY_ERROR = "levy.error";
+
+    // NeoForge parity: configurable command text
+    public static final String COMMON_NO_PERMISSION_ACTION = "common.no-permission-action";
+    public static final String COMMON_NEED_OPERATOR = "common.need-operator";
+    public static final String COMMON_BACKEND_UNAVAILABLE = "common.backend-unavailable";
+    public static final String COMMON_CONSOLE_REGION_REQUIRED = "common.console-region-required";
+    public static final String COMMON_WORLDGUARD_UNAVAILABLE = "common.worldguard-unavailable";
+    public static final String COMMON_WORLDGUARD_REQUIRED_CREATE = "common.worldguard-required-create";
+    public static final String COMMON_REGION_MANAGER_UNAVAILABLE = "common.region-manager-unavailable";
+    public static final String COMMON_UNKNOWN_REGION = "common.unknown-region";
+    public static final String COMMON_REGION_NOT_IN_WORLDGUARD = "common.region-not-in-worldguard";
+    public static final String COMMON_INVALID_PARTY = "common.invalid-party";
+    public static final String COMMON_PARTY_UNRESOLVED = "common.party-unresolved";
+    public static final String COMMON_TREASURY_UNAVAILABLE = "common.treasury-unavailable";
+    public static final String COMMON_VERSION = "common.version";
+    public static final String USAGE_ADD_REMOVE = "usage.add-remove";
+    public static final String USAGE_SET_LANDLORD = "usage.set-landlord";
+    public static final String USAGE_SET_TITLEHOLDER = "usage.set-titleholder";
+    public static final String USAGE_SET_TENANT = "usage.set-tenant";
+    public static final String USAGE_SET_AUTHORITY = "usage.set-authority";
+    public static final String USAGE_GROUP_MAP = "usage.group-map";
+    public static final String USAGE_FEE_APPROVE_REJECT = "usage.fee-approve-reject";
+    public static final String USAGE_TRANSFER = "usage.transfer";
+    public static final String USAGE_OFFER_ACCEPT = "usage.offer-accept";
+    public static final String USAGE_OFFER_REJECT = "usage.offer-reject";
+    public static final String USAGE_SUBREGION_CONFIRM = "usage.subregion-confirm";
+    public static final String SEARCH_HELP = "search.help";
+    public static final String SEARCH_QUERY_EMPTY = "search.query-empty";
+    public static final String SEARCH_QUERY_ENTRY = "search.query-entry";
+    public static final String SEARCH_QUERY_MORE = "search.query-more";
+    public static final String AUCTION_LIST_EMPTY = "auction.list-empty";
+    public static final String AUCTION_LIST_ENTRY = "auction.list-entry";
+    public static final String OFFER_LIST_ENTRY = "offer.list-entry";
+    public static final String DELETE_OCCUPIED = "delete.occupied";
+    public static final String SCHEMATIC_WORLDEDIT_REQUIRED = "schematic.worldedit-required";
 }

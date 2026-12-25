@@ -61,6 +61,28 @@ create arguments and for party resolution when a settings default is not resolve
 `forceConnectionTimeZoneToSession=true`, which fails on MariaDB servers without named time zone
 tables).
 
+## Standalone web explorer (`realty-rest` / `realty-explorer`)
+
+The upstream `realty-web-dist` artifact (Java 25) can run beside the NeoForge server and use this
+port's `QueryService` for live geometry and names. Set a non-empty `shared-secret` in
+`config/realty/query-service.yml` (then `/realty module reload query-service` or `/realty reload`),
+and start the web jar with the same secret:
+
+```bash
+REALTY_DB_URL='mariadb://127.0.0.1:3306/treasury?connectionTimeZone=LOCAL' \
+REALTY_DB_USERNAME=treasury REALTY_DB_PASSWORD=... \
+REALTY_REST_HOST=127.0.0.1 REALTY_REST_PORT=8080 \
+REALTY_REST_MODULE_URL=http://127.0.0.1:8123 \
+REALTY_REST_MODULE_SECRET=the-same-secret \
+java -jar realty-web-dist-<version>-all.jar
+```
+
+`connectionTimeZone=LOCAL` avoids MariaDB's named-time-zone tables requirement on servers that do
+not have them. The upstream build is `./gradlew :realty-web:realty-web-dist:shadowJar` in the
+`realty` module; it is not bundled into the NeoForge mod jar. Verified end-to-end against this
+port's `QueryService` (health, worlds, regions, region dimensions, members, regions-at, geometry,
+schematic bytes and the static explorer routes).
+
 ## Layout
 
 - `src/main/java/io/github/md5sha256/realty/{api,database,fees}` — copied from Realty 2.7.0
@@ -79,7 +101,8 @@ tables).
     `EconomyService`, `NotificationService`, `PlotAccessService`, `FirmClosureService`,
     `PropertyTaxService`, `RegionProfileService`, `ProfileApplicator`, `SignService`,
     `SubregionWandService`, `WorldGuardBridge`, `WorldEditBridge`, `RegionOps`, `Sweeper`,
-    `RealtyListeners`, `QueryService` (port of the Paper `query-service` adapter), `FeePreview`.
+    `SafeTeleportFinder`, `OfflineNotificationStore`, `MainThreadTickScheduler`, `RealtyListeners`,
+    `QueryService` (port of the Paper `query-service` adapter), `FeePreview`.
   - Commands: `RealtyCommands` (core trade/offer/auction/agent/create/delete/transfer/teleport/
     info/list/search/history), `RealtyAdminCommands` (add/remove access, set/unset with routing and
     `--now`, modify, terminate, rentable, rename, redefine, sync, group, fee, levy),
@@ -103,7 +126,8 @@ tables).
   (`--includeworldguard`/`true`), transfer, `set`/`unset` price/rent/duration/maxextensions/
   landlord/titleholder/tenant/authority with `SetRouting` (apply now, schedule, request, refusals,
   `--now`), `modify accept|reject|withdraw|inbox|outbox`, `terminate [--now]` and `terminate cancel`
-  (tenant notice-extension charges, refunds on failure), `rentable`.
+  (tenant notice-extension charges, refunds on failure), `rentable`. `/realty delete` refuses a
+  leasehold with an active tenant unless `--force` is passed.
 - **Offers/auctions/agents**: offer send/inbox/outbox/accept/reject/rejectall/pay/withdraw/toggle/
   list; auction create (both upstream `/realty auction <bidDuration> <paymentDuration> <minBid>
   <minStep> [region]` and legacy `auction create <region> ...`)/bid/paybid/cancel/list/info; agent
@@ -130,8 +154,14 @@ tables).
   commands), break cleanup, chunk-load refresh.
 - **Tags/cleanup**: `tag add|remove|clear|list` (per-tag permissions/defaults), `cleanup tags`.
 - **Schematics**: `/realty schematic capture [region] [--force]` copies the region from the
-  player's floor up, encodes with shell culling (`CaptureEncoding`) off-thread and stores it;
-  cooldown, volume cap, membership gate.
+  player's floor up in tick slices (`schematic-capture-blocks-per-tick`, via
+  `MainThreadTickScheduler`), keeps only block-entity ids and strips all block-entity payloads
+  (chest contents, sign text) while copying, then encodes with shell culling (`CaptureEncoding`)
+  and stores off-thread; cooldown, volume cap, membership gate, abort reporting.
+- **Teleport**: `/realty teleport <region>` uses the WorldGuard `tele-loc` flag when safe, then a
+  safe spot in front of/near a Realty sign in the region, then an expanding-cube search inside the
+  region bounds (hazard-aware safety check); if nothing is safe it reports `tp.no-safe-location`
+  and does not teleport the player to an arbitrary point.
 - **Subregions**: wand (`/realty subregion wand|clear`) with right-click add/left-click undo;
   `/realty subregion confirm <name> [price] [duration] [maxrenewals] [--floor --ceiling] [--tags]`
   (parent auto-detection, freehold/manage checks, blacklist, min volume, sibling overlap, landlord
@@ -142,22 +172,27 @@ tables).
   `/realty redefine <region>` and `/realty subregion redefine <region>` require a WorldEdit
   selection and validate same shape, minimum subregion volume, parent containment, sibling overlap,
   child containment and in-flight captures; capture removal and occupant notification.
-- **Notifications**: `NotificationService` delivers counterparty notices to online players from
-  lifecycle events (buy, offer/auction won, outbid, cancellations, payment expiries/refunds, sale
-  proceeds/fees, rent/unrent, lease expiry/modification/termination, firm closure, agent
+- **Notifications**: `NotificationService` delivers counterparty notices from lifecycle events
+  (buy, offer/auction won, outbid, cancellations, payment expiries/refunds, sale proceeds/fees,
+  rent/unrent, lease expiry/modification/termination, firm closure, agent
   invite/accept/reject/withdraw/remove, region redefined, etc.), with party expansion through
-  Treasury account managers and LuckPerms group members.
+  Treasury account managers and LuckPerms group members (including offline group members via
+  LuckPerms). Online players receive chat notices; offline recipients are queued durably in
+  `config/realty/pending-notifications.json` (MiniMessage, 30-day expiry, 100 per player cap) and
+  delivered on next login. The inbox is reloadable as the `offline-notifications` module and is
+  flushed on shutdown.
 - **Permissions**: every command node (`realty.command.*`, including basic player commands
   info/list/search/history/buy/rent/unrent/extend/teleport/transfer/offer/auction/agent, admin
   set/unset/modify/terminate/rentable/fee/levy/rename/redefine/sync/group, world
   tag/cleanup/sign/schematic/subregion, and module list/reload) is gated; operators/console pass
   all checks; bypass/tag nodes and extension-cap nodes (including inherited LuckPerms nodes) are
   evaluated through LuckPerms when present.
-- **Modules**: `/realty module list` and `/realty module reload <chat-adapter|query-service>`
-  expose the built-in NeoForge adapters.
+- **Modules**: `/realty module list` and `/realty module reload
+  <chat-adapter|query-service|offline-notifications>` expose the built-in NeoForge adapters.
 - **Query service**: `QueryService` serves the secret-authenticated HTTP endpoints expected by
   `realty-rest` (health, resource-pack, region dimensions/members/regions-at, player and account
   names), reading WorldGuard on the main thread and names from the server/Treasury/Business.
+  Verified end-to-end against upstream `realty-web-dist` 2.7.1.
 - **Firm closure**: `/realty sync` runs closed-firm plot succession before reconciling plot access.
 - **World projection**: loaded levels are projected into `realtyworld` on level load and startup.
 - **Sweeper**: holding-account watch/pause, expired auction bidding/payments, pending sale
@@ -167,34 +202,34 @@ tables).
 
 ## Known gaps / limitations
 
-- **Message/command parity**: feature and core commands render through `messages.yml` (info, list,
-  search results, history, buy/rent/unrent/extend, offers, auctions, agents, fees, levies,
-  rename/redefine, modules, reload). Remaining literal text is limited to usage hints for missing
-  greedy arguments, infrastructure failures (Treasury/WorldGuard unavailable), and the NeoForge
-  extensions `/realty search <query>` and `/realty auction list`.
-- **No Paper-only adapters**: PlaceholderAPI expansion, CarbonChat channel, Essentials adapter,
-  player-notifications plugin module, Plan analytics extension, Vault fallback economy, Paper
-  native dialogs/GUIs (replaced by chat results and wand/command flows). The standalone
-  `realty-rest`/`realty-explorer` processes are not bundled, but `QueryService` implements the
-  HTTP seam they expect. Notifications are delivered to online players only (offline
-  mail/notification plugins are absent).
-- **Subregion UI**: creation/redefinition uses command arguments (`--floor`, `--ceiling`,
-  `--tags`) rather than the multi-step Paper dialog; geometry validation covers parent
-  containment, blacklist, min volume, sibling overlap and basic name checks.
-- **Schematics**: capture copies blocks with WorldEdit on the server thread (encoding and shell
-  culling run off-thread) and does not strip block-entity payloads; there is no paste/download
-  command (matching upstream, which serves captures to the web explorer).
-- **`delete`** is a raw admin delete; it does not refuse occupied leaseholds (upstream `delete` is
-  also raw; `subregion delete` handles occupied leaseholds).
-- **`search`** supports query matching and `search results` filters through `SearchMapper`
-  (contract type, tags, price range, occupancy, page); the Paper search dialog is not ported.
-- **Group membership** is read through LuckPerms (`group.<name>` permission / nodes); Vault
-  permission service is not present on NeoForge (LuckPerms is the permission source).
+- **Native Paper dialogs/GUIs**: the Paper search dialog and multi-step subregion dialog are
+  replaced by chat results, clickable/command flags (`search results`, `subregion confirm
+  --floor/--ceiling/--tags`) and the subregion wand. Search supports text queries and every filter
+  through `SearchMapper` (contract type, tags, price range, occupancy, page).
+- **Platform-only Paper adapters**: PlaceholderAPI expansion, CarbonChat channel, Plan analytics
+  extension, Vault fallback economy and Paper's `player-notifications` plugin are Paper-only.
+  NeoForge uses its own LuckPerms-backed group membership (including offline members), native
+  offline notification inbox, default hazard-aware teleport safety and NeoForge's `ServerChatEvent`
+  for firm chat. The standalone `realty-rest`/`realty-explorer` processes are not bundled; the
+  upstream `realty-web-dist` jar runs against `QueryService` (see above).
+- **Schematics**: blocks are still read on the server thread (WorldGuard/WorldEdit require it),
+  but in `schematic-capture-blocks-per-tick` slices rather than one blocking pass; encoding, shell
+  culling and storage run off-thread. There is no paste/download command (matching upstream, which
+  serves captures to the web explorer).
+- **Group membership** is read through LuckPerms (`group.<name>` permission / nodes and
+  `getWithPermission` for offline expansion); Vault's permission service is not present on
+  NeoForge.
 - **Holding account**: if Treasury's SYSTEM holding account cannot be created/checked, offer
   acceptance/instalments report an honest "holding account unavailable" error.
 - **Config reload**: `/realty reload` reloads all YAML files, recompiles levies, re-resolves
-  default parties, re-applies profiles/signs; database connection changes and sweep interval need
-  a restart. Auction defaults and legacy create defaults are read from `config.yml`.
+  default parties, re-applies profiles/signs, rebuilds the economy wrapper (including
+  `holding.enabled`), restarts the settlement sweep with the new interval, and switches database
+  connections only after the new connection migrates successfully (a failed switch keeps the old
+  backend running). Auction defaults and legacy create defaults are read from `config.yml`.
+  `/realty module reload query-service` / `offline-notifications` reload those modules.
+- **Validation text**: a handful of dynamic validation errors (bad flag values, selection shape,
+  WorldGuard create failure details) are still passed as `<error>` text into localized templates
+  rather than having dedicated `messages.yml` keys.
 
 ## Verification done
 
@@ -228,5 +263,26 @@ tables).
     and notifying the occupant; `module list|reload`; query-service enabled via reload, endpoint
     checks (health, auth 401, dimensions, regions-at, player name, members) and disabled again;
     reload message key.
-- Test data (regions `rtest1`-`rtest3`, `rchild`, temporary client2 operator status) was cleaned
-  up after the run.
+- Final NeoForge parity pass (this run):
+  - Offline notifications: personal offer notice queued for offline client2, delivered on login
+    and drained from `pending-notifications.json`; offline LuckPerms group member (`testgrp`)
+    received both withdraw and offer notices via group expansion; queued notices survived a full
+    server restart and were delivered after login; `module list|reload offline-notifications`.
+  - Schematic capture: 1000-block capture with `schematic-capture-blocks-per-tick: 10` took ~5s
+    across ticks (not one blocking tick), then stored; decoding the stored RLTY bytes showed
+    `minecraft:chest`/`minecraft:sign` block-entity ids in the palette with no `Items`,
+    `Diamond`, `TopSecret` or `front_text` payload data.
+  - Teleport: `/realty teleport rcapture` found a safe location; `/realty teleport rvoid` (empty
+    region) reported `tp.no-safe-location` without teleporting.
+  - Delete: occupied leasehold refused `/realty delete rlease`; `--force --includeworldguard`
+    deleted it.
+  - Reload: database URL override switch rebuilt the backend and kept commands working; sweep
+    interval 200 -> 40 -> 200 applied live; a bad DB URL failed the reload and left the previous
+    backend usable; config restored.
+  - Web explorer: built upstream `realty-web-dist` 2.7.1 (Java 25) and verified `/v1/health`
+    (`module: ok`), worlds, regions, region dimensions, members, regions-at, geometry, schematic
+    bytes and static explorer routes against `QueryService` with a shared secret.
+  - Message parity: localized version, search help/query results, auction list, offerer list,
+    usage hints, unknown-region/party errors, permission messages and module list.
+- Earlier test data (regions `rtest1`-`rtest3`, `rchild`, temporary client2 operator status) was
+  cleaned up after that run; this run's test regions/data were removed afterwards as well.

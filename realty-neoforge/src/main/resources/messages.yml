@@ -6,6 +6,19 @@ common:
     player-not-found: Player <player> has never played on this server.
     players-only: Only players can use this command.
     no-permission: You do not have permission to run this command.
+    no-permission-action: <prefix> <red>You do not have permission to <action>.
+    need-operator: <prefix> <red>You need operator permission to <action>.
+    backend-unavailable: <prefix> <red>Realty's backend is not available. Check the server log and config/realty/config.yml, then run /realty reload.
+    console-region-required: <prefix> <red>Specify a region id when running this command from the console.
+    worldguard-unavailable: <prefix> <red>WorldGuard is not installed; cannot find the region at your location.
+    worldguard-required-create: <prefix> <red>WorldGuard is not installed; cannot create or register regions.
+    region-manager-unavailable: <prefix> <red>Region manager unavailable.
+    unknown-region: '<prefix> <red>Unknown region <yellow><region></yellow> (not in WorldGuard or Realty).'
+    region-not-in-worldguard: '<prefix> <red>Region <yellow><region></yellow> is registered in Realty but does not exist in WorldGuard.'
+    invalid-party: '<prefix> <red>Invalid party name <yellow><party></yellow>.'
+    party-unresolved: '<prefix> <red>Could not resolve party <yellow><party></yellow>.'
+    treasury-unavailable: '<prefix> <red>Treasury''s economy API is not available.'
+    version: <prefix> Running Realty version <version>.
     error: 'An error occurred: <error>'
     action-cancelled: That action was blocked.
 party:
@@ -118,6 +131,8 @@ agent-remove:
     not-found: <prefix> <player> is not an agent for region <yellow><region>.</yellow>
     error: '<prefix> Failed to remove agent: <error>'
 auction:
+    list-empty: <prefix> No active auctions.
+    list-entry: '<gray>-</gray> <yellow><region></yellow> [<phase>] <gray>min bid</gray> <green><min_bid></green> <gray>highest</gray> <highest><deadline>'
     success: <prefix> You have succesfully started an auction for region <gold><region>.</gold>
     not-sanctioned: <prefix> You are not authorized to start an auction on region
         <gold><region>.</gold>
@@ -177,6 +192,7 @@ create-freehold:
     already-registered: <prefix> Region already registered!
     error: '<prefix> Failed to create freeholder region: <error>'
 delete:
+    occupied: '<prefix> <red>Region <yellow><region></yellow> has an active tenant. Terminate the lease first, or add <green>--force</green> to delete it now.'
     not-registered: <prefix> Region is not registered in Realty!
     worldguard-save-error: '<prefix> Failed to save WorldGuard regions: <error>'
     success: <prefix> Region deleted successfully!
@@ -263,6 +279,7 @@ offers-inbound:
         is offering <green>$<price></green> for <yellow><region></yellow>, held by <blue><holder></blue> '
     error: '<prefix> Failed to list inbound offers: <error>'
 offer:
+    list-entry: '<gray>-</gray> <yellow><party></yellow> <gray>(placed by <player>)</gray>'
     no-holding-account: <prefix> <red>Offers can't be accepted until an admin sets up or fixes the holding account.
     success: <prefix> You have placed an offer of <green>$<price></green> on region
         <yellow><region>.
@@ -907,6 +924,7 @@ unrent:
     refund-failed: '<prefix> Failed to process refund: <error>'
     error: '<prefix> Failed to unrent region: <error>'
 schematic:
+    worldedit-required: <prefix> <red>WorldEdit is required for schematic capture.
     started: <prefix> Capturing <yellow><region></yellow> (<volume> blocks). This runs in
         the background.
     captured: <prefix> Captured a schematic of <yellow><region></yellow> (<size> bytes).
@@ -1136,6 +1154,10 @@ tag:
     clear-success: <prefix> Cleared <red><count> tag(s)</red> from region <gold><region></gold>.
     clear-none: <prefix> <red>Region <region> has no tags to clear.
 search:
+    help: '<prefix> <gray>Search with</gray> <yellow>/realty search results [--freehold] [--leasehold] [--tags a,b] [--exclude-tags c] [--min-price n] [--max-price n] [--occupancy IGNORE|OCCUPIED|UNOCCUPIED] [--page n]</yellow> <gray>or</gray> <yellow>/realty search <query></yellow>.'
+    query-empty: <prefix> <red>Provide a search query.
+    query-entry: '<gray>-</gray> <yellow><region></yellow> [<state>] <price> <dark_gray>(world <world>)</dark_gray>'
+    query-more: <prefix> <gray>... (more results not shown)</gray>
     header: <prefix> Search Results <gray>(<count> found)</gray>
     entry: ' <#00aaff><bold>»</bold></#00aaff> <click:run_command:''/realty info <region>''><white><region></white></click>
         <gray>|</gray> <dark_green><type></dark_green> <gray>|</gray> <green>$<price></green>'
@@ -1235,3 +1257,16 @@ levy:
         <green><rate></green>, <state><default>'
     list-empty: <prefix> No levies are defined.
     error: '<prefix> <red>Failed to change the levy: <error>'
+
+usage:
+    add-remove: '<prefix> <red>Usage: /realty <action> <player|party|group:name> [region]'
+    set-landlord: '<prefix> <red>Usage: /realty set landlord <party> [region] [--now]'
+    set-titleholder: '<prefix> <red>Usage: /realty set titleholder <party|none> [region] [--now]'
+    set-tenant: '<prefix> <red>Usage: /realty set tenant <player|none> [region] [--now]'
+    set-authority: '<prefix> <red>Usage: /realty set authority <party> [region]'
+    group-map: '<prefix> <red>Usage: /realty group map <group> <account>'
+    fee-approve-reject: '<prefix> <red>Usage: /realty fee <action> <recipient> [region]'
+    transfer: '<prefix> <red>Usage: /realty transfer <party> [region]'
+    offer-accept: '<prefix> <red>Usage: /realty offer accept <party> [region]'
+    offer-reject: '<prefix> <red>Usage: /realty offer reject <party> [region]'
+    subregion-confirm: '<prefix> <red>Usage: /realty subregion confirm <name> [price] [duration] [maxrenewals] [--floor y --ceiling y] [--tags a,b]'

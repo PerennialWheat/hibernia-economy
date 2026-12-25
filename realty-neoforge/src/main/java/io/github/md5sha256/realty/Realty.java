@@ -21,6 +21,7 @@ import io.github.md5sha256.realty.neoforge.FirmClosureService;
 import io.github.md5sha256.realty.neoforge.FirmLookupImpl;
 import io.github.md5sha256.realty.neoforge.FirmStaffImpl;
 import io.github.md5sha256.realty.neoforge.MainThreadExecutor;
+import io.github.md5sha256.realty.neoforge.MainThreadTickScheduler;
 import io.github.md5sha256.realty.neoforge.NotificationService;
 import io.github.md5sha256.realty.neoforge.PartyNames;
 import io.github.md5sha256.realty.neoforge.PlotAccessService;
@@ -40,6 +41,7 @@ import io.github.md5sha256.realty.party.FirmStaff;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
 import io.github.md5sha256.realty.schematic.CaptureCooldown;
+import io.github.md5sha256.realty.schematic.CaptureRegistry;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.PartySetting;
 import io.github.md5sha256.realty.settings.Settings;
@@ -72,8 +74,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -108,10 +108,12 @@ public class Realty {
     private final NewestWins levyCompiles = new NewestWins();
     private final NewestWins defaultPartyResolutions = new NewestWins();
     private final CaptureCooldown captureCooldown = new CaptureCooldown(java.time.Instant::now);
-    private final Set<String> capturesInFlight = ConcurrentHashMap.newKeySet();
+    private final CaptureRegistry captureRegistry = new CaptureRegistry();
+    private final MainThreadTickScheduler tickScheduler = new MainThreadTickScheduler(mainThread);
 
     private final Sweeper sweeper;
     private volatile RealtyConfig config;
+    private volatile RealtyConfig.Database activeDatabase;
     private volatile MariaDatabase database;
     private volatile RealtyBackendImpl backend;
     private volatile EconomyService economy;
@@ -167,18 +169,45 @@ public class Realty {
     private static final AtomicInteger WORKER_IDS = new AtomicInteger();
 
     private synchronized void initializeBackend(@NotNull Path configDir) throws IOException, SQLException {
-        String configuredPassword = config.database().password();
+        RealtyConfig currentConfig = this.config;
+        MariaDatabase maria = openDatabase(configDir, currentConfig);
+        RealtyBackendImpl newBackend;
+        try {
+            newBackend = buildBackend(maria, currentConfig);
+        } catch (Throwable failure) {
+            maria.close();
+            throw failure;
+        }
+        TreasuryBridge.reset();
+        this.database = maria;
+        this.backend = newBackend;
+        this.activeDatabase = currentConfig.database();
+        this.economy = new EconomyService(newBackend, currentConfig.holdingEnabled(), events, logger);
+        this.actors = new ActorContexts(this::treasury, () -> this.config.settings(), newBackend);
+        if (this.notifications == null) {
+            this.notifications = new NotificationService(this);
+        }
+        this.ready = true;
+        logger.info("Realty backend ready (database " + currentConfig.database().jdbcUrl() + ", "
+                + (economy.available() ? "Treasury economy connected" : "Treasury economy NOT available yet")
+                + ").");
+    }
+
+    /** Opens a migrated database connection for the settings currently in {@code currentConfig}. */
+    private @NotNull MariaDatabase openDatabase(@NotNull Path configDir, @NotNull RealtyConfig currentConfig)
+            throws IOException, SQLException {
+        String configuredPassword = currentConfig.database().password();
         if (configuredPassword == null || configuredPassword.isBlank()
                 || configuredPassword.equalsIgnoreCase("CHANGE_ME")
                 || configuredPassword.equalsIgnoreCase("changeme")
                 || configuredPassword.equalsIgnoreCase("password")) {
-            throw new IllegalStateException("Refusing to start Realty: database.password in " + config.file()
+            throw new IllegalStateException("Refusing to start Realty: database.password in " + currentConfig.file()
                     + " is still the placeholder default. Set the real MariaDB credentials (and any other "
                     + "database settings) in config/realty/config.yml, then restart the server or run /realty reload.");
         }
         Path migrationsDir = configDir.resolve("migrations");
         copyMigrations(migrationsDir);
-        DatabaseSettings settings = config.database().toSettings();
+        DatabaseSettings settings = currentConfig.database().toSettings();
         MariaDatabase maria = new MariaDatabase(settings, logger);
         try {
             maria.initializeSchema(migrationsDir);
@@ -186,9 +215,11 @@ public class Realty {
             maria.close();
             throw failure;
         }
-        this.database = maria;
-        RealtyConfig currentConfig = this.config;
-        this.backend = new RealtyBackendImpl(
+        return maria;
+    }
+
+    private @NotNull RealtyBackendImpl buildBackend(@NotNull MariaDatabase maria, @NotNull RealtyConfig currentConfig) {
+        return new RealtyBackendImpl(
                 maria,
                 party -> CompletableFuture.completedFuture(partyNames.display(party)),
                 dateTime -> Deadlines.format(currentConfig.settings().dateFormat(), dateTime),
@@ -200,13 +231,35 @@ public class Realty {
                 },
                 logger
         );
-        this.economy = new EconomyService(this.backend, currentConfig.holdingEnabled(), events, logger);
-        this.actors = new ActorContexts(this::treasury, () -> this.config.settings(), this.backend);
-        if (this.notifications == null) {
-            this.notifications = new NotificationService(this);
+    }
+
+    /** Opens the newly configured database and swaps the backend over only after it is ready. */
+    private synchronized void switchDatabase(@NotNull Path configDir, @NotNull RealtyConfig.Database wanted)
+            throws IOException, SQLException {
+        MariaDatabase maria = openDatabase(configDir, config);
+        RealtyBackendImpl newBackend;
+        try {
+            newBackend = buildBackend(maria, config);
+        } catch (Throwable failure) {
+            maria.close();
+            throw failure;
         }
+        TreasuryBridge.reset();
+        MariaDatabase oldDatabase = this.database;
+        this.database = maria;
+        this.backend = newBackend;
+        this.activeDatabase = wanted;
+        this.economy = new EconomyService(newBackend, config.holdingEnabled(), events, logger);
+        this.actors = new ActorContexts(this::treasury, () -> this.config.settings(), newBackend);
         this.ready = true;
-        logger.info("Realty backend ready (database " + currentConfig.database().jdbcUrl() + ", "
+        if (oldDatabase != null) {
+            try {
+                oldDatabase.close();
+            } catch (RuntimeException failure) {
+                logger.log(Level.FINE, "Error closing the previous Realty database connection", failure);
+            }
+        }
+        logger.info("Realty database connection switched (database " + wanted.jdbcUrl() + ", "
                 + (economy.available() ? "Treasury economy connected" : "Treasury economy NOT available yet")
                 + ").");
     }
@@ -311,17 +364,16 @@ public class Realty {
         return captureCooldown;
     }
 
+    public @NotNull CaptureRegistry captureRegistry() {
+        return captureRegistry;
+    }
+
+    public @NotNull MainThreadTickScheduler tickScheduler() {
+        return tickScheduler;
+    }
+
     public boolean isCaptureInFlight(@NotNull String regionId, @NotNull UUID worldId) {
-        return capturesInFlight.contains(regionId + ":" + worldId);
-    }
-
-    /** Claims a region for a schematic capture; false when one is already running. */
-    public boolean beginCapture(@NotNull String regionId, @NotNull UUID worldId) {
-        return capturesInFlight.add(regionId + ":" + worldId);
-    }
-
-    public void endCapture(@NotNull String regionId, @NotNull UUID worldId) {
-        capturesInFlight.remove(regionId + ":" + worldId);
+        return captureRegistry.isInFlight(regionId, worldId);
     }
 
     public @NotNull FirmLookup firmLookup() {
@@ -407,18 +459,22 @@ public class Realty {
             if (regionProfiles != null) {
                 regionProfiles.configure(config.regionProfileSettings());
             }
+            boolean startedBackend = false;
             if (backend == null) {
                 initializeBackend(configDir);
-                MinecraftServer server = currentServer();
-                if (server != null) {
-                    attachServer(server);
-                }
-                return "Configuration reloaded and backend started.";
+                startedBackend = true;
+            } else if (!config.database().equals(activeDatabase)) {
+                switchDatabase(configDir, config.database());
+            } else {
+                // Rebuild the economy wrapper so holding.enabled changes and a refreshed Treasury API apply.
+                TreasuryBridge.reset();
+                this.economy = new EconomyService(this.backend, config.holdingEnabled(), events, logger);
+                this.actors = new ActorContexts(this::treasury, () -> this.config.settings(), this.backend);
             }
-            TreasuryBridge.reset();
             MinecraftServer server = currentServer();
             if (server != null) {
-                attachPartyResolver(server);
+                attachServer(server);
+                sweeper.start(server, config.sweepIntervalTicks());
                 reresolveParties();
                 compileLevyCatalog(false);
                 if (profiles != null) {
@@ -428,7 +484,7 @@ public class Realty {
             if (queryService != null) {
                 queryService.reload();
             }
-            return "Configuration reloaded.";
+            return startedBackend ? "Configuration reloaded and backend started." : "Configuration reloaded.";
         } catch (Throwable failure) {
             logger.log(Level.SEVERE, "Realty reload failed", failure);
             return "Reload failed: " + failure.getMessage();
@@ -506,7 +562,11 @@ public class Realty {
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
+        captureRegistry.cancelAll();
         sweeper.stop();
+        if (notifications != null) {
+            notifications.flushOffline();
+        }
         if (queryService != null) {
             queryService.stop();
         }

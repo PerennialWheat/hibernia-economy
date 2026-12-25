@@ -5,9 +5,13 @@ import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.query.QueryOptions;
 import net.neoforged.fml.ModList;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /** Optional LuckPerms group-membership lookups (replaces Vault's permission service on Paper). */
 public final class LuckPermsBridge {
@@ -47,6 +51,37 @@ public final class LuckPermsBridge {
                     .checkPermission("group." + groupName.toLowerCase(java.util.Locale.ROOT)).asBoolean();
         } catch (RuntimeException | LinkageError failure) {
             return false;
+        }
+    }
+
+    /**
+     * Every player LuckPerms knows to hold {@code groupName} (directly or inherited), including
+     * players who are currently offline. Used to expand group notices into offline inboxes.
+     */
+    public static @NotNull Set<UUID> groupMembers(String groupName) {
+        LuckPerms lp = luckPerms();
+        if (lp == null || groupName == null || groupName.isBlank()) {
+            return Set.of();
+        }
+        try {
+            var held = lp.getUserManager()
+                    .getWithPermission("group." + groupName.toLowerCase(java.util.Locale.ROOT))
+                    .get(5, TimeUnit.SECONDS);
+            if (held == null || held.isEmpty()) {
+                return Set.of();
+            }
+            Set<UUID> members = new LinkedHashSet<>();
+            for (var entry : held) {
+                if (entry.getHolder() != null && entry.getNode() != null && entry.getNode().getValue()) {
+                    members.add(entry.getHolder());
+                }
+            }
+            return members;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return Set.of();
+        } catch (Exception | LinkageError failure) {
+            return Set.of();
         }
     }
 

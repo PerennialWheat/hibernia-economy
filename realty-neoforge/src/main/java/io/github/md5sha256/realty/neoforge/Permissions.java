@@ -1,5 +1,8 @@
 package io.github.md5sha256.realty.neoforge;
 
+import io.github.md5sha256.realty.Realty;
+import io.github.md5sha256.realty.localisation.MessageKeys;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.context.ContextManager;
@@ -69,7 +72,7 @@ public final class Permissions {
         if (has(source, node)) {
             return true;
         }
-        source.sendFailure(net.minecraft.network.chat.Component.literal("You do not have permission to " + what + "."));
+        fail(source, MessageKeys.COMMON_NO_PERMISSION_ACTION, what);
         return false;
     }
 
@@ -77,8 +80,21 @@ public final class Permissions {
         if (isAdmin(source)) {
             return true;
         }
-        source.sendFailure(net.minecraft.network.chat.Component.literal("You need operator permission to " + what + "."));
+        fail(source, MessageKeys.COMMON_NEED_OPERATOR, what);
         return false;
+    }
+
+    private static void fail(CommandSourceStack source, String key, String action) {
+        Realty realty = Realty.instance();
+        if (realty != null) {
+            source.sendFailure(AdventureSupport.toVanilla(realty.messages().messageFor(key,
+                    Placeholder.unparsed("action", action))));
+            return;
+        }
+        String text = MessageKeys.COMMON_NEED_OPERATOR.equals(key)
+                ? "You need operator permission to " + action + "."
+                : "You do not have permission to " + action + ".";
+        source.sendFailure(net.minecraft.network.chat.Component.literal(text));
     }
 
     public static boolean luckPermsHas(UUID uuid, String permission) {

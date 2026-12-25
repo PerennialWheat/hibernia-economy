@@ -395,7 +395,7 @@ public final class RealtyCommands {
     }
 
     private int version(CommandContext<CommandSourceStack> ctx) {
-        sup.plainInfo(ctx.getSource(), "Running Realty version " + Realty.VERSION);
+        sup.info(ctx.getSource(), MessageKeys.COMMON_VERSION, Placeholder.unparsed("version", Realty.VERSION));
         return 1;
     }
 
@@ -799,7 +799,7 @@ public final class RealtyCommands {
         if (!Permissions.require(ctx.getSource(), "realty.command.search", "search regions")) {
             return 0;
         }
-        sup.plainInfo(ctx.getSource(), "Usage: /realty search <query>  or  /realty search results [--freehold] [--leasehold] [--tags a,b] [--exclude-tags c] [--min-price n] [--max-price n] [--occupancy IGNORE|OCCUPIED|UNOCCUPIED] [--page n]");
+        sup.info(ctx.getSource(), MessageKeys.SEARCH_HELP);
         return 1;
     }
 
@@ -814,7 +814,7 @@ public final class RealtyCommands {
         }
         String needle = query.trim().toLowerCase(Locale.ROOT);
         if (needle.isEmpty()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Provide a search query."));
+            sup.fail(source, MessageKeys.SEARCH_QUERY_EMPTY);
             return 0;
         }
         int shown = 0;
@@ -826,11 +826,14 @@ public final class RealtyCommands {
             if (!matches) {
                 continue;
             }
-            sup.plainInfo(source, "- " + id + " [" + region.state() + "]"
-                    + (price.isBlank() ? "" : " price=" + price) + " (world " + region.region().worldId() + ")");
+            sup.info(source, MessageKeys.SEARCH_QUERY_ENTRY,
+                    Placeholder.unparsed("region", id),
+                    Placeholder.unparsed("state", RealtyCommandSupport.stateName(region.state())),
+                    Placeholder.unparsed("price", price.isBlank() ? "" : "price=" + price),
+                    Placeholder.unparsed("world", String.valueOf(region.region().worldId())));
             shown++;
             if (shown >= 20) {
-                sup.plainInfo(source, "... (more results not shown)");
+                sup.info(source, MessageKeys.SEARCH_QUERY_MORE);
                 break;
             }
         }
@@ -1162,7 +1165,7 @@ public final class RealtyCommands {
             return 0;
         }
         if (!RegionOps.worldGuardAvailable()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "WorldGuard is not installed; cannot create or register regions."));
+            sup.fail(source, MessageKeys.COMMON_WORLDGUARD_REQUIRED_CREATE);
             return 0;
         }
         if (!WorldGuardBridge.isValidId(id)) {
@@ -1292,7 +1295,7 @@ public final class RealtyCommands {
             return 0;
         }
         if (!RegionOps.worldGuardAvailable()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "WorldGuard is not installed; cannot create or register regions."));
+            sup.fail(source, MessageKeys.COMMON_WORLDGUARD_REQUIRED_CREATE);
             return 0;
         }
         if (!WorldGuardBridge.isValidId(id)) {
@@ -1475,6 +1478,13 @@ public final class RealtyCommands {
                 "delete WorldGuard regions")) {
             return 0;
         }
+        if (!opts.force) {
+            LeaseholdContractEntity lease = backend.getLeaseholdContract(ref.id(), ref.worldId());
+            if (lease != null && lease.tenantId() != null) {
+                sup.fail(source, MessageKeys.DELETE_OCCUPIED, Placeholder.unparsed("region", ref.id()));
+                return 0;
+            }
+        }
         try {
             if (!includeWorldGuard && RegionOps.worldGuardAvailable() && ref.bounds() != null) {
                 var access = backend.plotAccess(ref.id(), ref.worldId());
@@ -1532,7 +1542,7 @@ public final class RealtyCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty transfer <party> [region]");
+            sup.fail(source, MessageKeys.USAGE_TRANSFER);
             return 0;
         }
         String partyArg = tokens.get(0);
@@ -1611,7 +1621,7 @@ public final class RealtyCommands {
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
+            sup.fail(source, MessageKeys.COMMON_TREASURY_UNAVAILABLE);
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1833,7 +1843,7 @@ public final class RealtyCommands {
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
+            sup.fail(source, MessageKeys.COMMON_TREASURY_UNAVAILABLE);
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1914,7 +1924,7 @@ public final class RealtyCommands {
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
+            sup.fail(source, MessageKeys.COMMON_TREASURY_UNAVAILABLE);
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1982,7 +1992,7 @@ public final class RealtyCommands {
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
+            sup.fail(source, MessageKeys.COMMON_TREASURY_UNAVAILABLE);
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -2271,7 +2281,7 @@ public final class RealtyCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty offer accept <party> [region]");
+            sup.fail(source, MessageKeys.USAGE_OFFER_ACCEPT);
             return 0;
         }
         String offererArg = tokens.get(0);
@@ -2339,7 +2349,7 @@ public final class RealtyCommands {
         }
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
         if (tokens.isEmpty()) {
-            sup.plainFail(source, "Usage: /realty offer reject <party> [region]");
+            sup.fail(source, MessageKeys.USAGE_OFFER_REJECT);
             return 0;
         }
         RegionOps.RegionRef ref = sup.resolveRegion(source, tokens.size() > 1 ? tokens.get(1) : null, false);
@@ -2571,8 +2581,9 @@ public final class RealtyCommands {
                         return;
                     }
                     for (RealtyBackend.Placed placed : offerers) {
-                        sup.plainInfo(source, "- " + realty.partyNames().display(placed.party())
-                                + " (placed by " + realty.partyNames().playerName(placed.placedBy()) + ")");
+                        sup.info(source, MessageKeys.OFFER_LIST_ENTRY,
+                                Placeholder.unparsed("party", realty.partyNames().display(placed.party())),
+                                Placeholder.unparsed("player", realty.partyNames().playerName(placed.placedBy())));
                     }
                 });
             } catch (Throwable failure) {
@@ -2598,7 +2609,7 @@ public final class RealtyCommands {
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
+            sup.fail(source, MessageKeys.COMMON_TREASURY_UNAVAILABLE);
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -3065,17 +3076,22 @@ public final class RealtyCommands {
                 List<RealtyBackend.ActiveAuction> auctions = backend.listActiveAuctions();
                 realty.mainThread().execute(() -> {
                     if (auctions.isEmpty()) {
-                        sup.plainInfo(source, "No active auctions.");
+                        sup.info(source, MessageKeys.AUCTION_LIST_EMPTY);
                         return;
                     }
                     for (RealtyBackend.ActiveAuction auction : auctions) {
                         FreeholdContractBid highest = auction.highestBid();
-                        sup.plainInfo(source, "- " + auction.regionId() + " [" + auction.phase() + "]"
-                                + " minBid=" + RealtyCommandSupport.fmt(auction.auction().minBid())
-                                + " highest=" + (highest == null ? "none" : RealtyCommandSupport.fmt(highest.bidAmount())
-                                + " by " + realty.partyNames().display(highest.bidder()))
-                                + (auction.paymentDeadline() != null
-                                ? " deadline=" + RealtyCommandSupport.fmtInstant(auction.paymentDeadline()) : ""));
+                        String highestText = highest == null ? "none"
+                                : RealtyCommandSupport.fmt(highest.bidAmount())
+                                + " by " + realty.partyNames().display(highest.bidder());
+                        String deadline = auction.paymentDeadline() != null
+                                ? " deadline=" + RealtyCommandSupport.fmtInstant(auction.paymentDeadline()) : "";
+                        sup.info(source, MessageKeys.AUCTION_LIST_ENTRY,
+                                Placeholder.unparsed("region", auction.regionId()),
+                                Placeholder.unparsed("phase", String.valueOf(auction.phase())),
+                                Placeholder.unparsed("min_bid", RealtyCommandSupport.fmt(auction.auction().minBid())),
+                                Placeholder.unparsed("highest", highestText),
+                                Placeholder.unparsed("deadline", deadline));
                     }
                 });
             } catch (Throwable failure) {
@@ -3496,27 +3512,30 @@ public final class RealtyCommands {
         if (ref == null) {
             return 0;
         }
-        WorldGuardBridge.RegionBounds b = ref.bounds();
-        int startY = Math.min(b.maxY(), Math.max(b.minY(), realty.config().settings().teleportStartHeight()));
-        int centerX = (b.minX() + b.maxX()) / 2;
-        int centerZ = (b.minZ() + b.maxZ()) / 2;
-        for (int y = startY; y >= b.minY(); y--) {
-            BlockPos pos = new BlockPos(centerX, y, centerZ);
-            if (!ref.level().isLoaded(pos)) {
-                continue;
+        int startHeight = realty.config().settings().teleportStartHeight();
+        float yaw = player.getYRot();
+        float pitch = player.getXRot();
+        realty.executors().dbExec().execute(() -> {
+            try {
+                List<io.github.md5sha256.realty.database.entity.RealtySignEntity> signs =
+                        realty.signs().listSigns(ref.id(), ref.worldId());
+                realty.mainThread().execute(() -> {
+                    if (player.isRemoved()) {
+                        return;
+                    }
+                    SafeTeleportFinder.Target target = SafeTeleportFinder.find(
+                            ref.level(), ref, signs, startHeight, yaw, pitch);
+                    if (target == null) {
+                        sup.fail(source, MessageKeys.TP_NO_SAFE_LOCATION, Placeholder.unparsed("region", ref.id()));
+                        return;
+                    }
+                    player.teleportTo(ref.level(), target.x(), target.y(), target.z(), target.yaw(), target.pitch());
+                    sup.info(source, MessageKeys.TP_SUCCESS, Placeholder.unparsed("region", ref.id()));
+                });
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.TP_ERROR, failure));
             }
-            BlockState below = ref.level().getBlockState(pos.below());
-            BlockState at = ref.level().getBlockState(pos);
-            BlockState above = ref.level().getBlockState(pos.above());
-            if (!below.isAir() && at.isAir() && above.isAir()) {
-                player.teleportTo(ref.level(), centerX + 0.5, y, centerZ + 0.5, player.getYRot(), player.getXRot());
-                sup.info(source, MessageKeys.TP_SUCCESS, Placeholder.unparsed("region", ref.id()));
-                return 1;
-            }
-        }
-        BlockPos fallback = new BlockPos(centerX, Math.max(b.minY(), Math.min(startY, b.maxY())), centerZ);
-        player.teleportTo(ref.level(), centerX + 0.5, fallback.getY(), centerZ + 0.5, player.getYRot(), player.getXRot());
-        sup.info(source, MessageKeys.TP_NO_SAFE_LOCATION, Placeholder.unparsed("region", ref.id()));
+        });
         return 1;
     }
 
@@ -3529,13 +3548,17 @@ public final class RealtyCommands {
         if (!Permissions.require(source, "realty.command.module.list", "list Realty modules")) {
             return 0;
         }
-        sup.info(source, MessageKeys.MODULE_LIST_HEADER, Placeholder.unparsed("count", "2"));
+        sup.info(source, MessageKeys.MODULE_LIST_HEADER, Placeholder.unparsed("count", "3"));
         sup.info(source, MessageKeys.MODULE_LIST_ENTRY,
                 Placeholder.unparsed("module", "chat-adapter"),
                 Placeholder.unparsed("author", "md5sha256"),
                 Placeholder.unparsed("reloadable", "true"));
         sup.info(source, MessageKeys.MODULE_LIST_ENTRY,
                 Placeholder.unparsed("module", "query-service"),
+                Placeholder.unparsed("author", "md5sha256"),
+                Placeholder.unparsed("reloadable", "true"));
+        sup.info(source, MessageKeys.MODULE_LIST_ENTRY,
+                Placeholder.unparsed("module", "offline-notifications"),
                 Placeholder.unparsed("author", "md5sha256"),
                 Placeholder.unparsed("reloadable", "true"));
         return 1;
@@ -3547,7 +3570,8 @@ public final class RealtyCommands {
             return 0;
         }
         String module = RealtyCommandSupport.s(ctx, "module");
-        if (!module.equalsIgnoreCase("chat-adapter") && !module.equalsIgnoreCase("query-service")) {
+        if (!module.equalsIgnoreCase("chat-adapter") && !module.equalsIgnoreCase("query-service")
+                && !module.equalsIgnoreCase("offline-notifications")) {
             sup.fail(source, MessageKeys.MODULE_RELOAD_ERROR,
                     Placeholder.unparsed("module", module),
                     Placeholder.unparsed("error", "No module named '" + module + "' is loaded."));
@@ -3557,6 +3581,8 @@ public final class RealtyCommands {
             try {
                 if (module.equalsIgnoreCase("query-service") && realty.queryService() != null) {
                     realty.queryService().reload();
+                } else if (module.equalsIgnoreCase("offline-notifications")) {
+                    realty.notifications().reloadOffline();
                 } else {
                     String result = realty.reload();
                     if (result != null && result.startsWith("Reload failed")) {

@@ -44,6 +44,7 @@ public final class Sweeper {
     public synchronized void start(@NotNull MinecraftServer server, int intervalTicks) {
         stop();
         if (intervalTicks <= 0) {
+            logger.info("Realty settlement sweep disabled (settlement.sweep-interval-ticks is 0).");
             return;
         }
         ScheduledExecutorService service = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -60,6 +61,7 @@ public final class Sweeper {
             }
         }, periodMs, periodMs, TimeUnit.MILLISECONDS);
         this.executor = service;
+        logger.info("Realty settlement sweep running every " + intervalTicks + " ticks.");
     }
 
     public synchronized void stop() {
