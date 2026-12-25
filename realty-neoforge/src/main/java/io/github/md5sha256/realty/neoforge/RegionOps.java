@@ -167,6 +167,16 @@ public final class RegionOps {
         }
     }
 
+    /** Projects one loaded world into RealtyWorld (called on level load). */
+    public static void syncWorld(@NotNull Database database, @NotNull ServerLevel level) {
+        try (SqlSessionWrapper session = database.openSession(true)) {
+            session.realtyWorldMapper().upsert(worldId(level), level.dimension().location().toString());
+        } catch (RuntimeException failure) {
+            LOG.log(Level.WARNING, "Failed to project world " + level.dimension().location()
+                    + " into the RealtyWorld table", failure);
+        }
+    }
+
     /** Projects loaded worlds into RealtyWorld, like the Paper WorldRegistrar does. */
     public static void syncWorlds(@NotNull Database database, @NotNull MinecraftServer server) {
         try (SqlSessionWrapper session = database.openSession(true)) {

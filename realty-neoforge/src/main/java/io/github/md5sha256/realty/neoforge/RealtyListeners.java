@@ -17,6 +17,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -175,6 +176,13 @@ public final class RealtyListeners {
                         realty.messages().messageFor(MessageKeys.SIGN_REMOVE_SUCCESS)));
             }
         });
+    }
+
+    @SubscribeEvent
+    public void onLevelLoad(LevelEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && realty.ready() && realty.database() != null) {
+            realty.executors().dbExec().execute(() -> RegionOps.syncWorld(realty.database(), level));
+        }
     }
 
     @SubscribeEvent

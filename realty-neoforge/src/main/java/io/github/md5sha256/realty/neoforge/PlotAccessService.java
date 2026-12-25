@@ -51,6 +51,15 @@ public final class PlotAccessService {
     }
 
     public @NotNull CompletableFuture<SyncReport> syncAll() {
+        return realty.firmClosure().passOn()
+                .exceptionally(failure -> {
+                    realty.logger().log(Level.WARNING, "Could not pass on the plots of closed firms before syncing access", failure);
+                    return null;
+                })
+                .thenCompose(ignored -> syncAllPlots());
+    }
+
+    private @NotNull CompletableFuture<SyncReport> syncAllPlots() {
         RealtyBackend backend = realty.backend();
         if (backend == null) {
             return CompletableFuture.completedFuture(new SyncReport(0, 0, Set.of()));

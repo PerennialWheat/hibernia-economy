@@ -70,6 +70,10 @@ final class RealtyCommandSupport {
         AdventureSupport.send(source, component);
     }
 
+    void fail(CommandSourceStack source, Component component) {
+        source.sendFailure(AdventureSupport.toVanilla(component));
+    }
+
     void plainInfo(CommandSourceStack source, String text) {
         source.sendSuccess(() -> net.minecraft.network.chat.Component.literal(text), false);
     }

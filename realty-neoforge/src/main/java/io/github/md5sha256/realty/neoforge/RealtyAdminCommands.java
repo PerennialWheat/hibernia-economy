@@ -19,7 +19,16 @@ import io.github.md5sha256.realty.api.LevyTier;
 import io.github.md5sha256.realty.api.Party;
 import io.github.md5sha256.realty.api.RealtyBackend;
 import io.github.md5sha256.realty.command.util.LeaseholdChangeSummary;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.neoforge.NeoForgeAdapter;
+import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldguard.protection.managers.RegionManager;
+import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion;
+import com.sk89q.worldguard.protection.regions.ProtectedPolygonalRegion;
+import com.sk89q.worldguard.protection.regions.ProtectedRegion;
 import io.github.md5sha256.realty.command.util.SetRouting;
+import io.github.md5sha256.realty.command.util.SubregionSelectionValidator;
 import io.github.md5sha256.realty.database.SqlSessionWrapper;
 import io.github.md5sha256.realty.database.entity.FreeholdContractEntity;
 import io.github.md5sha256.realty.database.entity.GroupMapping;
@@ -244,7 +253,8 @@ final class RealtyAdminCommands {
             return;
         }
         if (!(resolution instanceof PartyResolver.Resolution.Resolved resolved)) {
-            realty.mainThread().execute(() -> sup.plainFail(source, "Could not resolve that party."));
+            realty.mainThread().execute(() -> sup.fail(source, MessageKeys.COMMON_ERROR,
+                    Placeholder.unparsed("error", "Could not resolve that party.")));
             return;
         }
         Party party = resolved.party();
@@ -614,6 +624,9 @@ final class RealtyAdminCommands {
 
     private int setPrice(CommandContext<CommandSourceStack> ctx, double price, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.price", "set region prices")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -666,6 +679,9 @@ final class RealtyAdminCommands {
 
     private int setDuration(CommandContext<CommandSourceStack> ctx, String durationArg, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.duration", "set lease durations")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -715,6 +731,9 @@ final class RealtyAdminCommands {
 
     private int setMaxExtensions(CommandContext<CommandSourceStack> ctx, int maxExtensions, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.maxextensions", "set lease extension limits")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -806,6 +825,9 @@ final class RealtyAdminCommands {
 
     private int setLandlord(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.landlord", "set lease landlords")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -866,6 +888,9 @@ final class RealtyAdminCommands {
 
     private int setTitleHolder(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.titleholder", "set titleholders")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -942,6 +967,9 @@ final class RealtyAdminCommands {
 
     private int setTenant(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.set.tenant", "set tenants")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -1046,6 +1074,9 @@ final class RealtyAdminCommands {
 
     private int unsetPrice(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.unset.price", "unset region prices")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -1082,6 +1113,9 @@ final class RealtyAdminCommands {
 
     private int unsetTitleHolder(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.unset.titleholder", "unset titleholders")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -1122,6 +1156,9 @@ final class RealtyAdminCommands {
 
     private int unsetTenant(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.unset.tenant", "unset tenants")) {
+            return 0;
+        }
         if (sup.backend(source) == null) {
             return 0;
         }
@@ -1184,6 +1221,10 @@ final class RealtyAdminCommands {
 
     private int modifyResolve(CommandContext<CommandSourceStack> ctx, String action, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.modify." + action.toLowerCase(Locale.ROOT),
+                "resolve lease modifications")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1256,6 +1297,9 @@ final class RealtyAdminCommands {
 
     private int modifyInbox(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.modify.inbox", "view modification inbox")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1293,6 +1337,9 @@ final class RealtyAdminCommands {
 
     private int modifyOutbox(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.modify.outbox", "view modification outbox")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1345,6 +1392,9 @@ final class RealtyAdminCommands {
 
     private int terminate(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.terminate", "terminate leases")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1469,6 +1519,9 @@ final class RealtyAdminCommands {
 
     private int terminateCancel(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.terminate", "cancel lease terminations")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1526,6 +1579,9 @@ final class RealtyAdminCommands {
 
     private int rentable(CommandContext<CommandSourceStack> ctx, boolean accepting, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.rentable", "toggle region rentability")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1601,6 +1657,10 @@ final class RealtyAdminCommands {
             sup.fail(source, MessageKeys.RENAME_NAME_TAKEN, Placeholder.unparsed("name", newName));
             return 0;
         }
+        if (realty.isCaptureInFlight(ref.id(), ref.worldId())) {
+            sup.fail(source, MessageKeys.RENAME_CAPTURE_RUNNING, Placeholder.unparsed("region", ref.id()));
+            return 0;
+        }
         ServerPlayer player = source.getPlayer();
         UUID playerId = player == null ? null : player.getUUID();
         boolean bypass = Permissions.has(source, "realty.command.rename.others") || Permissions.isAdmin(source);
@@ -1619,6 +1679,7 @@ final class RealtyAdminCommands {
                                         Placeholder.unparsed("error", "WorldGuard rename failed"));
                                 return;
                             }
+                            realty.captureCooldown().rename(ref.id(), newName, ref.worldId());
                             realty.profiles().redrawRegion(newName, ref.worldId());
                             realty.events().fire(new RealtyEvents.RegionRenamed(ref, ref.id(), newName,
                                     success.tenantId().orElse(null), playerId));
@@ -1668,15 +1729,48 @@ final class RealtyAdminCommands {
         if (ref == null) {
             return 0;
         }
-        int[] box = selectionBox(player);
         WorldGuardBridge.RegionBounds old = ref.bounds();
         if (old == null) {
             sup.fail(source, MessageKeys.REDEFINE_UNSUPPORTED_REGION, Placeholder.unparsed("region", ref.id()));
             return 0;
         }
-        if (old.minX() == box[0] && old.minY() == box[1] && old.minZ() == box[2]
-                && old.maxX() == box[3] && old.maxY() == box[4] && old.maxZ() == box[5]) {
+        Region selection = RegionOps.worldEditAvailable() ? WorldEditBridge.region(player) : null;
+        if (selection == null) {
+            sup.fail(source, MessageKeys.REDEFINE_NO_SELECTION);
+            return 0;
+        }
+        final Region chosen = selection;
+        if (chosen.getWorld() != null && !chosen.getWorld().equals(NeoForgeAdapter.adapt(player.serverLevel()))) {
+            sup.fail(source, MessageKeys.REDEFINE_WRONG_WORLD);
+            return 0;
+        }
+        ProtectedRegion replacement = SubregionSelectionValidator.toProtectedRegion(ref.id(), chosen).orElse(null);
+        if (replacement == null) {
+            sup.fail(source, MessageKeys.REDEFINE_UNSUPPORTED_SELECTION);
+            return 0;
+        }
+        RegionManager manager = WorldGuardBridge.manager(ref.level());
+        ProtectedRegion oldRegion = manager == null ? null : manager.getRegion(ref.id());
+        if (oldRegion == null) {
+            sup.fail(source, MessageKeys.REDEFINE_NOT_REGISTERED, Placeholder.unparsed("region", ref.id()));
+            return 0;
+        }
+        if (!(oldRegion instanceof ProtectedCuboidRegion || oldRegion instanceof ProtectedPolygonalRegion)) {
+            sup.fail(source, MessageKeys.REDEFINE_UNSUPPORTED_REGION, Placeholder.unparsed("region", ref.id()));
+            return 0;
+        }
+        BlockVector3 newMin = replacement.getMinimumPoint();
+        BlockVector3 newMax = replacement.getMaximumPoint();
+        boolean sameShape = oldRegion.getClass() == replacement.getClass()
+                && old.minX() == newMin.x() && old.minY() == newMin.y() && old.minZ() == newMin.z()
+                && old.maxX() == newMax.x() && old.maxY() == newMax.y() && old.maxZ() == newMax.z()
+                && (!(oldRegion instanceof ProtectedPolygonalRegion) || oldRegion.getPoints().equals(replacement.getPoints()));
+        if (sameShape) {
             sup.fail(source, MessageKeys.REDEFINE_SAME_SHAPE, Placeholder.unparsed("region", ref.id()));
+            return 0;
+        }
+        if (realty.isCaptureInFlight(ref.id(), ref.worldId())) {
+            sup.fail(source, MessageKeys.REDEFINE_CAPTURE_RUNNING, Placeholder.unparsed("region", ref.id()));
             return 0;
         }
         UUID playerId = player.getUUID();
@@ -1691,7 +1785,8 @@ final class RealtyAdminCommands {
                             Placeholder.unparsed("region", ref.id())));
                     return;
                 }
-                boolean subregion = lease != null && old.parentId() != null;
+                boolean subregion = lease != null && old.parentId() != null
+                        && backend.getFreeholdContract(old.parentId(), ref.worldId()) != null;
                 if (!bypass) {
                     if (!subregion || !actor.mayManage(lease.landlord())) {
                         realty.mainThread().execute(() -> sup.fail(source, MessageKeys.REDEFINE_NOT_AUTHORIZED,
@@ -1704,16 +1799,49 @@ final class RealtyAdminCommands {
                         return;
                     }
                 }
+                UUID occupantId = lease != null && lease.tenantId() != null ? lease.tenantId()
+                        : (freehold == null ? null : freehold.titleHolderId());
                 realty.mainThread().execute(() -> {
-                    long oldVolume = (long) (old.maxX() - old.minX() + 1) * (old.maxY() - old.minY() + 1)
-                            * (old.maxZ() - old.minZ() + 1);
-                    WorldGuardBridge.RenameResult wg = WorldGuardBridge.redefineCuboid(ref.level(), ref.id(),
-                            box[0], box[1], box[2], box[3], box[4], box[5]);
+                    long volume = SubregionSelectionValidator.blockVolume(chosen);
+                    int minVolume = realty.config().settings().subregionMinVolume();
+                    ProtectedRegion parent = oldRegion.getParent();
+                    if (parent != null) {
+                        if (subregion && volume < minVolume) {
+                            sup.fail(source, MessageKeys.REDEFINE_TOO_SMALL,
+                                    Placeholder.unparsed("volume", String.valueOf(volume)),
+                                    Placeholder.unparsed("min-volume", String.valueOf(minVolume)));
+                            return;
+                        }
+                        if (!SubregionSelectionValidator.regionIsFullyContainedByParent(chosen, parent)) {
+                            sup.fail(source, MessageKeys.REDEFINE_OUTSIDE_PARENT,
+                                    Placeholder.unparsed("region", ref.id()), Placeholder.unparsed("parent", parent.getId()));
+                            return;
+                        }
+                        ProtectedRegion sibling = SubregionSelectionValidator.overlappingSibling(chosen, parent, manager,
+                                ref.id());
+                        if (sibling != null) {
+                            sup.fail(source, MessageKeys.REDEFINE_OVERLAPS_SIBLING,
+                                    Placeholder.unparsed("region", ref.id()), Placeholder.unparsed("sibling", sibling.getId()));
+                            return;
+                        }
+                    }
+                    ProtectedRegion childOutside = SubregionSelectionValidator.firstChildOutside(oldRegion, replacement,
+                            manager).orElse(null);
+                    if (childOutside != null) {
+                        sup.fail(source, MessageKeys.REDEFINE_CHILD_OUTSIDE,
+                                Placeholder.unparsed("region", ref.id()), Placeholder.unparsed("child", childOutside.getId()));
+                        return;
+                    }
+                    if (realty.isCaptureInFlight(ref.id(), ref.worldId())) {
+                        sup.fail(source, MessageKeys.REDEFINE_CAPTURE_RUNNING, Placeholder.unparsed("region", ref.id()));
+                        return;
+                    }
+                    long oldVolume = SubregionSelectionValidator.blockVolume(oldRegion);
+                    WorldGuardBridge.RenameResult wg = WorldGuardBridge.redefine(ref.level(), ref.id(), replacement);
                     if (!wg.ok()) {
                         sup.fail(source, MessageKeys.REDEFINE_UNSUPPORTED_REGION, Placeholder.unparsed("region", ref.id()));
                         return;
                     }
-                    long newVolume = (long) (box[3] - box[0] + 1) * (box[4] - box[1] + 1) * (box[5] - box[2] + 1);
                     boolean captureRemoved;
                     try {
                         captureRemoved = backend.deleteSchematic(ref.id(), ref.worldId());
@@ -1721,11 +1849,12 @@ final class RealtyAdminCommands {
                         captureRemoved = false;
                     }
                     realty.profiles().redrawRegion(ref.id(), ref.worldId());
-                    realty.events().fire(new RealtyEvents.RegionRedefined(ref, oldVolume, newVolume, captureRemoved));
+                    realty.events().fire(new RealtyEvents.RegionRedefined(ref, oldVolume, volume, captureRemoved,
+                            occupantId, playerId));
                     sup.info(source, MessageKeys.REDEFINE_SUCCESS,
                             Placeholder.unparsed("region", ref.id()),
                             Placeholder.unparsed("old-volume", String.valueOf(oldVolume)),
-                            Placeholder.unparsed("new-volume", String.valueOf(newVolume)));
+                            Placeholder.unparsed("new-volume", String.valueOf(volume)));
                     if (captureRemoved) {
                         sup.info(source, MessageKeys.REDEFINE_CAPTURE_REMOVED, Placeholder.unparsed("region", ref.id()));
                     }
@@ -1815,7 +1944,8 @@ final class RealtyAdminCommands {
             return 0;
         }
         if (!(party instanceof Party.Account account)) {
-            sup.plainFail(source, "The group's account must be a Treasury account.");
+            sup.fail(source, MessageKeys.COMMON_ERROR,
+                    Placeholder.unparsed("error", "The group's account must be a Treasury account."));
             return 0;
         }
         RealtyBackend.MapGroupResult result = backend.mapGroup(groupName, account);
@@ -1923,6 +2053,9 @@ final class RealtyAdminCommands {
 
     private int feeSet(CommandContext<CommandSourceStack> ctx, double percent, String sideArg, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.fee.set", "set fees")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1935,7 +2068,8 @@ final class RealtyAdminCommands {
         try {
             side = FeeSide.valueOf(sideArg.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException failure) {
-            sup.plainFail(source, "Side must be buyer or seller.");
+            sup.fail(source, MessageKeys.COMMON_ERROR,
+                    Placeholder.unparsed("error", "Side must be buyer or seller."));
             return 0;
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
@@ -1995,6 +2129,9 @@ final class RealtyAdminCommands {
 
     private int feeRemove(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.fee.remove", "remove fees")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2034,6 +2171,9 @@ final class RealtyAdminCommands {
 
     private int feeList(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.fee.list", "list fees")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2069,6 +2209,10 @@ final class RealtyAdminCommands {
 
     private int feeResolve(CommandContext<CommandSourceStack> ctx, boolean approve, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, approve ? "realty.command.fee.approve" : "realty.command.fee.reject",
+                approve ? "approve fees" : "reject fees")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2144,6 +2288,10 @@ final class RealtyAdminCommands {
 
     private int levyChange(CommandContext<CommandSourceStack> ctx, @Nullable String levyName, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, levyName == null ? "realty.command.levy.clear" : "realty.command.levy.set",
+                levyName == null ? "clear levies" : "set levies")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2227,6 +2375,9 @@ final class RealtyAdminCommands {
 
     private int levyList(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.levy.list", "list levies")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;

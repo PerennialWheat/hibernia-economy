@@ -26,6 +26,7 @@ import io.github.md5sha256.realty.neoforge.PartyNames;
 import io.github.md5sha256.realty.neoforge.PlotAccessService;
 import io.github.md5sha256.realty.neoforge.ProfileApplicator;
 import io.github.md5sha256.realty.neoforge.PropertyTaxService;
+import io.github.md5sha256.realty.neoforge.QueryService;
 import io.github.md5sha256.realty.neoforge.RealtyCommands;
 import io.github.md5sha256.realty.neoforge.RealtyListeners;
 import io.github.md5sha256.realty.neoforge.RegionOps;
@@ -38,6 +39,7 @@ import io.github.md5sha256.realty.party.FirmLookup;
 import io.github.md5sha256.realty.party.FirmStaff;
 import io.github.md5sha256.realty.party.PartyResolver;
 import io.github.md5sha256.realty.party.PartyType;
+import io.github.md5sha256.realty.schematic.CaptureCooldown;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.PartySetting;
 import io.github.md5sha256.realty.settings.Settings;
@@ -64,11 +66,14 @@ import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -102,6 +107,8 @@ public class Realty {
     private final AtomicReference<DefaultParties> defaultParties = new AtomicReference<>(DefaultParties.unresolved());
     private final NewestWins levyCompiles = new NewestWins();
     private final NewestWins defaultPartyResolutions = new NewestWins();
+    private final CaptureCooldown captureCooldown = new CaptureCooldown(java.time.Instant::now);
+    private final Set<String> capturesInFlight = ConcurrentHashMap.newKeySet();
 
     private final Sweeper sweeper;
     private volatile RealtyConfig config;
@@ -115,6 +122,7 @@ public class Realty {
     private volatile PlotAccessService plotAccess;
     private volatile FirmClosureService firmClosure;
     private volatile NotificationService notifications;
+    private volatile QueryService queryService;
     private volatile PartyResolver partyResolver;
     private volatile RealtyListeners listeners;
     private volatile boolean ready;
@@ -143,6 +151,7 @@ public class Realty {
             this.firmClosure = new FirmClosureService(this);
             this.notifications = new NotificationService(this);
             initializeBackend(configDir);
+            this.queryService = new QueryService(this, configDir);
         } catch (Throwable failure) {
             this.ready = false;
             logger.log(Level.SEVERE, "Realty failed to start; fix the configuration and restart "
@@ -298,6 +307,23 @@ public class Realty {
         return subregionWand;
     }
 
+    public @NotNull CaptureCooldown captureCooldown() {
+        return captureCooldown;
+    }
+
+    public boolean isCaptureInFlight(@NotNull String regionId, @NotNull UUID worldId) {
+        return capturesInFlight.contains(regionId + ":" + worldId);
+    }
+
+    /** Claims a region for a schematic capture; false when one is already running. */
+    public boolean beginCapture(@NotNull String regionId, @NotNull UUID worldId) {
+        return capturesInFlight.add(regionId + ":" + worldId);
+    }
+
+    public void endCapture(@NotNull String regionId, @NotNull UUID worldId) {
+        capturesInFlight.remove(regionId + ":" + worldId);
+    }
+
     public @NotNull FirmLookup firmLookup() {
         return firmLookup;
     }
@@ -340,6 +366,10 @@ public class Realty {
 
     public @NotNull NotificationService notifications() {
         return notifications;
+    }
+
+    public @Nullable QueryService queryService() {
+        return queryService;
     }
 
     public @Nullable ActorContexts actors() {
@@ -394,6 +424,9 @@ public class Realty {
                 if (profiles != null) {
                     profiles.applyAll();
                 }
+            }
+            if (queryService != null) {
+                queryService.reload();
             }
             return "Configuration reloaded.";
         } catch (Throwable failure) {
@@ -453,6 +486,9 @@ public class Realty {
                 logger.log(Level.FINE, "Could not pre-learn WorldEdit block materials", failure);
             }
         }
+        if (queryService != null) {
+            queryService.start();
+        }
     }
 
     private void attachServer(@NotNull MinecraftServer server) {
@@ -471,6 +507,9 @@ public class Realty {
 
     private void onServerStopping(ServerStoppingEvent event) {
         sweeper.stop();
+        if (queryService != null) {
+            queryService.stop();
+        }
         if (listeners != null) {
             listeners.detach();
         }

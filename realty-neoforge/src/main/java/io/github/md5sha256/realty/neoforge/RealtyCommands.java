@@ -8,6 +8,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import io.github.md5sha256.realty.Realty;
+import io.github.md5sha256.realty.access.AccessNames;
 import io.github.md5sha256.realty.api.ActorContext;
 import io.github.md5sha256.realty.api.CurrencyFormatter;
 import io.github.md5sha256.realty.api.DurationFormatter;
@@ -34,10 +35,12 @@ import io.github.md5sha256.realty.event.RealtyEvents;
 import io.github.md5sha256.realty.localisation.MessageContainer;
 import io.github.md5sha256.realty.localisation.MessageKeys;
 import io.github.md5sha256.realty.party.PartyType;
+import io.github.md5sha256.realty.settings.ConfigRegionTag;
 import io.github.md5sha256.realty.settings.DefaultParties;
 import io.github.md5sha256.realty.settings.Settings;
 import io.paradaux.treasury.api.TreasuryApi;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.minecraft.commands.CommandSourceStack;
@@ -50,7 +53,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.text.SimpleDateFormat;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -143,11 +148,9 @@ public final class RealtyCommands {
                         .then(RealtyCommandSupport.greedyArg("query")
                                 .executes(ctx -> search(ctx, RealtyCommandSupport.s(ctx, "query")))))
                 .then(Commands.literal("history")
-                        .then(regionArg()
-                                .executes(ctx -> history(ctx, RealtyCommandSupport.s(ctx, "region"), 1))
-                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
-                                        .executes(ctx -> history(ctx, RealtyCommandSupport.s(ctx, "region"),
-                                                RealtyCommandSupport.i(ctx, "page"))))))
+                        .executes(ctx -> history(ctx, ""))
+                        .then(RealtyCommandSupport.greedyArg("args")
+                                .executes(ctx -> history(ctx, RealtyCommandSupport.s(ctx, "args")))))
                 .then(Commands.literal("teleport")
                         .then(regionArg().executes(ctx -> teleport(ctx, RealtyCommandSupport.s(ctx, "region")))))
                 .then(createNode("create", false))
@@ -176,7 +179,11 @@ public final class RealtyCommands {
                         .then(regionArg().executes(ctx -> extend(ctx, RealtyCommandSupport.s(ctx, "region")))))
                 .then(offerNode())
                 .then(auctionNode())
-                .then(agentNode());
+                .then(agentNode())
+                .then(Commands.literal("module")
+                        .then(Commands.literal("list").executes(this::moduleList))
+                        .then(Commands.literal("reload")
+                                .then(RealtyCommandSupport.wordArg("module").executes(this::moduleReload))));
         new RealtyAdminCommands(realty, sup).attach(root);
         new RealtyWorldCommands(realty, sup).attach(root);
         return root;
@@ -269,6 +276,21 @@ public final class RealtyCommands {
                                                                         RealtyCommandSupport.s(ctx, "paymentDuration"),
                                                                         RealtyCommandSupport.d(ctx, "minBid"),
                                                                         RealtyCommandSupport.d(ctx, "minStep")))))))))
+                .then(RealtyCommandSupport.wordArg("bidDuration")
+                        .then(RealtyCommandSupport.wordArg("paymentDuration")
+                                .then(Commands.argument("minBid", DoubleArgumentType.doubleArg(0.01))
+                                        .then(Commands.argument("minStep", DoubleArgumentType.doubleArg(0.01))
+                                                .executes(ctx -> auctionCreate(ctx, null,
+                                                        RealtyCommandSupport.s(ctx, "bidDuration"),
+                                                        RealtyCommandSupport.s(ctx, "paymentDuration"),
+                                                        RealtyCommandSupport.d(ctx, "minBid"),
+                                                        RealtyCommandSupport.d(ctx, "minStep")))
+                                                .then(regionArg().executes(ctx -> auctionCreate(ctx,
+                                                        RealtyCommandSupport.s(ctx, "region"),
+                                                        RealtyCommandSupport.s(ctx, "bidDuration"),
+                                                        RealtyCommandSupport.s(ctx, "paymentDuration"),
+                                                        RealtyCommandSupport.d(ctx, "minBid"),
+                                                        RealtyCommandSupport.d(ctx, "minStep"))))))))
                 .then(Commands.literal("bid")
                         .then(Commands.argument("amount", DoubleArgumentType.doubleArg(0.01))
                                 .executes(ctx -> auctionBid(ctx, RealtyCommandSupport.d(ctx, "amount"), ""))
@@ -294,10 +316,12 @@ public final class RealtyCommands {
     private LiteralArgumentBuilder<CommandSourceStack> agentNode() {
         return Commands.literal("agent")
                 .then(Commands.literal("invite")
-                        .then(regionArg().then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
                                 .suggests(PLAYER_SUGGESTIONS)
-                                .executes(ctx -> agentInvite(ctx, RealtyCommandSupport.s(ctx, "region"),
-                                        RealtyCommandSupport.s(ctx, "player"))))))
+                                .executes(ctx -> agentInvite(ctx, RealtyCommandSupport.s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> agentInvite(ctx,
+                                        RealtyCommandSupport.s(ctx, "player"),
+                                        RealtyCommandSupport.s(ctx, "region"))))))
                 .then(Commands.literal("accept")
                         .executes(ctx -> agentAccept(ctx, null))
                         .then(regionArg().executes(ctx -> agentAccept(ctx, RealtyCommandSupport.s(ctx, "region")))))
@@ -305,15 +329,19 @@ public final class RealtyCommands {
                         .executes(ctx -> agentReject(ctx, null))
                         .then(regionArg().executes(ctx -> agentReject(ctx, RealtyCommandSupport.s(ctx, "region")))))
                 .then(Commands.literal("withdraw")
-                        .then(regionArg().then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
                                 .suggests(PLAYER_SUGGESTIONS)
-                                .executes(ctx -> agentWithdraw(ctx, RealtyCommandSupport.s(ctx, "region"),
-                                        RealtyCommandSupport.s(ctx, "player"))))))
+                                .executes(ctx -> agentWithdraw(ctx, RealtyCommandSupport.s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> agentWithdraw(ctx,
+                                        RealtyCommandSupport.s(ctx, "player"),
+                                        RealtyCommandSupport.s(ctx, "region"))))))
                 .then(Commands.literal("remove")
-                        .then(regionArg().then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("player", com.mojang.brigadier.arguments.StringArgumentType.word())
                                 .suggests(PLAYER_SUGGESTIONS)
-                                .executes(ctx -> agentRemove(ctx, RealtyCommandSupport.s(ctx, "region"),
-                                        RealtyCommandSupport.s(ctx, "player"))))));
+                                .executes(ctx -> agentRemove(ctx, RealtyCommandSupport.s(ctx, "player"), null))
+                                .then(regionArg().executes(ctx -> agentRemove(ctx,
+                                        RealtyCommandSupport.s(ctx, "player"),
+                                        RealtyCommandSupport.s(ctx, "region"))))));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -321,6 +349,9 @@ public final class RealtyCommands {
     // ---------------------------------------------------------------------------------------------
 
     private int help(CommandContext<CommandSourceStack> ctx) {
+        if (!Permissions.require(ctx.getSource(), "realty.command.help", "view Realty help")) {
+            return 0;
+        }
         sup.info(ctx.getSource(), MessageKeys.HELP_MAIN);
         if (admin(ctx.getSource())) {
             sup.info(ctx.getSource(), "help.admin-link");
@@ -330,11 +361,16 @@ public final class RealtyCommands {
 
     private static boolean admin(CommandSourceStack source) {
         return Permissions.isAdmin(source) || Permissions.has(source, "realty.command.reload")
-                || Permissions.has(source, "realty.command.create.freehold");
+                || Permissions.has(source, "realty.command.create.freehold")
+                || Permissions.has(source, "realty.command.create.leasehold")
+                || Permissions.has(source, "realty.command.delete");
     }
 
     private int helpCategory(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.help", "view Realty help")) {
+            return 0;
+        }
         String category = RealtyCommandSupport.s(ctx, "category").toLowerCase(Locale.ROOT);
         switch (category) {
             case "discovery" -> sup.info(source, "help.discovery");
@@ -359,7 +395,7 @@ public final class RealtyCommands {
     }
 
     private int version(CommandContext<CommandSourceStack> ctx) {
-        sup.plainInfo(ctx.getSource(), "Realty " + Realty.VERSION + " (NeoForge 21.1.268, Java 21)");
+        sup.plainInfo(ctx.getSource(), "Running Realty version " + Realty.VERSION);
         return 1;
     }
 
@@ -368,8 +404,16 @@ public final class RealtyCommands {
         if (!Permissions.require(source, "realty.command.reload", "reload Realty")) {
             return 0;
         }
-        String result = realty.reload();
-        sup.plainInfo(source, result);
+        realty.executors().dbExec().execute(() -> {
+            String result = realty.reload();
+            realty.mainThread().execute(() -> {
+                if (result != null && result.startsWith("Reload failed")) {
+                    sup.fail(source, MessageKeys.RELOAD_ERROR, Placeholder.unparsed("error", result));
+                } else {
+                    sup.info(source, MessageKeys.RELOAD_SUCCESS);
+                }
+            });
+        });
         return 1;
     }
 
@@ -379,6 +423,9 @@ public final class RealtyCommands {
 
     private int info(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.info", "view region info")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -387,173 +434,349 @@ public final class RealtyCommands {
         if (ref == null) {
             return 0;
         }
-        RealtyBackend.RegionInfo info = backend.getRegionInfo(ref.id(), ref.worldId());
-        RegionState state = backend.getRegionState(ref.id(), ref.worldId());
-        boolean registered = backend.isRegistered(ref.id(), ref.worldId());
-        sup.plainInfo(source, "=== Region '" + ref.id() + "' (world " + ref.level().dimension().location()
-                + ", id " + ref.worldId() + ") ===");
-        if (ref.bounds() != null) {
-            WorldGuardBridge.RegionBounds b = ref.bounds();
-            sup.plainInfo(source, "WorldGuard: (" + b.minX() + "," + b.minY() + "," + b.minZ() + ") to ("
-                    + b.maxX() + "," + b.maxY() + "," + b.maxZ() + "), priority " + b.priority()
-                    + (b.parentId() != null ? ", parent " + b.parentId() : ""));
-        }
-        if (!registered) {
-            sup.plainInfo(source, "Realty: not registered" + (state == null ? "" : " (state " + state + ")"));
-            return 1;
-        }
-        sup.plainInfo(source, "State: " + RealtyCommandSupport.stateName(state));
-        FreeholdContractEntity freehold = info.freehold();
-        if (freehold != null) {
-            sup.plainInfo(source, "Freehold: authority=" + realty.partyNames().display(freehold.authority())
-                    + ", titleHolder=" + (freehold.titleHolderParty() == null ? "none"
-                    : realty.partyNames().display(freehold.titleHolderParty()))
-                    + ", price=" + (freehold.price() == null ? "not for sale" : RealtyCommandSupport.fmt(freehold.price()))
-                    + ", acceptingOffers=" + freehold.acceptingOffers()
-                    + (info.lastSoldPrice() != null ? ", lastSold=" + RealtyCommandSupport.fmt(info.lastSoldPrice()) : ""));
-        }
-        LeaseholdContractEntity lease = info.leasehold();
-        if (lease != null) {
-            sup.plainInfo(source, "Leasehold: landlord=" + realty.partyNames().display(lease.landlord())
-                    + ", tenant=" + (lease.tenantId() == null ? "none" : realty.partyNames().playerName(lease.tenantId()))
-                    + ", price=" + RealtyCommandSupport.fmt(lease.price())
-                    + ", period=" + DurationFormatter.format(Duration.ofSeconds(lease.durationSeconds()))
-                    + ", acceptingTenants=" + lease.acceptingTenants());
-            sup.plainInfo(source, "Lease dates: start=" + RealtyCommandSupport.fmtTime(lease.startDate())
-                    + ", end=" + RealtyCommandSupport.fmtTime(lease.endDate())
-                    + ", extensions=" + (lease.maxExtensions() == null ? "unlimited"
-                    : (lease.currentMaxExtensions() == null ? 0 : lease.currentMaxExtensions()) + "/" + lease.maxExtensions())
-                    + (lease.terminationEffectiveDate() != null ? ", terminating "
-                    + RealtyCommandSupport.fmtTime(lease.terminationEffectiveDate()) + " by " + lease.terminatedByRole() : ""));
-        }
-        FreeholdContractAuctionEntity auction = info.auction();
-        if (auction != null) {
-            FreeholdContractBid highest = info.highestBid();
-            sup.plainInfo(source, "Auction: auctioneer=" + realty.partyNames().playerName(auction.auctioneerId())
-                    + ", minBid=" + RealtyCommandSupport.fmt(auction.minBid())
-                    + ", minStep=" + RealtyCommandSupport.fmt(auction.minStep())
-                    + ", highestBid=" + (highest == null ? "none"
-                    : RealtyCommandSupport.fmt(highest.bidAmount()) + " by " + realty.partyNames().display(highest.bidder())));
-        }
-        try {
-            List<String> tags = backend.getTagIdsByRegion(ref.id(), ref.worldId());
-            if (!tags.isEmpty()) {
-                sup.info(source, MessageKeys.INFO_TAGS, Placeholder.unparsed("tags", String.join(", ", tags)));
-            }
-            String levy = backend.chosenLevy(ref.id(), ref.worldId());
-            if (levy != null) {
-                sup.plainInfo(source, "Levy: " + levy);
-            }
-            List<RealtyBackend.FeeListing> fees = backend.listFees(ref.id(), ref.worldId());
-            if (!fees.isEmpty()) {
-                for (RealtyBackend.FeeListing fee : fees) {
-                    Party recipient = fee.recipient() != null ? fee.recipient() : (freehold == null ? null : freehold.authority());
-                    sup.info(source, fee.approved() ? MessageKeys.INFO_FEE_ENTRY : MessageKeys.INFO_FEE_ENTRY_PENDING,
-                            Placeholder.unparsed("source", fee.source()),
-                            Placeholder.unparsed("rate", fee.rate()),
-                            Placeholder.unparsed("side", fee.side().name().toLowerCase(Locale.ROOT)),
-                            Placeholder.unparsed("recipient", recipient == null ? "-" : realty.partyNames().display(recipient)));
+        WorldGuardBridge.Domain wgMembers = ref.bounds() == null ? null : WorldGuardBridge.members(ref.level(), ref.id());
+        Set<UUID> memberPlayers = wgMembers == null ? Set.of() : wgMembers.players();
+        Set<String> memberGroups = wgMembers == null ? Set.of() : wgMembers.groups();
+        realty.executors().dbExec().execute(() -> {
+            try {
+                RealtyBackend.RegionInfo info = backend.getRegionInfo(ref.id(), ref.worldId());
+                List<RealtyBackend.FeeListing> fees;
+                try {
+                    fees = backend.listFees(ref.id(), ref.worldId());
+                } catch (RuntimeException failure) {
+                    fees = List.of();
                 }
+                FreeholdContractEntity freehold = info.freehold();
+                LeaseholdContractEntity lease = info.leasehold();
+                boolean hasAuction = info.auction() != null;
+                TextComponent.Builder builder = Component.text();
+                builder.append(messages().messageFor(MessageKeys.INFO_HEADER,
+                        Placeholder.unparsed("region", ref.id())));
+                if (freehold == null && lease == null && !hasAuction) {
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_NO_CONTRACTS));
+                    Component message = builder.build();
+                    realty.mainThread().execute(() -> sup.info(source, message));
+                    return;
+                }
+                RealtyBackend.PlotAccessState access = backend.plotAccess(ref.id(), ref.worldId());
+                AccessNames accessNames = new AccessNames(realty.firmStaff(),
+                        accountId -> realty.partyNames().accountName(accountId));
+                List<String> shown = new ArrayList<>();
+                memberPlayers.stream().filter(player -> !access.recorded().contains(player))
+                        .map(realty.partyNames()::display).forEach(shown::add);
+                memberGroups.stream().map(PartyNames::group).forEach(shown::add);
+                access.entries().stream().map(accessNames::typed).forEach(shown::add);
+                String membersStr = shown.isEmpty() ? "None" : String.join(", ", shown);
+                if (freehold != null) {
+                    String titleHolder = freehold.titleHolderParty() == null ? "N/A"
+                            : realty.partyNames().display(freehold.titleHolderParty());
+                    String authority = realty.partyNames().display(freehold.authority());
+                    if (freehold.price() != null) {
+                        builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_FOR_SALE,
+                                Placeholder.unparsed("title_holder", titleHolder),
+                                Placeholder.unparsed("authority", authority),
+                                Placeholder.unparsed("price", CurrencyFormatter.format(freehold.price()))));
+                    } else {
+                        String lastSold = info.lastSoldPrice() != null
+                                ? CurrencyFormatter.format(info.lastSoldPrice()) : "N/A";
+                        builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_SOLD,
+                                Placeholder.unparsed("title_holder", titleHolder),
+                                Placeholder.unparsed("members", membersStr),
+                                Placeholder.unparsed("authority", authority),
+                                Placeholder.unparsed("last_sold_price", lastSold)));
+                    }
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_FEES,
+                            Placeholder.component("fees", feesOnSale(fees))));
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_AUCTION_ACTIVE,
+                            Placeholder.unparsed("has_auction", hasAuction ? "Yes" : "No")));
+                }
+                if (lease != null) {
+                    String tenant = lease.tenantId() != null
+                            ? realty.partyNames().display(lease.tenantId()) : "N/A";
+                    String extensions;
+                    if (lease.maxExtensions() != null) {
+                        extensions = (lease.currentMaxExtensions() == null ? 0 : lease.currentMaxExtensions())
+                                + "/" + lease.maxExtensions();
+                    } else {
+                        extensions = "unlimited";
+                    }
+                    SimpleDateFormat dateFormat = realty.config().settings().dateFormat();
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_LEASEHOLD,
+                            Placeholder.unparsed("landlord", realty.partyNames().display(lease.landlord())),
+                            Placeholder.unparsed("members", membersStr),
+                            Placeholder.unparsed("tenant", tenant),
+                            Placeholder.unparsed("price", CurrencyFormatter.format(lease.price())),
+                            Placeholder.unparsed("duration",
+                                    DurationFormatter.format(Duration.ofSeconds(lease.durationSeconds()))),
+                            Placeholder.unparsed("start_date", lease.startDate() != null
+                                    ? Deadlines.format(dateFormat, lease.startDate()) : "N/A"),
+                            Placeholder.unparsed("end_date", lease.endDate() != null
+                                    ? Deadlines.format(dateFormat, lease.endDate()) : "N/A"),
+                            Placeholder.unparsed("time_left", DurationFormatter.formatTimeLeft(lease.endDate())),
+                            Placeholder.unparsed("extensions", extensions)));
+                }
+                try {
+                    List<String> tagIds = backend.getTagIdsByRegion(ref.id(), ref.worldId());
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_TAGS,
+                            Placeholder.component("tags", buildTagsComponent(tagIds))));
+                } catch (RuntimeException failure) {
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.INFO_TAGS,
+                            Placeholder.component("tags", Component.text("None"))));
+                }
+                Component message = builder.build();
+                realty.mainThread().execute(() -> sup.info(source, message));
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.INFO_ERROR, failure));
             }
-        } catch (RuntimeException ignored) {
-            // extra info is best-effort
-        }
+        });
         return 1;
+    }
+
+    private Component feesOnSale(List<RealtyBackend.FeeListing> fees) {
+        if (fees.isEmpty()) {
+            return messages().messageFor(MessageKeys.INFO_FEES_NONE);
+        }
+        TextComponent.Builder builder = Component.text();
+        for (int i = 0; i < fees.size(); i++) {
+            RealtyBackend.FeeListing fee = fees.get(i);
+            if (i > 0) {
+                builder.append(Component.text(", "));
+            }
+            builder.append(messages().messageFor(
+                    fee.approved() ? MessageKeys.INFO_FEE_ENTRY : MessageKeys.INFO_FEE_ENTRY_PENDING,
+                    Placeholder.unparsed("source", fee.source()),
+                    Placeholder.unparsed("rate", fee.rate()),
+                    Placeholder.unparsed("side", fee.side().name().toLowerCase(Locale.ROOT))));
+        }
+        return builder.build();
+    }
+
+    private Component buildTagsComponent(List<String> tagIds) {
+        if (tagIds.isEmpty()) {
+            return Component.text("None");
+        }
+        TextComponent.Builder builder = Component.text();
+        for (int i = 0; i < tagIds.size(); i++) {
+            if (i > 0) {
+                builder.append(Component.text(", "));
+            }
+            String tagId = tagIds.get(i);
+            ConfigRegionTag configured = realty.config().realtyTags().get(tagId);
+            builder.append(configured != null ? configured.tagDisplayName() : Component.text(tagId));
+        }
+        return builder.build();
     }
 
     private int list(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.list", "list regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
-        ServerPlayer player = sup.player(source);
-        if (player == null) {
-            return 0;
-        }
-        RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs);
+        RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs, Set.of("--page", "--as"));
         String category = null;
+        String nameArg = null;
         int page = 1;
+        Integer pageFlag = opts.intValue("--page");
+        if (pageFlag != null) {
+            page = Math.max(1, pageFlag);
+        }
         for (String token : opts.positional) {
             String lower = token.toLowerCase(Locale.ROOT);
-            if (lower.equals("owned") || lower.equals("authority") || lower.equals("landlord") || lower.equals("rented")) {
+            if (category == null && (lower.equals("owned") || lower.equals("authority")
+                    || lower.equals("landlord") || lower.equals("rented"))) {
                 category = lower;
+                continue;
+            }
+            try {
+                int numeric = Integer.parseInt(token);
+                page = Math.max(1, numeric);
+                continue;
+            } catch (NumberFormatException ignored) {
+                // not a page number
+            }
+            if (nameArg == null) {
+                nameArg = unquote(token);
             } else {
-                try {
-                    page = Math.max(1, Integer.parseInt(token));
-                } catch (NumberFormatException ignored) {
-                    sup.plainFail(source, "Unknown list category '" + token + "'. Use owned, authority, landlord or rented.");
-                    return 0;
-                }
+                nameArg = nameArg + " " + unquote(token);
             }
         }
+        String asArg = opts.value("--as");
+        if (asArg != null) {
+            nameArg = asArg;
+        }
+        ServerPlayer player = source.getPlayer();
         Party target;
-        if (opts.value("--as") != null) {
-            target = sup.resolveParty(source, opts.value("--as"), PartyType.ALL);
+        String shownName;
+        String typedName = nameArg;
+        if (nameArg == null) {
+            if (player == null) {
+                sup.fail(source, MessageKeys.LIST_PLAYERS_ONLY);
+                return 0;
+            }
+            target = Party.personal(player.getUUID());
+            shownName = player.getName().getString();
+        } else if (player != null && nameArg.equalsIgnoreCase(player.getName().getString())
+                && !nameArg.contains(":")) {
+            target = Party.personal(player.getUUID());
+            shownName = player.getName().getString();
+        } else {
+            target = sup.resolveParty(source, nameArg, PartyType.ALL);
             if (target == null) {
                 return 0;
             }
-            ActorContext actor = realty.actors().of(player.getUUID(), Permissions.has(source, "realty.command.list.others"),
-                    List.of(target));
-            if (!actor.mayManage(target)) {
-                sup.fail(source, MessageKeys.COMMON_NO_PERMISSION);
-                return 0;
+            if (player != null && target instanceof Party.Personal personal
+                    && personal.playerUuid().equals(player.getUUID())) {
+                shownName = player.getName().getString();
+            } else {
+                shownName = realty.partyNames().display(target);
             }
-        } else {
-            target = Party.personal(player.getUUID());
         }
-        final Party finalTarget = target;
+        return listRegions(source, backend, target, shownName, typedName, category, page);
+    }
+
+    private static String unquote(String token) {
+        if (token.length() >= 2 && ((token.startsWith("\"") && token.endsWith("\""))
+                || (token.startsWith("'") && token.endsWith("'")))) {
+            return token.substring(1, token.length() - 1);
+        }
+        return token;
+    }
+
+    private int listRegions(CommandSourceStack source, RealtyBackend backend, Party target, String shownName,
+                            @Nullable String typedName, @Nullable String category, int page) {
+        final int limit = 10;
+        final int offset = (page - 1) * limit;
         final String finalCategory = category;
-        final int finalPage = page;
-        int limit = 10;
-        int offset = (finalPage - 1) * limit;
         realty.executors().dbExec().execute(() -> {
             try {
-                List<String> lines = new ArrayList<>();
-                String header;
                 if (finalCategory == null) {
-                    RealtyBackend.ListResult result = backend.listRegions(finalTarget, limit, offset);
-                    header = "Your regions: owned=" + result.ownedCount() + ", authority=" + result.authorityCount()
-                            + ", landlord=" + result.landlordCount() + ", rented=" + result.rentedCount()
-                            + " (page " + finalPage + ")";
-                    List<RealtyRegionEntity> shown = new ArrayList<>();
-                    shown.addAll(result.owned());
-                    shown.addAll(result.authority());
-                    shown.addAll(result.landlord());
-                    shown.addAll(result.rented());
-                    for (RealtyRegionEntity region : shown) {
-                        lines.add(describeRegion(backend, region));
+                    RealtyBackend.ListResult result = backend.listRegions(target, limit, offset);
+                    int totalCount = result.totalCount();
+                    if (totalCount == 0) {
+                        Component message = messages().messageFor(MessageKeys.LIST_NO_REGIONS,
+                                Placeholder.unparsed("player", shownName));
+                        realty.mainThread().execute(() -> sup.info(source, message));
+                        return;
                     }
+                    int totalPages = (totalCount + limit - 1) / limit;
+                    if (page > totalPages) {
+                        Component message = messages().messageFor(MessageKeys.LIST_INVALID_PAGE,
+                                Placeholder.unparsed("page", String.valueOf(page)),
+                                Placeholder.unparsed("total", String.valueOf(totalPages)));
+                        realty.mainThread().execute(() -> sup.fail(source, message));
+                        return;
+                    }
+                    TextComponent.Builder builder = Component.text();
+                    builder.append(messages().messageFor(MessageKeys.LIST_HEADER,
+                            Placeholder.unparsed("player", shownName)));
+                    appendListCategory(builder, backend, "owned", MessageKeys.LIST_LABEL_OWNED, result.owned(), false);
+                    appendListCategory(builder, backend, "authority", MessageKeys.LIST_LABEL_AUTHORITY, result.authority(), false);
+                    appendListCategory(builder, backend, "landlord", MessageKeys.LIST_LABEL_LANDLORD, result.landlord(), false);
+                    appendListCategory(builder, backend, "rented", MessageKeys.LIST_LABEL_RENTED, result.rented(), true);
+                    appendListFooter(builder, typedName, null, page, totalPages);
+                    Component message = builder.build();
+                    realty.mainThread().execute(() -> sup.info(source, message));
                 } else {
                     RealtyBackend.SingleCategoryResult result = switch (finalCategory) {
-                        case "owned" -> backend.listOwnedRegions(finalTarget, limit, offset);
-                        case "authority" -> backend.listAuthorityRegions(finalTarget, limit, offset);
-                        case "landlord" -> backend.listLandlordRegions(finalTarget, limit, offset);
-                        case "rented" -> backend.listRentedRegions(finalTarget, limit, offset);
+                        case "owned" -> backend.listOwnedRegions(target, limit, offset);
+                        case "authority" -> backend.listAuthorityRegions(target, limit, offset);
+                        case "landlord" -> backend.listLandlordRegions(target, limit, offset);
+                        case "rented" -> backend.listRentedRegions(target, limit, offset);
                         default -> null;
                     };
                     if (result == null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, "Unknown list category."));
+                        realty.mainThread().execute(() -> sup.fail(source, MessageKeys.COMMON_ERROR,
+                                Placeholder.unparsed("error", "Unknown list category '" + finalCategory + "'.")));
                         return;
                     }
-                    header = "Regions (" + finalCategory + "): total " + result.totalCount() + ", page " + finalPage;
-                    for (RealtyRegionEntity region : result.regions()) {
-                        lines.add(describeRegion(backend, region));
+                    int totalCount = result.totalCount();
+                    if (totalCount == 0) {
+                        Component message = messages().messageFor(MessageKeys.LIST_NO_REGIONS,
+                                Placeholder.unparsed("player", shownName));
+                        realty.mainThread().execute(() -> sup.info(source, message));
+                        return;
                     }
+                    int totalPages = (totalCount + limit - 1) / limit;
+                    if (page > totalPages) {
+                        Component message = messages().messageFor(MessageKeys.LIST_INVALID_PAGE,
+                                Placeholder.unparsed("page", String.valueOf(page)),
+                                Placeholder.unparsed("total", String.valueOf(totalPages)));
+                        realty.mainThread().execute(() -> sup.fail(source, message));
+                        return;
+                    }
+                    String labelKey = switch (finalCategory) {
+                        case "owned" -> MessageKeys.LIST_LABEL_OWNED;
+                        case "authority" -> MessageKeys.LIST_LABEL_AUTHORITY;
+                        case "landlord" -> MessageKeys.LIST_LABEL_LANDLORD;
+                        default -> MessageKeys.LIST_LABEL_RENTED;
+                    };
+                    TextComponent.Builder builder = Component.text();
+                    builder.append(messages().messageFor(MessageKeys.LIST_HEADER,
+                            Placeholder.unparsed("player", shownName)));
+                    appendListCategory(builder, backend, finalCategory, labelKey, result.regions(),
+                            finalCategory.equals("rented"));
+                    appendListFooter(builder, typedName, finalCategory, page, totalPages);
+                    Component message = builder.build();
+                    realty.mainThread().execute(() -> sup.info(source, message));
                 }
-                String finalHeader = header;
-                realty.mainThread().execute(() -> {
-                    sup.plainInfo(source, finalHeader);
-                    if (lines.isEmpty()) {
-                        sup.plainInfo(source, "No regions to show on this page.");
-                    }
-                    lines.forEach(line -> sup.plainInfo(source, line));
-                });
-            } catch (RuntimeException failure) {
+            } catch (Throwable failure) {
                 realty.mainThread().execute(() -> sup.failError(source, MessageKeys.LIST_ERROR, failure));
             }
         });
         return 1;
+    }
+
+    private void appendListCategory(TextComponent.Builder builder, RealtyBackend backend, String category,
+                                    String labelKey, List<RealtyRegionEntity> regions, boolean rented) {
+        if (regions.isEmpty()) {
+            return;
+        }
+        builder.appendNewline().append(messages().messageFor(MessageKeys.LIST_CATEGORY,
+                Placeholder.component("label", messages().messageFor(labelKey))));
+        for (RealtyRegionEntity region : regions) {
+            if (rented) {
+                LeaseholdContractEntity lease = backend.getLeaseholdContract(
+                        region.worldGuardRegionId(), region.worldId());
+                String timeLeft = DurationFormatter.formatTimeLeft(lease != null ? lease.endDate() : null);
+                builder.appendNewline().append(messages().messageFor(MessageKeys.LIST_RENTED_ENTRY,
+                        Placeholder.unparsed("region", region.worldGuardRegionId()),
+                        Placeholder.unparsed("time_left", timeLeft)));
+            } else {
+                builder.appendNewline().append(messages().messageFor(MessageKeys.LIST_ENTRY,
+                        Placeholder.unparsed("region", region.worldGuardRegionId())));
+            }
+        }
+    }
+
+    private void appendListFooter(TextComponent.Builder builder, @Nullable String name, @Nullable String category,
+                                  int page, int totalPages) {
+        Component previous = page > 1
+                ? messages().commandLink(MessageKeys.LIST_PREVIOUS, listPageCommand(name, category, page - 1))
+                : Component.empty();
+        Component next = page < totalPages
+                ? messages().commandLink(MessageKeys.LIST_NEXT, listPageCommand(name, category, page + 1))
+                : Component.empty();
+        builder.appendNewline().append(messages().messageFor(MessageKeys.LIST_FOOTER,
+                Placeholder.unparsed("page", String.valueOf(page)),
+                Placeholder.unparsed("total", String.valueOf(totalPages)),
+                Placeholder.component("previous", previous),
+                Placeholder.component("next", next)));
+    }
+
+    private static String listPageCommand(@Nullable String name, @Nullable String category, int targetPage) {
+        StringBuilder command = new StringBuilder("/realty list");
+        if (category != null) {
+            command.append(' ').append(category);
+        }
+        if (name != null) {
+            command.append(' ').append(name);
+        }
+        command.append(" --page ").append(targetPage);
+        return command.toString();
     }
 
     private String describeRegion(RealtyBackend backend, RealtyRegionEntity region) {
@@ -573,19 +796,25 @@ public final class RealtyCommands {
     }
 
     private int searchHelp(CommandContext<CommandSourceStack> ctx) {
+        if (!Permissions.require(ctx.getSource(), "realty.command.search", "search regions")) {
+            return 0;
+        }
         sup.plainInfo(ctx.getSource(), "Usage: /realty search <query>  or  /realty search results [--freehold] [--leasehold] [--tags a,b] [--exclude-tags c] [--min-price n] [--max-price n] [--occupancy IGNORE|OCCUPIED|UNOCCUPIED] [--page n]");
         return 1;
     }
 
     private int search(CommandContext<CommandSourceStack> ctx, String query) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.search", "search regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         String needle = query.trim().toLowerCase(Locale.ROOT);
         if (needle.isEmpty()) {
-            sup.plainFail(source, "Provide a search query.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Provide a search query."));
             return 0;
         }
         int shown = 0;
@@ -606,42 +835,27 @@ public final class RealtyCommands {
             }
         }
         if (shown == 0) {
-            sup.plainInfo(source, "No registered regions match '" + query.trim() + "'.");
+            sup.info(source, MessageKeys.SEARCH_NO_RESULTS);
         }
         return 1;
     }
 
     private int searchResults(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.search", "search regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs, Set.of("--tags", "--exclude-tags",
                 "--min-price", "--max-price", "--occupancy", "--page"));
-        boolean includeFreehold = opts.positional.contains("--freehold");
-        boolean includeLeasehold = opts.positional.contains("--leasehold");
-        // flags handled as positional booleans
-        if (!includeFreehold && !includeLeasehold) {
-            includeFreehold = true;
-            includeLeasehold = true;
-        }
-        // Re-parse tokens for boolean flags because opts treats unknown --flags as positional
         List<String> tokens = RealtyCommandSupport.tokenize(rawArgs);
-        for (String token : tokens) {
-            if (token.equals("--freehold")) {
-                includeFreehold = true;
-            } else if (token.equals("--leasehold")) {
-                includeLeasehold = true;
-            }
-        }
-        if (!tokens.contains("--freehold") && !tokens.contains("--leasehold")) {
-            includeFreehold = true;
-            includeLeasehold = true;
-        } else {
-            includeFreehold = tokens.contains("--freehold");
-            includeLeasehold = tokens.contains("--leasehold");
-        }
+        boolean hasFreehold = tokens.contains("--freehold");
+        boolean hasLeasehold = tokens.contains("--leasehold");
+        boolean includeFreehold = hasFreehold || !hasLeasehold;
+        boolean includeLeasehold = hasLeasehold || !hasFreehold;
         List<String> tags = splitCsv(opts.value("--tags"));
         List<String> excluded = splitCsv(opts.value("--exclude-tags"));
         double minPrice = opts.doubleValue("--min-price") == null ? 0 : opts.doubleValue("--min-price");
@@ -652,7 +866,9 @@ public final class RealtyCommands {
             try {
                 occupancy = OccupancyFilter.valueOf(occupancyRaw.toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException ignored) {
-                sup.plainFail(source, "Invalid occupancy '" + occupancyRaw + "'. Use IGNORE, OCCUPIED or UNOCCUPIED.");
+                sup.fail(source, MessageKeys.COMMON_ERROR,
+                        Placeholder.unparsed("error", "Invalid occupancy '" + occupancyRaw
+                                + "'. Use IGNORE, OCCUPIED or UNOCCUPIED."));
                 return 0;
             }
         }
@@ -666,34 +882,81 @@ public final class RealtyCommands {
             try (SqlSessionWrapper session = realty.database().openSession(true)) {
                 int total = session.searchMapper().searchCount(fFreehold, fLeasehold, false, null,
                         tags, excluded, false, minPrice, maxPrice, fOccupancy);
+                if (total == 0) {
+                    Component message = messages().messageFor(MessageKeys.SEARCH_NO_RESULTS);
+                    realty.mainThread().execute(() -> sup.info(source, message));
+                    return;
+                }
+                int totalPages = (total + limit - 1) / limit;
+                if (page > totalPages) {
+                    Component message = messages().messageFor(MessageKeys.SEARCH_INVALID_PAGE,
+                            Placeholder.unparsed("page", String.valueOf(page)),
+                            Placeholder.unparsed("total", String.valueOf(totalPages)));
+                    realty.mainThread().execute(() -> sup.fail(source, message));
+                    return;
+                }
                 List<SearchResultEntity> results = session.searchMapper().search(fFreehold, fLeasehold, false, null,
                         tags, excluded, false, minPrice, maxPrice, fOccupancy, SearchSort.PRICE_DESC, limit, offset);
-                realty.mainThread().execute(() -> {
-                    if (total == 0) {
-                        sup.info(source, MessageKeys.SEARCH_NO_RESULTS);
-                        return;
-                    }
-                    if (offset >= total) {
-                        sup.info(source, MessageKeys.SEARCH_INVALID_PAGE,
-                                Placeholder.unparsed("page", String.valueOf(page)),
-                                Placeholder.unparsed("total", String.valueOf((total + limit - 1) / limit)));
-                        return;
-                    }
-                    sup.info(source, MessageKeys.SEARCH_HEADER, Placeholder.unparsed("count", String.valueOf(total)));
-                    for (SearchResultEntity result : results) {
-                        sup.info(source, MessageKeys.SEARCH_ENTRY,
-                                Placeholder.unparsed("region", result.worldGuardRegionId()),
-                                Placeholder.unparsed("type", result.contractType()),
-                                Placeholder.unparsed("price", result.price() == null ? "-" : RealtyCommandSupport.fmt(result.price())));
-                    }
-                    int pages = (total + limit - 1) / limit;
-                    sup.plainInfo(source, "Page " + page + " of " + pages);
-                });
-            } catch (RuntimeException failure) {
+                TextComponent.Builder builder = Component.text();
+                builder.append(messages().messageFor(MessageKeys.SEARCH_HEADER,
+                        Placeholder.unparsed("count", String.valueOf(total))));
+                for (SearchResultEntity result : results) {
+                    String typeLabel = "freehold".equals(result.contractType()) ? "Freehold" : "Leasehold";
+                    String priceLabel = result.price() == null ? "-" : CurrencyFormatter.format(result.price());
+                    builder.appendNewline().append(messages().messageFor(MessageKeys.SEARCH_ENTRY,
+                            Placeholder.unparsed("region", result.worldGuardRegionId()),
+                            Placeholder.unparsed("type", typeLabel),
+                            Placeholder.unparsed("price", priceLabel)));
+                }
+                Component previous = page > 1
+                        ? messages().commandLink(MessageKeys.SEARCH_PREVIOUS, searchPageCommand(fFreehold, fLeasehold,
+                        tags, excluded, minPrice, maxPrice, fOccupancy, page - 1))
+                        : Component.empty();
+                Component next = page < totalPages
+                        ? messages().commandLink(MessageKeys.SEARCH_NEXT, searchPageCommand(fFreehold, fLeasehold,
+                        tags, excluded, minPrice, maxPrice, fOccupancy, page + 1))
+                        : Component.empty();
+                builder.appendNewline().append(messages().messageFor(MessageKeys.SEARCH_FOOTER,
+                        Placeholder.unparsed("page", String.valueOf(page)),
+                        Placeholder.unparsed("total", String.valueOf(totalPages)),
+                        Placeholder.component("previous", previous),
+                        Placeholder.component("next", next)));
+                Component message = builder.build();
+                realty.mainThread().execute(() -> sup.info(source, message));
+            } catch (Throwable failure) {
                 realty.mainThread().execute(() -> sup.failError(source, MessageKeys.SEARCH_ERROR, failure));
             }
         });
         return 1;
+    }
+
+    private static String searchPageCommand(boolean includeFreehold, boolean includeLeasehold,
+                                            @Nullable List<String> tags, @Nullable List<String> excluded,
+                                            double minPrice, double maxPrice, OccupancyFilter occupancy,
+                                            int targetPage) {
+        StringBuilder command = new StringBuilder("/realty search results");
+        if (includeFreehold && !includeLeasehold) {
+            command.append(" --freehold");
+        } else if (includeLeasehold && !includeFreehold) {
+            command.append(" --leasehold");
+        }
+        if (tags != null) {
+            command.append(" --tags ").append(String.join(",", tags));
+        }
+        if (excluded != null) {
+            command.append(" --exclude-tags ").append(String.join(",", excluded));
+        }
+        if (minPrice > 0) {
+            command.append(" --min-price ").append(CurrencyFormatter.format(minPrice).replace(",", ""));
+        }
+        if (maxPrice < Double.MAX_VALUE) {
+            command.append(" --max-price ").append(CurrencyFormatter.format(maxPrice).replace(",", ""));
+        }
+        if (occupancy != OccupancyFilter.UNOCCUPIED) {
+            command.append(" --occupancy ").append(occupancy.name());
+        }
+        command.append(" --page ").append(targetPage);
+        return command.toString();
     }
 
     private static @Nullable List<String> splitCsv(@Nullable String raw) {
@@ -710,46 +973,174 @@ public final class RealtyCommands {
         return out.isEmpty() ? null : out;
     }
 
-    private int history(CommandContext<CommandSourceStack> ctx, String regionArg, int page) {
+    private int history(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.history", "view region history")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
+        }
+        RealtyCommandSupport.Opts opts = RealtyCommandSupport.opts(rawArgs,
+                Set.of("--event", "--time", "--player", "--page"));
+        String regionArg = null;
+        int page = 1;
+        Integer pageFlag = opts.intValue("--page");
+        if (pageFlag != null) {
+            page = Math.max(1, pageFlag);
+        }
+        for (String token : opts.positional) {
+            if (regionArg == null) {
+                regionArg = token;
+                continue;
+            }
+            try {
+                page = Math.max(1, Integer.parseInt(token));
+            } catch (NumberFormatException ignored) {
+                // ignore trailing junk
+            }
         }
         RegionOps.RegionRef ref = sup.resolveRegion(source, regionArg, false);
         if (ref == null) {
             return 0;
         }
-        int limit = 10;
-        int safePage = Math.max(1, page);
-        RealtyBackend.HistoryResult result = backend.searchHistory(ref.id(), ref.worldId(), null, null, null,
-                limit, (safePage - 1) * limit);
-        if (result.entries().isEmpty()) {
-            sup.plainInfo(source, "No history for region '" + ref.id() + "'"
-                    + (result.totalCount() > 0 ? " on page " + safePage + " (total " + result.totalCount() + ")" : "") + ".");
-            return 1;
-        }
-        sup.plainInfo(source, "History for '" + ref.id() + "' (total " + result.totalCount() + ", page " + safePage + ")");
-        for (HistoryEntry entry : result.entries()) {
-            if (entry instanceof HistoryEntry.Freehold freehold) {
-                sup.plainInfo(source, "- " + RealtyCommandSupport.fmtTime(freehold.eventTime()) + " " + freehold.eventType()
-                        + " buyer=" + (freehold.buyer() == null ? "-" : realty.partyNames().display(freehold.buyer()))
-                        + " price=" + RealtyCommandSupport.fmt(freehold.price())
-                        + " authority=" + realty.partyNames().display(freehold.authority()));
-            } else if (entry instanceof HistoryEntry.Leasehold leasehold) {
-                sup.plainInfo(source, "- " + RealtyCommandSupport.fmtTime(leasehold.eventTime()) + " " + leasehold.eventType()
-                        + " tenant=" + (leasehold.tenantId() == null ? "-" : realty.partyNames().playerName(leasehold.tenantId()))
-                        + " price=" + (leasehold.price() == null ? "-" : RealtyCommandSupport.fmt(leasehold.price()))
-                        + " duration=" + (leasehold.durationSeconds() == null ? "-"
-                        : DurationFormatter.format(Duration.ofSeconds(leasehold.durationSeconds())))
-                        + " landlord=" + realty.partyNames().display(leasehold.landlord()));
-            } else if (entry instanceof HistoryEntry.Agent agent) {
-                sup.plainInfo(source, "- " + RealtyCommandSupport.fmtTime(agent.eventTime()) + " " + agent.eventType()
-                        + " agent=" + realty.partyNames().playerName(agent.agentId())
-                        + " actor=" + realty.partyNames().playerName(agent.actorId()));
+        String eventTypeStr = null;
+        String eventRaw = opts.value("--event");
+        if (eventRaw != null) {
+            try {
+                eventTypeStr = io.github.md5sha256.realty.api.HistoryEventType
+                        .valueOf(eventRaw.toUpperCase(Locale.ROOT)).name();
+            } catch (IllegalArgumentException failure) {
+                sup.fail(source, MessageKeys.COMMON_ERROR,
+                        Placeholder.unparsed("error", "Unknown event type '" + eventRaw + "'."));
+                return 0;
             }
         }
+        java.time.Duration timeDuration = null;
+        String timeRaw = opts.value("--time");
+        if (timeRaw != null) {
+            try {
+                timeDuration = java.time.Duration.ofSeconds(RealtyCommandSupport.parseDurationSeconds(timeRaw));
+            } catch (IllegalArgumentException failure) {
+                sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", failure.getMessage()));
+                return 0;
+            }
+        }
+        UUID playerId = null;
+        String playerRaw = opts.value("--player");
+        if (playerRaw != null) {
+            playerId = realty.partyNames().findPlayer(playerRaw);
+            if (playerId == null) {
+                sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", playerRaw));
+                return 0;
+            }
+        }
+        LocalDateTime since = timeDuration != null ? LocalDateTime.now().minus(timeDuration) : null;
+        final String finalEventType = eventTypeStr;
+        final UUID finalPlayerId = playerId;
+        final int finalPage = page;
+        final java.time.Duration finalTimeDuration = timeDuration;
+        int limit = 10;
+        int offset = (finalPage - 1) * limit;
+        realty.executors().dbExec().execute(() -> {
+            try {
+                RealtyBackend.HistoryResult result = backend.searchHistory(ref.id(), ref.worldId(), finalEventType,
+                        since, finalPlayerId, limit, offset);
+                int totalCount = result.totalCount();
+                if (totalCount == 0) {
+                    Component message = messages().messageFor(MessageKeys.HISTORY_NO_RESULTS,
+                            Placeholder.unparsed("region", ref.id()));
+                    realty.mainThread().execute(() -> sup.info(source, message));
+                    return;
+                }
+                int totalPages = (totalCount + limit - 1) / limit;
+                if (finalPage > totalPages) {
+                    Component message = messages().messageFor(MessageKeys.HISTORY_INVALID_PAGE,
+                            Placeholder.unparsed("page", String.valueOf(finalPage)),
+                            Placeholder.unparsed("total", String.valueOf(totalPages)));
+                    realty.mainThread().execute(() -> sup.fail(source, message));
+                    return;
+                }
+                SimpleDateFormat dateFormat = realty.config().settings().dateFormat();
+                TextComponent.Builder builder = Component.text();
+                builder.append(messages().messageFor(MessageKeys.HISTORY_HEADER,
+                        Placeholder.unparsed("region", ref.id())));
+                for (HistoryEntry entry : result.entries()) {
+                    builder.appendNewline();
+                    if (entry instanceof HistoryEntry.Freehold freehold) {
+                        String key = historyEventKey(freehold.eventType(), false);
+                        builder.append(messages().messageFor(key,
+                                Placeholder.unparsed("time", Deadlines.format(dateFormat, freehold.eventTime())),
+                                Placeholder.unparsed("buyer", freehold.buyer() != null
+                                        ? realty.partyNames().display(freehold.buyer()) : "N/A"),
+                                Placeholder.unparsed("authority", realty.partyNames().display(freehold.authority())),
+                                Placeholder.unparsed("price", CurrencyFormatter.format(freehold.price()))));
+                    } else if (entry instanceof HistoryEntry.Agent agent) {
+                        String key = historyEventKey(agent.eventType(), false);
+                        builder.append(messages().messageFor(key,
+                                Placeholder.unparsed("time", Deadlines.format(dateFormat, agent.eventTime())),
+                                Placeholder.unparsed("agent", realty.partyNames().display(agent.agentId())),
+                                Placeholder.unparsed("actor", realty.partyNames().display(agent.actorId()))));
+                    } else if (entry instanceof HistoryEntry.Leasehold lease) {
+                        String key = historyEventKey(lease.eventType(), true);
+                        builder.append(messages().messageFor(key,
+                                Placeholder.unparsed("time", Deadlines.format(dateFormat, lease.eventTime())),
+                                Placeholder.unparsed("tenant", lease.tenantId() != null
+                                        ? realty.partyNames().display(lease.tenantId()) : "N/A"),
+                                Placeholder.unparsed("landlord", realty.partyNames().display(lease.landlord())),
+                                Placeholder.unparsed("price", lease.price() != null
+                                        ? CurrencyFormatter.format(lease.price()) : "N/A"),
+                                Placeholder.component("changes", io.github.md5sha256.realty.command.util.LeaseholdChangeSummary
+                                        .render(messages(), lease.price(), lease.durationSeconds(),
+                                                lease.extensionsRemaining()))));
+                    }
+                }
+                Component previous = finalPage > 1
+                        ? messages().commandLink(MessageKeys.HISTORY_PREVIOUS, historyPageCommand(ref.id(),
+                        finalEventType, finalTimeDuration, finalPlayerId, finalPage - 1))
+                        : Component.empty();
+                Component next = finalPage < totalPages
+                        ? messages().commandLink(MessageKeys.HISTORY_NEXT, historyPageCommand(ref.id(),
+                        finalEventType, finalTimeDuration, finalPlayerId, finalPage + 1))
+                        : Component.empty();
+                builder.appendNewline().append(messages().messageFor(MessageKeys.HISTORY_FOOTER,
+                        Placeholder.unparsed("page", String.valueOf(finalPage)),
+                        Placeholder.unparsed("total", String.valueOf(totalPages)),
+                        Placeholder.component("previous", previous),
+                        Placeholder.component("next", next)));
+                Component message = builder.build();
+                realty.mainThread().execute(() -> sup.info(source, message));
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.HISTORY_ERROR, failure));
+            }
+        });
         return 1;
+    }
+
+    private static String historyEventKey(String eventType, boolean leasehold) {
+        if ("SET_PRICE".equals(eventType)) {
+            return leasehold ? MessageKeys.HISTORY_EVENT_SET_PRICE_LEASEHOLD
+                    : MessageKeys.HISTORY_EVENT_SET_PRICE_FREEHOLD;
+        }
+        return "history.event." + eventType.toLowerCase(Locale.ROOT).replace('_', '-');
+    }
+
+    private static String historyPageCommand(String regionId, @Nullable String eventType,
+                                             @Nullable java.time.Duration timeDuration, @Nullable UUID playerId,
+                                             int targetPage) {
+        StringBuilder command = new StringBuilder("/realty history ").append(regionId);
+        if (eventType != null) {
+            command.append(" --event ").append(eventType);
+        }
+        if (timeDuration != null) {
+            command.append(" --time ").append(DurationFormatter.formatCompact(timeDuration));
+        }
+        if (playerId != null) {
+            command.append(" --player ").append(playerId);
+        }
+        command.append(" --page ").append(targetPage);
+        return command.toString();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -771,7 +1162,7 @@ public final class RealtyCommands {
             return 0;
         }
         if (!RegionOps.worldGuardAvailable()) {
-            sup.plainFail(source, "WorldGuard is not installed; cannot create or register regions.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "WorldGuard is not installed; cannot create or register regions."));
             return 0;
         }
         if (!WorldGuardBridge.isValidId(id)) {
@@ -798,7 +1189,7 @@ public final class RealtyCommands {
             }
         }
         if (price != null && price <= 0) {
-            sup.plainFail(source, "Price must be positive.");
+            sup.fail(source, MessageKeys.CREATE_ERROR, Placeholder.unparsed("error", "Price must be positive."));
             return 0;
         }
         DefaultParties defaults = realty.defaultParties();
@@ -901,7 +1292,7 @@ public final class RealtyCommands {
             return 0;
         }
         if (!RegionOps.worldGuardAvailable()) {
-            sup.plainFail(source, "WorldGuard is not installed; cannot create or register regions.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "WorldGuard is not installed; cannot create or register regions."));
             return 0;
         }
         if (!WorldGuardBridge.isValidId(id)) {
@@ -1132,6 +1523,9 @@ public final class RealtyCommands {
 
     private int transferTitleHolder(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.transfer", "transfer regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1208,13 +1602,16 @@ public final class RealtyCommands {
 
     private int buy(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.buy", "buy regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.plainFail(source, "Treasury's economy API is not available.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1237,7 +1634,14 @@ public final class RealtyCommands {
                 if (asArg != null) {
                     PartyResolverHolder resolved = resolvePartyForAsync(asArg, playerId);
                     if (resolved.error != null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, resolved.error));
+                        realty.mainThread().execute(() -> {
+                        if (resolved.refusal != null) {
+                            sup.sendRefusal(source, resolved.refusal);
+                        } else {
+                            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error",
+                                    resolved.error == null ? "Could not resolve party." : resolved.error));
+                        }
+                    });
                         return;
                     }
                     buyer = resolved.party;
@@ -1319,36 +1723,32 @@ public final class RealtyCommands {
         return 1;
     }
 
-    private record PartyResolverHolder(@Nullable Party party, @Nullable String typed, @Nullable String error) {
+    private record PartyResolverHolder(@Nullable Party party, @Nullable String typed,
+                                       @Nullable io.github.md5sha256.realty.party.PartyRefusal refusal,
+                                       @Nullable String error) {
     }
 
-    /** Resolves a party off the server thread and returns a refusal sentence rather than sending it. */
+    /** Resolves a party off the server thread and returns a refusal rather than sending it. */
     private PartyResolverHolder resolvePartyForAsync(String raw, @Nullable UUID sender) {
         var resolver = realty.partyResolver();
         if (resolver == null) {
-            return new PartyResolverHolder(null, null, "Party resolution is not ready yet.");
+            return new PartyResolverHolder(null, null, null, "Party resolution is not ready yet.");
         }
         var parsed = io.github.md5sha256.realty.party.PartyName.parse(raw);
         if (parsed instanceof io.github.md5sha256.realty.party.PartyRefusal refusal) {
-            return new PartyResolverHolder(null, null, describeRefusal(refusal));
+            return new PartyResolverHolder(null, null, refusal, null);
         }
         if (!(parsed instanceof io.github.md5sha256.realty.party.PartyName name)) {
-            return new PartyResolverHolder(null, null, "Invalid party name '" + raw + "'.");
+            return new PartyResolverHolder(null, null, null, "Invalid party name '" + raw + "'.");
         }
         var resolution = resolver.resolve(name, PartyType.ALL, sender);
         if (resolution instanceof io.github.md5sha256.realty.party.PartyResolver.Resolution.Resolved resolved) {
-            return new PartyResolverHolder(resolved.party(), resolved.name().typed(), null);
+            return new PartyResolverHolder(resolved.party(), resolved.name().typed(), null, null);
         }
         if (resolution instanceof io.github.md5sha256.realty.party.PartyRefusal refusal) {
-            return new PartyResolverHolder(null, null, describeRefusal(refusal));
+            return new PartyResolverHolder(null, null, refusal, null);
         }
-        return new PartyResolverHolder(null, null, "Could not resolve party '" + raw + "'.");
-    }
-
-    private String describeRefusal(io.github.md5sha256.realty.party.PartyRefusal refusal) {
-        StringBuilder text = new StringBuilder(refusal.messageKey()).append(": ").append(refusal.name());
-        refusal.placeholders().forEach((k, v) -> text.append(" ").append(k).append("=").append(v));
-        return text.toString();
+        return new PartyResolverHolder(null, null, null, "Could not resolve party '" + raw + "'.");
     }
 
     private void completeBuy(CommandSourceStack source, ServerPlayer player, RealtyBackend backend,
@@ -1424,13 +1824,16 @@ public final class RealtyCommands {
 
     private int rent(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.rent", "rent regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.plainFail(source, "Treasury's economy API is not available.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1502,13 +1905,16 @@ public final class RealtyCommands {
 
     private int unrent(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.unrent", "unrent regions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.plainFail(source, "Treasury's economy API is not available.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1567,13 +1973,16 @@ public final class RealtyCommands {
 
     private int extend(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.extend", "extend leases")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.plainFail(source, "Treasury's economy API is not available.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -1642,6 +2051,9 @@ public final class RealtyCommands {
 
     private int offerSend(CommandContext<CommandSourceStack> ctx, double price, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.send", "send offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1663,7 +2075,14 @@ public final class RealtyCommands {
                 if (opts.value("--as") != null) {
                     PartyResolverHolder resolved = resolvePartyForAsync(opts.value("--as"), playerId);
                     if (resolved.error != null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, resolved.error));
+                        realty.mainThread().execute(() -> {
+                        if (resolved.refusal != null) {
+                            sup.sendRefusal(source, resolved.refusal);
+                        } else {
+                            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error",
+                                    resolved.error == null ? "Could not resolve party." : resolved.error));
+                        }
+                    });
                         return;
                     }
                     offerer = resolved.party;
@@ -1684,15 +2103,30 @@ public final class RealtyCommands {
                 boolean bypassConflict = Permissions.has(source, "realty.bypass.conflict-of-interest");
                 RealtyBackend.OfferResult result = backend.placeOffer(ref.id(), ref.worldId(), actor, offerer, price,
                         bypassConflict);
+                FreeholdContractEntity offerFreehold = null;
+                FeePreview preview = null;
+                if (result instanceof RealtyBackend.OfferResult.Success) {
+                    offerFreehold = backend.getFreeholdContract(ref.id(), ref.worldId());
+                    try {
+                        preview = FeePreview.ofOffer(backend, ref, offerer, price);
+                    } catch (RuntimeException failure) {
+                        preview = null;
+                    }
+                }
+                final FreeholdContractEntity finalFreehold = offerFreehold;
+                final FeePreview finalPreview = preview;
                 realty.mainThread().execute(() -> {
                     switch (result) {
                         case RealtyBackend.OfferResult.Success ignored -> {
-                            FreeholdContractEntity freehold = backend.getFreeholdContract(ref.id(), ref.worldId());
-                            Party titleHolder = freehold == null ? null : freehold.titleHolderParty();
+                            Party titleHolder = finalFreehold == null ? null : finalFreehold.titleHolderParty();
                             realty.events().fire(new RealtyEvents.OfferPlaced(ref, offerer, titleHolder, price));
                             Component placed = messages().messageFor(MessageKeys.OFFER_SUCCESS,
                                     Placeholder.unparsed("price", CurrencyFormatter.format(price)),
                                     Placeholder.unparsed("region", ref.id()));
+                            if (finalPreview != null) {
+                                placed = finalPreview.appendTo(placed, MessageKeys.FEES_BREAKDOWN_HEADER_OFFER,
+                                        messages(), party -> realty.partyNames().display(party));
+                            }
                             sup.info(source, placed);
                         }
                         case RealtyBackend.OfferResult.NotAuthorizedToSpend ignored ->
@@ -1723,6 +2157,9 @@ public final class RealtyCommands {
 
     private int offerInbox(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.inbox", "view offer inbox")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1770,6 +2207,9 @@ public final class RealtyCommands {
 
     private int offerOutbox(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.outbox", "view offer outbox")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1818,6 +2258,9 @@ public final class RealtyCommands {
 
     private int offerAccept(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.accept", "accept offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1883,6 +2326,9 @@ public final class RealtyCommands {
 
     private int offerReject(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.reject", "reject offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1936,6 +2382,9 @@ public final class RealtyCommands {
 
     private int offerRejectAll(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.reject", "reject offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -1980,6 +2429,9 @@ public final class RealtyCommands {
 
     private int offerWithdraw(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.withdraw", "withdraw offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2001,7 +2453,14 @@ public final class RealtyCommands {
                 if (opts.value("--as") != null) {
                     PartyResolverHolder resolved = resolvePartyForAsync(opts.value("--as"), playerId);
                     if (resolved.error != null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, resolved.error));
+                        realty.mainThread().execute(() -> {
+                        if (resolved.refusal != null) {
+                            sup.sendRefusal(source, resolved.refusal);
+                        } else {
+                            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error",
+                                    resolved.error == null ? "Could not resolve party." : resolved.error));
+                        }
+                    });
                         return;
                     }
                     offerer = resolved.party;
@@ -2041,6 +2500,9 @@ public final class RealtyCommands {
 
     private int offerToggle(CommandContext<CommandSourceStack> ctx, boolean accepting, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.toggle", "toggle offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2086,6 +2548,9 @@ public final class RealtyCommands {
 
     private int offerList(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.offer.inbox", "list offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2123,13 +2588,17 @@ public final class RealtyCommands {
 
     private int payInstalment(CommandContext<CommandSourceStack> ctx, boolean auction, double amount, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, auction ? "realty.command.auction.paybid" : "realty.command.offer.pay",
+                auction ? "pay for auctions" : "pay for offers")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
         }
         EconomyService economy = realty.economy();
         if (economy == null || !economy.available()) {
-            sup.plainFail(source, "Treasury's economy API is not available.");
+            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error", "Treasury's economy API is not available."));
             return 0;
         }
         ServerPlayer player = sup.player(source);
@@ -2154,7 +2623,14 @@ public final class RealtyCommands {
                 if (opts.value("--as") != null) {
                     PartyResolverHolder resolved = resolvePartyForAsync(opts.value("--as"), playerId);
                     if (resolved.error != null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, resolved.error));
+                        realty.mainThread().execute(() -> {
+                        if (resolved.refusal != null) {
+                            sup.sendRefusal(source, resolved.refusal);
+                        } else {
+                            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error",
+                                    resolved.error == null ? "Could not resolve party." : resolved.error));
+                        }
+                    });
                         return;
                     }
                     payer = resolved.party;
@@ -2180,11 +2656,11 @@ public final class RealtyCommands {
                                         Placeholder.unparsed("party", realty.partyNames().display(payer))));
                         case RealtyBackend.PayBidResult.Success success ->
                                 settleInstalment(source, player, backend, economy, ref, true, payer, rounded,
-                                        success.oldRules(), success.authority(), success.titleHolder(), false,
-                                        success.remaining());
+                                        success.newTotal(), success.oldRules(), success.authority(),
+                                        success.titleHolder(), false, success.remaining());
                         case RealtyBackend.PayBidResult.FullyPaid paid ->
                                 settleInstalment(source, player, backend, economy, ref, true, payer, rounded,
-                                        paid.oldRules(), paid.authority(), paid.titleHolder(), true, 0);
+                                        0, paid.oldRules(), paid.authority(), paid.titleHolder(), true, 0);
                         case RealtyBackend.PayBidResult.NoPaymentRecord ignored ->
                                 realty.mainThread().execute(() -> sup.fail(source, MessageKeys.PAY_BID_NO_PAYMENT_RECORD,
                                         Placeholder.unparsed("region", ref.id())));
@@ -2210,11 +2686,11 @@ public final class RealtyCommands {
                                         Placeholder.unparsed("party", realty.partyNames().display(payer))));
                         case RealtyBackend.PayOfferResult.Success success ->
                                 settleInstalment(source, player, backend, economy, ref, false, payer, rounded,
-                                        success.oldRules(), success.authority(), success.titleHolder(), false,
-                                        success.remaining());
+                                        success.newTotal(), success.oldRules(), success.authority(),
+                                        success.titleHolder(), false, success.remaining());
                         case RealtyBackend.PayOfferResult.FullyPaid paid ->
                                 settleInstalment(source, player, backend, economy, ref, false, payer, rounded,
-                                        paid.oldRules(), paid.authority(), paid.titleHolder(), true, 0);
+                                        0, paid.oldRules(), paid.authority(), paid.titleHolder(), true, 0);
                         case RealtyBackend.PayOfferResult.NoPaymentRecord ignored ->
                                 realty.mainThread().execute(() -> sup.fail(source, MessageKeys.PAY_OFFER_NO_PAYMENT_RECORD,
                                         Placeholder.unparsed("region", ref.id())));
@@ -2243,23 +2719,25 @@ public final class RealtyCommands {
 
     private void settleInstalment(CommandSourceStack source, ServerPlayer player, RealtyBackend backend,
                                   EconomyService economy, RegionOps.RegionRef ref, boolean auction, Party payer,
-                                  double amount, boolean oldRules, Party authority, @Nullable Party titleHolder,
-                                  boolean fullyPaid, double remaining) {
+                                  double amount, double newTotal, boolean oldRules, Party authority,
+                                  @Nullable Party titleHolder, boolean fullyPaid, double remaining) {
         UUID payerId = player.getUUID();
-        realty.mainThread().execute(() -> {
+        try {
             Party recipient;
             if (oldRules) {
                 recipient = titleHolder != null ? titleHolder : authority;
             } else {
                 if (!economy.holdingUsable()) {
                     rollbackInstalment(backend, ref, auction, payer, amount);
-                    sup.fail(source, MessageKeys.PAY_HOLDING_PAUSED, Placeholder.unparsed("region", ref.id()));
+                    realty.mainThread().execute(() -> sup.fail(source, MessageKeys.PAY_HOLDING_PAUSED,
+                            Placeholder.unparsed("region", ref.id())));
                     return;
                 }
                 Party holdingParty = economy.holding().party().orElse(null);
                 if (holdingParty == null) {
                     rollbackInstalment(backend, ref, auction, payer, amount);
-                    sup.fail(source, MessageKeys.PAY_HOLDING_PAUSED, Placeholder.unparsed("region", ref.id()));
+                    realty.mainThread().execute(() -> sup.fail(source, MessageKeys.PAY_HOLDING_PAUSED,
+                            Placeholder.unparsed("region", ref.id())));
                     return;
                 }
                 recipient = holdingParty;
@@ -2267,48 +2745,49 @@ public final class RealtyCommands {
             double balance = economy.balance(payer);
             if (balance + 0.0001 < amount) {
                 rollbackInstalment(backend, ref, auction, payer, amount);
-                sup.fail(source, auction ? MessageKeys.PAY_BID_INSUFFICIENT_FUNDS : MessageKeys.PAY_OFFER_INSUFFICIENT_FUNDS,
-                        Placeholder.unparsed("balance", CurrencyFormatter.format(balance)));
+                realty.mainThread().execute(() -> sup.fail(source,
+                        auction ? MessageKeys.PAY_BID_INSUFFICIENT_FUNDS : MessageKeys.PAY_OFFER_INSUFFICIENT_FUNDS,
+                        Placeholder.unparsed("balance", CurrencyFormatter.format(balance))));
                 return;
             }
             String memo = (auction ? "Auction Bid Payment: " : "Offer Payment: ") + ref.id();
             PaymentResult payment = economy.transfer(payer, recipient, amount, memo, payerId);
             if (payment instanceof PaymentResult.Failure failure) {
                 rollbackInstalment(backend, ref, auction, payer, amount);
-                sup.fail(source, auction ? MessageKeys.PAY_BID_PAYMENT_FAILED : MessageKeys.PAY_OFFER_PAYMENT_FAILED,
-                        Placeholder.unparsed("error", failure.errorMessage()));
+                realty.mainThread().execute(() -> sup.fail(source,
+                        auction ? MessageKeys.PAY_BID_PAYMENT_FAILED : MessageKeys.PAY_OFFER_PAYMENT_FAILED,
+                        Placeholder.unparsed("error", failure.errorMessage())));
                 return;
             }
             boolean confirmed = auction
                     ? backend.confirmPayBid(ref.id(), ref.worldId(), payer, payerId, amount, oldRules)
                     : backend.confirmPayOffer(ref.id(), ref.worldId(), payer, payerId, amount, oldRules);
             if (!confirmed) {
-                sup.fail(source, MessageKeys.COMMON_ERROR,
-                        Placeholder.unparsed("error", "Payment taken but the sale ended before it could be recorded."));
+                realty.mainThread().execute(() -> sup.fail(source, MessageKeys.COMMON_ERROR,
+                        Placeholder.unparsed("error", "Payment taken but the sale ended before it could be recorded.")));
                 return;
             }
             if (!fullyPaid) {
-                sup.info(source, auction ? MessageKeys.PAY_BID_SUCCESS : MessageKeys.PAY_OFFER_SUCCESS,
+                TagResolver deadline = paymentDeadline(backend, ref, auction, payer);
+                Component message = messages().messageFor(
+                        auction ? MessageKeys.PAY_BID_SUCCESS : MessageKeys.PAY_OFFER_SUCCESS,
                         Placeholder.unparsed("amount", CurrencyFormatter.format(amount)),
                         Placeholder.unparsed("region", ref.id()),
-                        Placeholder.unparsed("total", CurrencyFormatter.format(amount)),
-                        Placeholder.unparsed("due", CurrencyFormatter.format(amount + remaining)),
+                        Placeholder.unparsed("total", CurrencyFormatter.format(newTotal)),
+                        Placeholder.unparsed("due", CurrencyFormatter.format(newTotal + remaining)),
                         Placeholder.unparsed("remaining", CurrencyFormatter.format(remaining)),
-                        Deadlines.placeholder(messages(), realty.config().settings().dateFormat(), (LocalDateTime) null));
+                        deadline);
+                realty.mainThread().execute(() -> sup.info(source, message));
                 return;
             }
             boolean finalized = auction
                     ? backend.finalizeBidPurchase(ref.id(), ref.worldId(), payer)
                     : backend.finalizeOfferPurchase(ref.id(), ref.worldId(), payer);
             if (!finalized) {
-                sup.info(source, MessageKeys.PAY_FINALIZE_PENDING, Placeholder.unparsed("region", ref.id()));
+                realty.mainThread().execute(() -> sup.info(source, MessageKeys.PAY_FINALIZE_PENDING,
+                        Placeholder.unparsed("region", ref.id())));
                 return;
             }
-            if (ref.bounds() != null) {
-                applyTitleOwners(ref.level(), ref.id(), payer);
-                updateChildLandlords(ref.level(), ref.id(), backend, payer);
-            }
-            realty.profiles().redrawRegion(ref.id(), ref.worldId());
             if (!oldRules) {
                 var settlement = economy.settlement();
                 if (settlement != null) {
@@ -2316,11 +2795,45 @@ public final class RealtyCommands {
                     settlement.retryRefunds();
                 }
             }
-            realty.events().fire(new RealtyEvents.OwnershipTransferred(ref, payer, payerId, titleHolder,
-                    auction ? "auction" : "offer"));
-            sup.info(source, auction ? MessageKeys.PAY_BID_TRANSFER_SUCCESS : MessageKeys.PAY_OFFER_TRANSFER_SUCCESS,
-                    Placeholder.unparsed("region", ref.id()));
-        });
+            realty.mainThread().execute(() -> {
+                if (ref.bounds() != null) {
+                    applyTitleOwners(ref.level(), ref.id(), payer);
+                    updateChildLandlords(ref.level(), ref.id(), backend, payer);
+                }
+                realty.profiles().redrawRegion(ref.id(), ref.worldId());
+                realty.events().fire(new RealtyEvents.OwnershipTransferred(ref, payer, payerId, titleHolder,
+                        auction ? "auction" : "offer"));
+                sup.info(source, auction ? MessageKeys.PAY_BID_TRANSFER_SUCCESS : MessageKeys.PAY_OFFER_TRANSFER_SUCCESS,
+                        Placeholder.unparsed("region", ref.id()));
+            });
+        } catch (Throwable failure) {
+            realty.mainThread().execute(() -> sup.failError(source,
+                    auction ? MessageKeys.PAY_BID_ERROR : MessageKeys.PAY_OFFER_ERROR, failure));
+        }
+    }
+
+    private TagResolver paymentDeadline(RealtyBackend backend, RegionOps.RegionRef ref, boolean auction, Party payer) {
+        SimpleDateFormat dateFormat = realty.config().settings().dateFormat();
+        try {
+            if (auction) {
+                Instant deadline = backend.listActiveAuctions().stream()
+                        .filter(active -> active.regionId().equalsIgnoreCase(ref.id())
+                                && active.worldId().equals(ref.worldId()))
+                        .map(RealtyBackend.ActiveAuction::paymentDeadline)
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst().orElse(null);
+                return Deadlines.placeholder(messages(), dateFormat, deadline);
+            }
+            LocalDateTime deadline = backend.listOutboundOffers(Set.of(payer)).stream()
+                    .filter(offer -> offer.worldGuardRegionId().equalsIgnoreCase(ref.id())
+                            && offer.worldId().equals(ref.worldId()))
+                    .map(OutboundOfferView::paymentDeadline)
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst().orElse(null);
+            return Deadlines.placeholder(messages(), dateFormat, deadline);
+        } catch (RuntimeException failure) {
+            return Deadlines.placeholder(messages(), dateFormat, (LocalDateTime) null);
+        }
     }
 
     private static void rollbackInstalment(RealtyBackend backend, RegionOps.RegionRef ref, boolean auction,
@@ -2343,6 +2856,9 @@ public final class RealtyCommands {
     private int auctionCreate(CommandContext<CommandSourceStack> ctx, String regionArg, @Nullable String bidDurationArg,
                               @Nullable String paymentDurationArg, @Nullable Double minBidArg, @Nullable Double minStepArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.auction", "create auctions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2397,6 +2913,9 @@ public final class RealtyCommands {
 
     private int auctionBid(CommandContext<CommandSourceStack> ctx, double amount, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.auction.bid", "bid on auctions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2418,7 +2937,14 @@ public final class RealtyCommands {
                 if (opts.value("--as") != null) {
                     PartyResolverHolder resolved = resolvePartyForAsync(opts.value("--as"), playerId);
                     if (resolved.error != null) {
-                        realty.mainThread().execute(() -> sup.plainFail(source, resolved.error));
+                        realty.mainThread().execute(() -> {
+                        if (resolved.refusal != null) {
+                            sup.sendRefusal(source, resolved.refusal);
+                        } else {
+                            sup.fail(source, MessageKeys.COMMON_ERROR, Placeholder.unparsed("error",
+                                    resolved.error == null ? "Could not resolve party." : resolved.error));
+                        }
+                    });
                         return;
                     }
                     bidder = resolved.party;
@@ -2439,12 +2965,26 @@ public final class RealtyCommands {
                 boolean bypassConflict = Permissions.has(source, "realty.bypass.conflict-of-interest");
                 RealtyBackend.BidResult result = backend.performBid(ref.id(), ref.worldId(), actor, bidder, amount,
                         bypassConflict);
+                FeePreview bidPreview = null;
+                if (result instanceof RealtyBackend.BidResult.Success) {
+                    try {
+                        bidPreview = FeePreview.of(backend, ref, bidder, amount);
+                    } catch (RuntimeException failure) {
+                        bidPreview = null;
+                    }
+                }
+                final FeePreview finalBidPreview = bidPreview;
                 realty.mainThread().execute(() -> {
                     switch (result) {
                         case RealtyBackend.BidResult.Success success -> {
-                            sup.info(source, MessageKeys.BID_SUCCESS,
+                            Component placed = messages().messageFor(MessageKeys.BID_SUCCESS,
                                     Placeholder.unparsed("amount", CurrencyFormatter.format(amount)),
                                     Placeholder.unparsed("region", ref.id()));
+                            if (finalBidPreview != null) {
+                                placed = finalBidPreview.appendTo(placed, MessageKeys.FEES_BREAKDOWN_HEADER_BID,
+                                        messages(), party -> realty.partyNames().display(party));
+                            }
+                            sup.info(source, placed);
                             realty.events().fire(new RealtyEvents.AuctionBidPlaced(ref, amount, success.previousBidder()));
                         }
                         case RealtyBackend.BidResult.NotAuthorizedToSpend ignored ->
@@ -2475,6 +3015,9 @@ public final class RealtyCommands {
 
     private int auctionCancel(CommandContext<CommandSourceStack> ctx, String rawArgs) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.auction.cancel", "cancel auctions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2510,6 +3053,9 @@ public final class RealtyCommands {
 
     private int auctionList(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.auction.info", "view auctions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2541,6 +3087,9 @@ public final class RealtyCommands {
 
     private int auctionInfo(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.auction.info", "view auctions")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2549,22 +3098,42 @@ public final class RealtyCommands {
         if (ref == null) {
             return 0;
         }
-        RealtyBackend.RegionInfo info = backend.getRegionInfo(ref.id(), ref.worldId());
-        FreeholdContractAuctionEntity auction = info.auction();
-        if (auction == null) {
-            sup.info(source, MessageKeys.AUCTION_INFO_NO_AUCTION, Placeholder.unparsed("region", ref.id()));
-            return 1;
-        }
-        FreeholdContractBid highest = info.highestBid();
-        sup.info(source, MessageKeys.AUCTION_INFO_HEADER, Placeholder.unparsed("region", ref.id()));
-        sup.plainInfo(source, "Auctioneer: " + realty.partyNames().display(auction.auctioneerId())
-                + ", start=" + RealtyCommandSupport.fmtTime(auction.startDate())
-                + ", bidDuration=" + DurationFormatter.format(Duration.ofSeconds(auction.biddingDurationSeconds()))
-                + ", minBid=" + RealtyCommandSupport.fmt(auction.minBid())
-                + ", minStep=" + RealtyCommandSupport.fmt(auction.minStep())
-                + ", deadline=" + RealtyCommandSupport.fmtTime(auction.paymentDeadline())
-                + ", highest=" + (highest == null ? "none" : RealtyCommandSupport.fmt(highest.bidAmount())
-                + " by " + realty.partyNames().display(highest.bidder())));
+        realty.executors().dbExec().execute(() -> {
+            try {
+                RealtyBackend.RegionInfo info = backend.getRegionInfo(ref.id(), ref.worldId());
+                FreeholdContractAuctionEntity auction = info.auction();
+                if (auction == null) {
+                    Component message = messages().messageFor(MessageKeys.AUCTION_INFO_NO_AUCTION,
+                            Placeholder.unparsed("region", ref.id()));
+                    realty.mainThread().execute(() -> sup.info(source, message));
+                    return;
+                }
+                TextComponent.Builder builder = Component.text();
+                builder.append(messages().messageFor(MessageKeys.AUCTION_INFO_HEADER,
+                        Placeholder.unparsed("region", ref.id())));
+                FreeholdContractBid highest = info.highestBid();
+                String highestAmount = highest != null ? CurrencyFormatter.format(highest.bidAmount()) : "N/A";
+                String highestPlayer = highest != null ? realty.partyNames().display(highest.bidder()) : "N/A";
+                LocalDateTime lastActivity = highest != null ? highest.bidTime() : auction.startDate();
+                LocalDateTime biddingEndDate = lastActivity.plusSeconds(auction.biddingDurationSeconds());
+                SimpleDateFormat dateFormat = realty.config().settings().dateFormat();
+                builder.appendNewline().append(messages().messageFor(MessageKeys.AUCTION_INFO_DETAILS,
+                        Placeholder.unparsed("auctioneer", realty.partyNames().display(auction.auctioneerId())),
+                        Placeholder.unparsed("start_date", Deadlines.format(dateFormat, auction.startDate())),
+                        Placeholder.unparsed("duration", DurationFormatter.format(
+                                Duration.ofSeconds(auction.biddingDurationSeconds()))),
+                        Placeholder.unparsed("bidding_end_date", Deadlines.format(dateFormat, biddingEndDate)),
+                        Placeholder.unparsed("deadline", Deadlines.format(dateFormat, auction.paymentDeadline())),
+                        Placeholder.unparsed("min_bid", CurrencyFormatter.format(auction.minBid())),
+                        Placeholder.unparsed("min_step", CurrencyFormatter.format(auction.minStep())),
+                        Placeholder.unparsed("highest_bid_amount", highestAmount),
+                        Placeholder.unparsed("highest_bid_player", highestPlayer)));
+                Component message = builder.build();
+                realty.mainThread().execute(() -> sup.info(source, message));
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.AUCTION_INFO_ERROR, failure));
+            }
+        });
         return 1;
     }
 
@@ -2572,8 +3141,48 @@ public final class RealtyCommands {
     // Agents
     // ---------------------------------------------------------------------------------------------
 
-    private int agentInvite(CommandContext<CommandSourceStack> ctx, String regionArg, String playerArg) {
+    private record AgentArgs(@Nullable String playerArg, @Nullable String regionArg) {
+    }
+
+    private AgentArgs resolveAgentArgs(CommandSourceStack source, String arg1, @Nullable String arg2) {
+        if (arg2 == null) {
+            return new AgentArgs(arg1, null);
+        }
+        boolean firstPlayer = realty.partyNames().findPlayer(arg1) != null;
+        boolean secondPlayer = realty.partyNames().findPlayer(arg2) != null;
+        boolean firstRegion = regionExists(source, arg1);
+        boolean secondRegion = regionExists(source, arg2);
+        if (firstPlayer && secondRegion) {
+            return new AgentArgs(arg1, arg2);
+        }
+        if (secondPlayer && firstRegion) {
+            return new AgentArgs(arg2, arg1);
+        }
+        if (!firstPlayer && secondPlayer && firstRegion) {
+            return new AgentArgs(arg2, arg1);
+        }
+        return new AgentArgs(arg1, arg2);
+    }
+
+    private boolean regionExists(CommandSourceStack source, String regionId) {
+        RealtyBackend backend = Realty.backend();
+        if (backend == null || regionId == null || regionId.isBlank()) {
+            return false;
+        }
+        try {
+            ServerPlayer player = source.getPlayer();
+            ServerLevel preferred = player != null ? player.serverLevel() : source.getLevel();
+            return RegionOps.findRegion(source.getServer(), preferred, regionId, backend) != null;
+        } catch (RuntimeException failure) {
+            return false;
+        }
+    }
+
+    private int agentInvite(CommandContext<CommandSourceStack> ctx, String arg1, @Nullable String arg2) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.agent.invite", "invite agents")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2582,48 +3191,58 @@ public final class RealtyCommands {
         if (player == null) {
             return 0;
         }
-        RegionOps.RegionRef ref = sup.resolveRegion(source, regionArg, false);
+        AgentArgs args = resolveAgentArgs(source, arg1, arg2);
+        RegionOps.RegionRef ref = sup.resolveRegion(source, args.regionArg(), false);
         if (ref == null) {
             return 0;
         }
-        UUID inviteeId = realty.partyNames().findPlayer(playerArg);
+        String playerArg = args.playerArg();
+        UUID inviteeId = playerArg == null ? null : realty.partyNames().findPlayer(playerArg);
         if (inviteeId == null) {
-            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", playerArg));
+            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", String.valueOf(playerArg)));
             return 0;
         }
+        UUID playerId = player.getUUID();
+        boolean admin = Permissions.isAdmin(source);
+        boolean bypassConflict = Permissions.has(source, "realty.bypass.conflict-of-interest");
         realty.executors().dbExec().execute(() -> {
             try {
-                ActorContext inviter = realty.actors().forRegion(player.getUUID(), Permissions.isAdmin(source), ref);
+                ActorContext inviter = realty.actors().forRegion(playerId, admin, ref);
                 ActorContext invitee = realty.actors().forRegion(inviteeId, false, ref);
                 RealtyBackend.InviteAgentResult result = backend.inviteAgent(ref.id(), ref.worldId(), inviter,
-                        invitee, Permissions.isAdmin(source));
+                        invitee, bypassConflict);
+                String inviteeName = realty.partyNames().display(inviteeId);
+                String inviterName = realty.partyNames().display(playerId);
                 realty.mainThread().execute(() -> {
                     switch (result) {
                         case RealtyBackend.InviteAgentResult.Success ignored -> {
                             sup.info(source, MessageKeys.AGENT_INVITE_SUCCESS,
-                                    Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)),
+                                    Placeholder.unparsed("player", inviteeName),
                                     Placeholder.unparsed("region", ref.id()));
                             realty.notifications().notifyParty(Party.personal(inviteeId), ref,
                                     MessageKeys.NOTIFICATION_AGENT_INVITED,
                                     Placeholder.unparsed("region", ref.id()),
-                                    Placeholder.unparsed("player", realty.partyNames().display(Party.personal(player.getUUID()))));
+                                    Placeholder.unparsed("player", inviterName));
                         }
                         case RealtyBackend.InviteAgentResult.NoFreeholdContract ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_NO_FREEHOLD, Placeholder.unparsed("region", ref.id()));
                         case RealtyBackend.InviteAgentResult.NotTitleHolder ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_NOT_TITLEHOLDER, Placeholder.unparsed("region", ref.id()));
                         case RealtyBackend.InviteAgentResult.IsTitleHolder ignored ->
-                                sup.fail(source, MessageKeys.AGENT_INVITE_IS_TITLEHOLDER);
+                                sup.fail(source, MessageKeys.AGENT_INVITE_IS_TITLEHOLDER,
+                                        Placeholder.unparsed("player", inviteeName),
+                                        Placeholder.unparsed("region", ref.id()));
                         case RealtyBackend.InviteAgentResult.IsAuthority ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_IS_AUTHORITY,
-                                        Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)));
+                                        Placeholder.unparsed("player", inviteeName),
+                                        Placeholder.unparsed("region", ref.id()));
                         case RealtyBackend.InviteAgentResult.AlreadyAgent ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_ALREADY_AGENT,
-                                        Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)),
+                                        Placeholder.unparsed("player", inviteeName),
                                         Placeholder.unparsed("region", ref.id()));
                         case RealtyBackend.InviteAgentResult.AlreadyInvited ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_ALREADY_INVITED,
-                                        Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)),
+                                        Placeholder.unparsed("player", inviteeName),
                                         Placeholder.unparsed("region", ref.id()));
                     }
                 });
@@ -2636,6 +3255,9 @@ public final class RealtyCommands {
 
     private int agentAccept(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.agent.invite.accept", "accept agent invites")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2649,11 +3271,13 @@ public final class RealtyCommands {
             return 0;
         }
         UUID playerId = player.getUUID();
+        boolean bypassConflict = Permissions.has(source, "realty.bypass.conflict-of-interest");
         realty.executors().dbExec().execute(() -> {
             try {
-                ActorContext invitee = realty.actors().forRegion(playerId, Permissions.isAdmin(source), ref);
+                ActorContext invitee = realty.actors().forRegion(playerId, false, ref);
                 RealtyBackend.AcceptAgentInviteResult result = backend.acceptAgentInvite(ref.id(), ref.worldId(),
-                        invitee, Permissions.isAdmin(source));
+                        invitee, bypassConflict);
+                String accepterName = realty.partyNames().display(playerId);
                 realty.mainThread().execute(() -> {
                     switch (result) {
                         case RealtyBackend.AcceptAgentInviteResult.Success success -> {
@@ -2661,8 +3285,11 @@ public final class RealtyCommands {
                                 RegionOps.addMember(ref.level(), ref.id(), playerId);
                             }
                             sup.info(source, MessageKeys.AGENT_INVITE_ACCEPT_SUCCESS,
-                                    Placeholder.unparsed("region", ref.id()),
-                                    Placeholder.unparsed("player", realty.partyNames().playerName(success.inviterId())));
+                                    Placeholder.unparsed("region", ref.id()));
+                            realty.notifications().notifyParty(Party.personal(success.inviterId()), ref,
+                                    MessageKeys.NOTIFICATION_AGENT_INVITE_ACCEPTED,
+                                    Placeholder.unparsed("player", accepterName),
+                                    Placeholder.unparsed("region", ref.id()));
                         }
                         case RealtyBackend.AcceptAgentInviteResult.NotFound ignored ->
                                 sup.fail(source, MessageKeys.AGENT_INVITE_ACCEPT_NOT_FOUND, Placeholder.unparsed("region", ref.id()));
@@ -2683,6 +3310,9 @@ public final class RealtyCommands {
 
     private int agentReject(CommandContext<CommandSourceStack> ctx, @Nullable String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.agent.invite.reject", "reject agent invites")) {
+            return 0;
+        }
         RealtyBackend backend = sup.backend(source);
         if (backend == null) {
             return 0;
@@ -2695,79 +3325,157 @@ public final class RealtyCommands {
         if (ref == null) {
             return 0;
         }
-        RealtyBackend.RejectAgentInviteResult result = backend.rejectAgentInvite(ref.id(), ref.worldId(), player.getUUID());
-        switch (result) {
-            case RealtyBackend.RejectAgentInviteResult.Success success ->
-                    sup.info(source, MessageKeys.AGENT_INVITE_REJECT_SUCCESS,
-                            Placeholder.unparsed("region", ref.id()),
-                            Placeholder.unparsed("player", realty.partyNames().playerName(success.inviterId())));
-            case RealtyBackend.RejectAgentInviteResult.NotFound ignored ->
-                    sup.fail(source, MessageKeys.AGENT_INVITE_REJECT_NOT_FOUND, Placeholder.unparsed("region", ref.id()));
-        }
-        return 1;
-    }
-
-    private int agentWithdraw(CommandContext<CommandSourceStack> ctx, String regionArg, String playerArg) {
-        CommandSourceStack source = ctx.getSource();
-        RealtyBackend backend = sup.backend(source);
-        if (backend == null) {
-            return 0;
-        }
-        RegionOps.RegionRef ref = sup.resolveRegion(source, regionArg, false);
-        if (ref == null) {
-            return 0;
-        }
-        UUID inviteeId = realty.partyNames().findPlayer(playerArg);
-        if (inviteeId == null) {
-            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", playerArg));
-            return 0;
-        }
-        RealtyBackend.WithdrawAgentInviteResult result = backend.withdrawAgentInvite(ref.id(), ref.worldId(), inviteeId);
-        switch (result) {
-            case RealtyBackend.WithdrawAgentInviteResult.Success ignored ->
-                    sup.info(source, MessageKeys.AGENT_INVITE_WITHDRAW_SUCCESS,
-                            Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)),
-                            Placeholder.unparsed("region", ref.id()));
-            case RealtyBackend.WithdrawAgentInviteResult.NotFound ignored ->
-                    sup.fail(source, MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
-                            Placeholder.unparsed("player", realty.partyNames().playerName(inviteeId)),
-                            Placeholder.unparsed("region", ref.id()));
-        }
-        return 1;
-    }
-
-    private int agentRemove(CommandContext<CommandSourceStack> ctx, String regionArg, String playerArg) {
-        CommandSourceStack source = ctx.getSource();
-        RealtyBackend backend = sup.backend(source);
-        if (backend == null) {
-            return 0;
-        }
-        ServerPlayer player = sup.player(source);
-        if (player == null) {
-            return 0;
-        }
-        RegionOps.RegionRef ref = sup.resolveRegion(source, regionArg, false);
-        if (ref == null) {
-            return 0;
-        }
-        UUID auctioneerId = realty.partyNames().findPlayer(playerArg);
-        if (auctioneerId == null) {
-            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", playerArg));
-            return 0;
-        }
-        int removed = backend.removeSanctionedAuctioneer(ref.id(), ref.worldId(), auctioneerId, player.getUUID());
-        if (removed > 0) {
-            if (ref.bounds() != null) {
-                RegionOps.removeMember(ref.level(), ref.id(), auctioneerId);
+        UUID playerId = player.getUUID();
+        realty.executors().dbExec().execute(() -> {
+            try {
+                RealtyBackend.RejectAgentInviteResult result = backend.rejectAgentInvite(ref.id(), ref.worldId(), playerId);
+                String rejecterName = realty.partyNames().display(playerId);
+                realty.mainThread().execute(() -> {
+                    switch (result) {
+                        case RealtyBackend.RejectAgentInviteResult.Success success -> {
+                            sup.info(source, MessageKeys.AGENT_INVITE_REJECT_SUCCESS,
+                                    Placeholder.unparsed("region", ref.id()));
+                            realty.notifications().notifyParty(Party.personal(success.inviterId()), ref,
+                                    MessageKeys.NOTIFICATION_AGENT_INVITE_REJECTED,
+                                    Placeholder.unparsed("player", rejecterName),
+                                    Placeholder.unparsed("region", ref.id()));
+                        }
+                        case RealtyBackend.RejectAgentInviteResult.NotFound ignored ->
+                                sup.fail(source, MessageKeys.AGENT_INVITE_REJECT_NOT_FOUND, Placeholder.unparsed("region", ref.id()));
+                    }
+                });
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.AGENT_INVITE_REJECT_ERROR, failure));
             }
-            sup.info(source, MessageKeys.AGENT_REMOVE_SUCCESS,
-                    Placeholder.unparsed("player", realty.partyNames().playerName(auctioneerId)),
-                    Placeholder.unparsed("region", ref.id()));
-        } else {
-            sup.fail(source, MessageKeys.AGENT_REMOVE_NOT_FOUND,
-                    Placeholder.unparsed("player", realty.partyNames().playerName(auctioneerId)),
-                    Placeholder.unparsed("region", ref.id()));
+        });
+        return 1;
+    }
+
+    private int agentWithdraw(CommandContext<CommandSourceStack> ctx, String arg1, @Nullable String arg2) {
+        CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.agent.invite.withdraw", "withdraw agent invites")) {
+            return 0;
         }
+        RealtyBackend backend = sup.backend(source);
+        if (backend == null) {
+            return 0;
+        }
+        ServerPlayer player = sup.player(source);
+        if (player == null) {
+            return 0;
+        }
+        AgentArgs args = resolveAgentArgs(source, arg1, arg2);
+        RegionOps.RegionRef ref = sup.resolveRegion(source, args.regionArg(), false);
+        if (ref == null) {
+            return 0;
+        }
+        String playerArg = args.playerArg();
+        UUID inviteeId = playerArg == null ? null : realty.partyNames().findPlayer(playerArg);
+        if (inviteeId == null) {
+            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", String.valueOf(playerArg)));
+            return 0;
+        }
+        UUID playerId = player.getUUID();
+        boolean admin = Permissions.isAdmin(source);
+        realty.executors().dbExec().execute(() -> {
+            try {
+                ActorContext actor = realty.actors().forRegion(playerId, admin, ref);
+                // Only someone who may dispose of the region can withdraw its invites.
+                FreeholdContractEntity withdrawFreehold = backend.getFreeholdContract(ref.id(), ref.worldId());
+                if (!admin && (withdrawFreehold == null || !actor.mayDispose(withdrawFreehold))) {
+                    realty.mainThread().execute(() -> sup.fail(source, MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
+                            Placeholder.unparsed("player", realty.partyNames().display(inviteeId)),
+                            Placeholder.unparsed("region", ref.id())));
+                    return;
+                }
+                RealtyBackend.WithdrawAgentInviteResult result = backend.withdrawAgentInvite(ref.id(), ref.worldId(), inviteeId);
+                String inviteeName = realty.partyNames().display(inviteeId);
+                String withdrawerName = realty.partyNames().display(playerId);
+                realty.mainThread().execute(() -> {
+                    switch (result) {
+                        case RealtyBackend.WithdrawAgentInviteResult.Success ignored -> {
+                            sup.info(source, MessageKeys.AGENT_INVITE_WITHDRAW_SUCCESS,
+                                    Placeholder.unparsed("player", inviteeName),
+                                    Placeholder.unparsed("region", ref.id()));
+                            realty.notifications().notifyParty(Party.personal(inviteeId), ref,
+                                    MessageKeys.NOTIFICATION_AGENT_INVITE_WITHDRAWN,
+                                    Placeholder.unparsed("player", withdrawerName),
+                                    Placeholder.unparsed("region", ref.id()));
+                        }
+                        case RealtyBackend.WithdrawAgentInviteResult.NotFound ignored ->
+                                sup.fail(source, MessageKeys.AGENT_INVITE_WITHDRAW_NOT_FOUND,
+                                        Placeholder.unparsed("player", inviteeName),
+                                        Placeholder.unparsed("region", ref.id()));
+                    }
+                });
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.AGENT_INVITE_WITHDRAW_ERROR, failure));
+            }
+        });
+        return 1;
+    }
+
+    private int agentRemove(CommandContext<CommandSourceStack> ctx, String arg1, @Nullable String arg2) {
+        CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.agent.remove", "remove agents")) {
+            return 0;
+        }
+        RealtyBackend backend = sup.backend(source);
+        if (backend == null) {
+            return 0;
+        }
+        ServerPlayer player = sup.player(source);
+        if (player == null) {
+            return 0;
+        }
+        AgentArgs args = resolveAgentArgs(source, arg1, arg2);
+        RegionOps.RegionRef ref = sup.resolveRegion(source, args.regionArg(), false);
+        if (ref == null) {
+            return 0;
+        }
+        String playerArg = args.playerArg();
+        UUID auctioneerId = playerArg == null ? null : realty.partyNames().findPlayer(playerArg);
+        if (auctioneerId == null) {
+            sup.fail(source, MessageKeys.COMMON_PLAYER_NOT_FOUND, Placeholder.unparsed("player", String.valueOf(playerArg)));
+            return 0;
+        }
+        UUID playerId = player.getUUID();
+        boolean admin = Permissions.isAdmin(source);
+        realty.executors().dbExec().execute(() -> {
+            try {
+                ActorContext actor = realty.actors().forRegion(playerId, admin, ref);
+                FreeholdContractEntity removeFreehold = backend.getFreeholdContract(ref.id(), ref.worldId());
+                if (!admin && (removeFreehold == null || !actor.mayDispose(removeFreehold))) {
+                    realty.mainThread().execute(() -> sup.fail(source, MessageKeys.AGENT_REMOVE_NOT_FOUND,
+                            Placeholder.unparsed("player", realty.partyNames().display(auctioneerId)),
+                            Placeholder.unparsed("region", ref.id())));
+                    return;
+                }
+                int removed = backend.removeSanctionedAuctioneer(ref.id(), ref.worldId(), auctioneerId, playerId);
+                String targetName = realty.partyNames().display(auctioneerId);
+                String removerName = realty.partyNames().display(playerId);
+                realty.mainThread().execute(() -> {
+                    if (removed > 0) {
+                        if (ref.bounds() != null) {
+                            RegionOps.removeMember(ref.level(), ref.id(), auctioneerId);
+                        }
+                        sup.info(source, MessageKeys.AGENT_REMOVE_SUCCESS,
+                                Placeholder.unparsed("player", targetName),
+                                Placeholder.unparsed("region", ref.id()));
+                        realty.notifications().notifyParty(Party.personal(auctioneerId), ref,
+                                MessageKeys.NOTIFICATION_AGENT_REMOVED,
+                                Placeholder.unparsed("player", removerName),
+                                Placeholder.unparsed("region", ref.id()));
+                    } else {
+                        sup.fail(source, MessageKeys.AGENT_REMOVE_NOT_FOUND,
+                                Placeholder.unparsed("player", targetName),
+                                Placeholder.unparsed("region", ref.id()));
+                    }
+                });
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.AGENT_REMOVE_ERROR, failure));
+            }
+        });
         return 1;
     }
 
@@ -2777,6 +3485,9 @@ public final class RealtyCommands {
 
     private int teleport(CommandContext<CommandSourceStack> ctx, String regionArg) {
         CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.tp", "teleport to regions")) {
+            return 0;
+        }
         ServerPlayer player = sup.player(source);
         if (player == null) {
             return 0;
@@ -2806,6 +3517,58 @@ public final class RealtyCommands {
         BlockPos fallback = new BlockPos(centerX, Math.max(b.minY(), Math.min(startY, b.maxY())), centerZ);
         player.teleportTo(ref.level(), centerX + 0.5, fallback.getY(), centerZ + 0.5, player.getYRot(), player.getXRot());
         sup.info(source, MessageKeys.TP_NO_SAFE_LOCATION, Placeholder.unparsed("region", ref.id()));
+        return 1;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Modules
+    // ---------------------------------------------------------------------------------------------
+
+    private int moduleList(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.module.list", "list Realty modules")) {
+            return 0;
+        }
+        sup.info(source, MessageKeys.MODULE_LIST_HEADER, Placeholder.unparsed("count", "2"));
+        sup.info(source, MessageKeys.MODULE_LIST_ENTRY,
+                Placeholder.unparsed("module", "chat-adapter"),
+                Placeholder.unparsed("author", "md5sha256"),
+                Placeholder.unparsed("reloadable", "true"));
+        sup.info(source, MessageKeys.MODULE_LIST_ENTRY,
+                Placeholder.unparsed("module", "query-service"),
+                Placeholder.unparsed("author", "md5sha256"),
+                Placeholder.unparsed("reloadable", "true"));
+        return 1;
+    }
+
+    private int moduleReload(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        if (!Permissions.require(source, "realty.command.module.reload", "reload Realty modules")) {
+            return 0;
+        }
+        String module = RealtyCommandSupport.s(ctx, "module");
+        if (!module.equalsIgnoreCase("chat-adapter") && !module.equalsIgnoreCase("query-service")) {
+            sup.fail(source, MessageKeys.MODULE_RELOAD_ERROR,
+                    Placeholder.unparsed("module", module),
+                    Placeholder.unparsed("error", "No module named '" + module + "' is loaded."));
+            return 0;
+        }
+        realty.executors().dbExec().execute(() -> {
+            try {
+                if (module.equalsIgnoreCase("query-service") && realty.queryService() != null) {
+                    realty.queryService().reload();
+                } else {
+                    String result = realty.reload();
+                    if (result != null && result.startsWith("Reload failed")) {
+                        throw new IllegalStateException(result);
+                    }
+                }
+                realty.mainThread().execute(() -> sup.info(source, MessageKeys.MODULE_RELOAD_SUCCESS,
+                        Placeholder.unparsed("module", module)));
+            } catch (Throwable failure) {
+                realty.mainThread().execute(() -> sup.failError(source, MessageKeys.MODULE_RELOAD_ERROR, failure));
+            }
+        });
         return 1;
     }
 

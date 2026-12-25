@@ -50,7 +50,7 @@ public final class LuckPermsBridge {
         }
     }
 
-    /** The highest numeric suffix among the player's direct LuckPerms nodes starting with {@code prefix}. */
+    /** The highest numeric suffix among the player's effective LuckPerms nodes starting with {@code prefix}. */
     public static int maxNumericNode(@Nullable UUID playerId, String prefix) {
         LuckPerms lp = luckPerms();
         if (lp == null || playerId == null) {
@@ -62,11 +62,26 @@ public final class LuckPermsBridge {
             if (user == null) {
                 return 0;
             }
-            for (var node : user.getNodes()) {
-                if (!node.getValue() || !node.getKey().startsWith(prefix)) {
+            QueryOptions options = user.getQueryOptions();
+            var contextManager = lp.getContextManager();
+            var player = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer() == null ? null
+                    : net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer().getPlayerList()
+                    .getPlayer(playerId);
+            if (player != null && contextManager != null) {
+                QueryOptions contextual = contextManager.getQueryOptions(player);
+                if (contextual != null) {
+                    options = contextual;
+                }
+            }
+            var permissions = user.getCachedData().getPermissionData(options).getPermissionMap();
+            if (permissions == null) {
+                return 0;
+            }
+            for (var entry : permissions.entrySet()) {
+                if (!Boolean.TRUE.equals(entry.getValue()) || !entry.getKey().startsWith(prefix)) {
                     continue;
                 }
-                String suffix = node.getKey().substring(prefix.length());
+                String suffix = entry.getKey().substring(prefix.length());
                 max = Math.max(max, io.github.md5sha256.realty.util.Digits.parse(suffix).orElse(0));
             }
         } catch (RuntimeException | LinkageError ignored) {

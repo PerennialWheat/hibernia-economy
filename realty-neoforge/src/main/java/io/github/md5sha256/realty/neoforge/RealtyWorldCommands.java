@@ -61,8 +61,6 @@ final class RealtyWorldCommands {
 
     private final Realty realty;
     private final RealtyCommandSupport sup;
-    private final CaptureCooldown captureCooldown = new CaptureCooldown(Instant::now);
-    private final Set<String> capturing = ConcurrentHashMap.newKeySet();
 
     RealtyWorldCommands(@NotNull Realty realty, @NotNull RealtyCommandSupport sup) {
         this.realty = realty;
@@ -446,7 +444,7 @@ final class RealtyWorldCommands {
             return 0;
         }
         if (!force) {
-            Duration remaining = captureCooldown.remaining(ref.id(), ref.worldId(),
+            Duration remaining = realty.captureCooldown().remaining(ref.id(), ref.worldId(),
                     Duration.ofSeconds(settings.schematicCaptureCooldownSeconds()));
             if (remaining != null) {
                 sup.fail(source, MessageKeys.SCHEMATIC_COOLDOWN,
@@ -475,8 +473,7 @@ final class RealtyWorldCommands {
             sup.fail(source, MessageKeys.SCHEMATIC_NOT_REGISTERED, Placeholder.unparsed("region", ref.id()));
             return 0;
         }
-        String key = ref.id() + ":" + ref.worldId();
-        if (!capturing.add(key)) {
+        if (!realty.beginCapture(ref.id(), ref.worldId())) {
             sup.fail(source, MessageKeys.SCHEMATIC_ALREADY_RUNNING, Placeholder.unparsed("region", ref.id()));
             return 0;
         }
@@ -500,7 +497,7 @@ final class RealtyWorldCommands {
                     boolean stored = backend.storeSchematic(ref.id(), ref.worldId(), bytes);
                     realty.mainThread().execute(() -> {
                         if (stored) {
-                            captureCooldown.record(ref.id(), ref.worldId());
+                            realty.captureCooldown().record(ref.id(), ref.worldId());
                             sup.info(source, MessageKeys.SCHEMATIC_CAPTURED,
                                     Placeholder.unparsed("region", ref.id()),
                                     Placeholder.unparsed("size", String.valueOf(bytes.length)));
@@ -511,11 +508,11 @@ final class RealtyWorldCommands {
                 } catch (Throwable failure) {
                     realty.mainThread().execute(() -> sup.failError(source, MessageKeys.SCHEMATIC_FAILED, failure));
                 } finally {
-                    capturing.remove(key);
+                    realty.endCapture(ref.id(), ref.worldId());
                 }
             });
         } catch (Throwable failure) {
-            capturing.remove(key);
+            realty.endCapture(ref.id(), ref.worldId());
             sup.failError(source, MessageKeys.SCHEMATIC_FAILED, failure);
         }
         return 1;
@@ -1052,12 +1049,28 @@ final class RealtyWorldCommands {
             sup.fail(source, MessageKeys.REDEFINE_UNSUPPORTED_SELECTION);
             return 0;
         }
+        ProtectedRegion oldRegion = manager.getRegion(ref.id());
+        if (oldRegion != null) {
+            ProtectedRegion childOutside = SubregionSelectionValidator.firstChildOutside(oldRegion, replacement, manager)
+                    .orElse(null);
+            if (childOutside != null) {
+                sup.fail(source, MessageKeys.REDEFINE_CHILD_OUTSIDE,
+                        Placeholder.unparsed("region", ref.id()),
+                        Placeholder.unparsed("child", childOutside.getId()));
+                return 0;
+            }
+        }
+        if (realty.isCaptureInFlight(ref.id(), ref.worldId())) {
+            sup.fail(source, MessageKeys.REDEFINE_CAPTURE_RUNNING, Placeholder.unparsed("region", ref.id()));
+            return 0;
+        }
         UUID playerId = player.getUUID();
         boolean bypass = Permissions.has(source, "realty.command.subregion.redefine.others") || Permissions.isAdmin(source);
         realty.executors().dbExec().execute(() -> {
             try {
                 ActorContext actor = realty.actors().forRegion(playerId, bypass, ref);
                 LeaseholdContractEntity lease = backend.getLeaseholdContract(ref.id(), ref.worldId());
+                UUID occupantId = lease == null ? null : lease.tenantId();
                 if (!bypass) {
                     if (lease == null || !actor.mayManage(lease.landlord())) {
                         realty.mainThread().execute(() -> sup.fail(source, MessageKeys.REDEFINE_NOT_AUTHORIZED,
@@ -1084,7 +1097,8 @@ final class RealtyWorldCommands {
                         captureRemoved = false;
                     }
                     realty.profiles().redrawRegion(ref.id(), ref.worldId());
-                    realty.events().fire(new RealtyEvents.RegionRedefined(ref, oldVolume, volume, captureRemoved));
+                    realty.events().fire(new RealtyEvents.RegionRedefined(ref, oldVolume, volume, captureRemoved,
+                            occupantId, playerId));
                     sup.info(source, MessageKeys.REDEFINE_SUCCESS,
                             Placeholder.unparsed("region", ref.id()),
                             Placeholder.unparsed("old-volume", String.valueOf(oldVolume)),

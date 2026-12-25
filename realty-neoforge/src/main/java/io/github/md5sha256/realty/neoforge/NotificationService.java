@@ -229,6 +229,7 @@ public final class NotificationService {
         events.on(RealtyEvents.LeaseTerminationCancelled.class, this::onTerminationCancelled);
         events.on(RealtyEvents.LeaseTerminated.class, this::onLeaseTerminated);
         events.on(RealtyEvents.RegionRenamed.class, this::onRegionRenamed);
+        events.on(RealtyEvents.RegionRedefined.class, this::onRegionRedefined);
     }
 
     private void deliverNotification(RealtyEvents.Notification event) {
@@ -454,6 +455,14 @@ public final class NotificationService {
                 Placeholder.unparsed("refund", CurrencyFormatter.format(event.refund())));
         notifyParty(event.landlord(), null, MessageKeys.NOTIFICATION_LEASEHOLD_TERMINATED_LANDLORD,
                 Placeholder.unparsed("region", event.regionId()));
+    }
+
+    private void onRegionRedefined(RealtyEvents.RegionRedefined event) {
+        if (event.occupantId() == null || event.occupantId().equals(event.actorId())) {
+            return;
+        }
+        notifyParty(Party.personal(event.occupantId()), event.region(), MessageKeys.NOTIFICATION_REGION_REDEFINED,
+                Placeholder.unparsed("region", event.region() == null ? "" : event.region().id()));
     }
 
     private void onRegionRenamed(RealtyEvents.RegionRenamed event) {

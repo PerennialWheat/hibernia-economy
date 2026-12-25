@@ -44,6 +44,9 @@ On first start Realty creates `config/realty/` from the bundled templates:
 
 - `config.yml` — database, legacy create defaults, holding account toggle, auction defaults,
   fallback region box size, settlement sweep interval.
+- `query-service.yml` — the private HTTP endpoint used by the standalone `realty-rest` service
+  (shared secret, bind host/port, request timeout, resource packs). It is disabled while
+  `shared-secret` is empty, exactly like the Paper adapter.
 - `settings.yml`, `fees.yml`, `taxes.yml`, `profiles.yml`, `region-tags.yml`, `messages.yml` — the
   upstream Realty operator files, seeded once and merged with new keys on load. Reference copies of
   the shipped defaults are written to `config/realty/defaults/`.
@@ -76,7 +79,7 @@ tables).
     `EconomyService`, `NotificationService`, `PlotAccessService`, `FirmClosureService`,
     `PropertyTaxService`, `RegionProfileService`, `ProfileApplicator`, `SignService`,
     `SubregionWandService`, `WorldGuardBridge`, `WorldEditBridge`, `RegionOps`, `Sweeper`,
-    `RealtyListeners`.
+    `RealtyListeners`, `QueryService` (port of the Paper `query-service` adapter), `FeePreview`.
   - Commands: `RealtyCommands` (core trade/offer/auction/agent/create/delete/transfer/teleport/
     info/list/search/history), `RealtyAdminCommands` (add/remove access, set/unset with routing and
     `--now`, modify, terminate, rentable, rename, redefine, sync, group, fee, levy),
@@ -102,7 +105,12 @@ tables).
   `--now`), `modify accept|reject|withdraw|inbox|outbox`, `terminate [--now]` and `terminate cancel`
   (tenant notice-extension charges, refunds on failure), `rentable`.
 - **Offers/auctions/agents**: offer send/inbox/outbox/accept/reject/rejectall/pay/withdraw/toggle/
-  list; auction create/bid/paybid/cancel/list/info; agent invite/accept/reject/withdraw/remove.
+  list; auction create (both upstream `/realty auction <bidDuration> <paymentDuration> <minBid>
+  <minStep> [region]` and legacy `auction create <region> ...`)/bid/paybid/cancel/list/info; agent
+  invite/accept/reject/withdraw/remove (player-first upstream order and legacy region-first order,
+  with invite/accept/reject/withdraw/remove notifications). Offer and bid success messages append
+  the fee breakdown (`FeePreview`); partial offer/auction instalments report paid, total, due,
+  remaining and the payment deadline.
 - **Fees/levies**: `fee set|remove|list|approve|reject`; `levy set|clear|list` (region or
   authority-wide with `--all`); `fees.yml` compiled into the backend levy catalog; sale fee
   previews and confirmations; fee awaiting-approval notifications.
@@ -115,8 +123,10 @@ tables).
   collection driven by Treasury's `TaxCycleBusEvent` (dedup keys, exemptions, destination account,
   closed-firm wait).
 - **Profiles/signs**: `profiles.yml` flag/priority profiles applied on startup/reload and state
-  changes via `WorldGuardBridge.applyFlags`; sign profiles with MiniMessage lines and click
-  commands; `/realty sign place|remove|list`; sign interactions (right/left click runs configured
+  changes via `WorldGuardBridge.applyFlags`; a full apply clears flags and resets priority to 0
+  before applying (so removing profiles clears old flags/priority), while state changes only set
+  priority when a profile names one; sign profiles with MiniMessage lines and click commands;
+  `/realty sign place|remove|list`; sign interactions (right/left click runs configured
   commands), break cleanup, chunk-load refresh.
 - **Tags/cleanup**: `tag add|remove|clear|list` (per-tag permissions/defaults), `cleanup tags`.
 - **Schematics**: `/realty schematic capture [region] [--force]` copies the region from the
@@ -128,14 +138,28 @@ tables).
   selection); `subregion delete [--confirm]` (vacant immediate delete; rented schedules termination
   and marks deletion for the sweep); `subregion delete cancel`; `subregion redefine`.
 - **Rename/redefine**: `/realty rename <region> <name>` (DB + WorldGuard rename, sign/profile
-  refresh, tenant notification); `/realty redefine <region>` (cuboid replacement via
-  WorldEdit selection/fallback, capture removal, notifications).
+  refresh, capture cooldown moved to the new name, grouped-profile warning, tenant notification);
+  `/realty redefine <region>` and `/realty subregion redefine <region>` require a WorldEdit
+  selection and validate same shape, minimum subregion volume, parent containment, sibling overlap,
+  child containment and in-flight captures; capture removal and occupant notification.
 - **Notifications**: `NotificationService` delivers counterparty notices to online players from
   lifecycle events (buy, offer/auction won, outbid, cancellations, payment expiries/refunds, sale
-  proceeds/fees, rent/unrent, lease expiry/modification/termination, firm closure, etc.), with
-  party expansion through Treasury account managers and LuckPerms group members.
-- **Permissions**: operators/console pass all checks; `realty.command.*`, `realty.bypass.*`,
-  `realty.tag.*` and extension-cap nodes are evaluated through LuckPerms when present.
+  proceeds/fees, rent/unrent, lease expiry/modification/termination, firm closure, agent
+  invite/accept/reject/withdraw/remove, region redefined, etc.), with party expansion through
+  Treasury account managers and LuckPerms group members.
+- **Permissions**: every command node (`realty.command.*`, including basic player commands
+  info/list/search/history/buy/rent/unrent/extend/teleport/transfer/offer/auction/agent, admin
+  set/unset/modify/terminate/rentable/fee/levy/rename/redefine/sync/group, world
+  tag/cleanup/sign/schematic/subregion, and module list/reload) is gated; operators/console pass
+  all checks; bypass/tag nodes and extension-cap nodes (including inherited LuckPerms nodes) are
+  evaluated through LuckPerms when present.
+- **Modules**: `/realty module list` and `/realty module reload <chat-adapter|query-service>`
+  expose the built-in NeoForge adapters.
+- **Query service**: `QueryService` serves the secret-authenticated HTTP endpoints expected by
+  `realty-rest` (health, resource-pack, region dimensions/members/regions-at, player and account
+  names), reading WorldGuard on the main thread and names from the server/Treasury/Business.
+- **Firm closure**: `/realty sync` runs closed-firm plot succession before reconciling plot access.
+- **World projection**: loaded levels are projected into `realtyworld` on level load and startup.
 - **Sweeper**: holding-account watch/pause, expired auction bidding/payments, pending sale
   finalization, payouts/refunds with retries and stuck-instalment reporting, expired/terminated
   leaseholds, marked subregion deletion, periodic firm-closure + plot-access sync.
@@ -143,30 +167,29 @@ tables).
 
 ## Known gaps / limitations
 
-- **Message/command parity**: most feature commands use `messages.yml`; some core commands still
-  print literal English text. Command permission nodes are enforced for admin/feature commands and
-  `add`/`remove`/`rename`/`sync`/etc.; basic player commands (buy/rent/offer/auction/list/info)
-  currently do not gate on their `realty.command.*` nodes (so they are usable by non-ops without
-  LuckPerms grants, unlike Paper's default-OP nodes).
+- **Message/command parity**: feature and core commands render through `messages.yml` (info, list,
+  search results, history, buy/rent/unrent/extend, offers, auctions, agents, fees, levies,
+  rename/redefine, modules, reload). Remaining literal text is limited to usage hints for missing
+  greedy arguments, infrastructure failures (Treasury/WorldGuard unavailable), and the NeoForge
+  extensions `/realty search <query>` and `/realty auction list`.
 - **No Paper-only adapters**: PlaceholderAPI expansion, CarbonChat channel, Essentials adapter,
   player-notifications plugin module, Plan analytics extension, Vault fallback economy, Paper
-  native dialogs/GUIs (replaced by chest menus/chat and wand commands), Realty REST/query-service
-  wiring and `realty-explorer` population. Notifications are delivered to online players only
-  (offline mail/notification plugins are absent).
+  native dialogs/GUIs (replaced by chat results and wand/command flows). The standalone
+  `realty-rest`/`realty-explorer` processes are not bundled, but `QueryService` implements the
+  HTTP seam they expect. Notifications are delivered to online players only (offline
+  mail/notification plugins are absent).
 - **Subregion UI**: creation/redefinition uses command arguments (`--floor`, `--ceiling`,
   `--tags`) rather than the multi-step Paper dialog; geometry validation covers parent
   containment, blacklist, min volume, sibling overlap and basic name checks.
-- **Region flags/profiles**: flags/priority/signs are applied from `profiles.yml`; no profile
-  commands (`/realty module` module system is Paper-specific and not ported).
-- **Schematics**: capture copies blocks directly on the server thread (no tick slicing) and does
-  not strip block-entity payloads; there is no paste/download command (matching upstream, which
-  serves captures to the web explorer).
+- **Schematics**: capture copies blocks with WorldEdit on the server thread (encoding and shell
+  culling run off-thread) and does not strip block-entity payloads; there is no paste/download
+  command (matching upstream, which serves captures to the web explorer).
 - **`delete`** is a raw admin delete; it does not refuse occupied leaseholds (upstream `delete` is
   also raw; `subregion delete` handles occupied leaseholds).
 - **`search`** supports query matching and `search results` filters through `SearchMapper`
   (contract type, tags, price range, occupancy, page); the Paper search dialog is not ported.
 - **Group membership** is read through LuckPerms (`group.<name>` permission / nodes); Vault
-  permission service and `ExtensionCap` inherited numeric nodes are not consulted.
+  permission service is not present on NeoForge (LuckPerms is the permission source).
 - **Holding account**: if Treasury's SYSTEM holding account cannot be created/checked, offer
   acceptance/instalments report an honest "holding account unavailable" error.
 - **Config reload**: `/realty reload` reloads all YAML files, recompiles levies, re-resolves
@@ -193,5 +216,17 @@ tables).
     finalize; daily property tax trigger via `/tax trigger daily` (4 plots owned -> $17.24 charged).
   - `--as bus:TestCo` firm purchase with account titleholder, later sale by authorizer, sign text
     refresh on state changes; profile priority applied on reload and sign text/click command run.
-- Test data (regions, sign block, TestCo firm, temporary LuckPerms grant) was cleaned up after the
-  run.
+  - Final parity pass: non-op denial for basic commands (list/info/module) and restored access;
+    messages.yml formatting for info/list/search results/history; offer fee breakdown and partial
+    payment (`Paid 20.00 of 52.50`, deadline), full payment and title transfer; upstream
+    `/realty auction <bidDuration> <paymentDuration> <minBid> <minStep> <region>` with fee
+    breakdown on bid and formatted `auction info`; agent invite/accept/remove/withdraw in both
+    argument orders with notifications; fee set -> awaiting approval -> approve and reject; firm
+    creation, `--as bus:` purchase, disband and `/realty sync` passing the plot to the proprietor;
+    profile removal clearing flags/priority and restore re-applying them; capture cooldown moving
+    across rename; redefine refusing missing selection/same shape/child outside, removing capture
+    and notifying the occupant; `module list|reload`; query-service enabled via reload, endpoint
+    checks (health, auth 401, dimensions, regions-at, player name, members) and disabled again;
+    reload message key.
+- Test data (regions `rtest1`-`rtest3`, `rchild`, temporary client2 operator status) was cleaned
+  up after the run.

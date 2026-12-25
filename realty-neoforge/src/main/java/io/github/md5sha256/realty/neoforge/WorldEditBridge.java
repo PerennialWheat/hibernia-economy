@@ -24,6 +24,22 @@ public final class WorldEditBridge {
     private WorldEditBridge() {
     }
 
+    /** The player's full WorldEdit selection (cuboid or polygon), or null when none is defined. */
+    public static com.sk89q.worldedit.regions.@Nullable Region region(ServerPlayer player) {
+        try {
+            LocalSession session = WorldEdit.getInstance().getSessionManager()
+                    .get(NeoForgeAdapter.adaptPlayer(player));
+            com.sk89q.worldedit.world.World world = NeoForgeAdapter.adapt(player.serverLevel());
+            if (!session.isSelectionDefined(world)) {
+                return null;
+            }
+            return session.getSelection(world);
+        } catch (Throwable failure) {
+            LOG.log(Level.FINE, "Could not read WorldEdit selection", failure);
+            return null;
+        }
+    }
+
     public static @Nullable Selection selection(ServerPlayer player) {
         try {
             LocalSession session = WorldEdit.getInstance().getSessionManager()

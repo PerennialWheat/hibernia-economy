@@ -19,11 +19,16 @@ public final class Deadlines {
     }
 
     public static @NotNull String format(@NotNull SimpleDateFormat dateFormat, @NotNull LocalDateTime dateTime) {
-        return dateFormat.format(java.sql.Timestamp.valueOf(dateTime));
+        // The configured SimpleDateFormat instance is shared across command threads.
+        synchronized (dateFormat) {
+            return dateFormat.format(java.sql.Timestamp.valueOf(dateTime));
+        }
     }
 
     public static @NotNull String format(@NotNull SimpleDateFormat dateFormat, @NotNull Instant instant) {
-        return dateFormat.format(java.util.Date.from(instant));
+        synchronized (dateFormat) {
+            return dateFormat.format(java.util.Date.from(instant));
+        }
     }
 
     public static @NotNull TagResolver placeholder(@NotNull MessageContainer messages,

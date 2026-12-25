@@ -155,7 +155,7 @@ public final class RealtyEvents {
     }
 
     public record RegionRedefined(@Nullable RegionOps.RegionRef region, long oldVolume, long newVolume,
-                                  boolean captureRemoved) {
+                                  boolean captureRemoved, @Nullable UUID occupantId, @Nullable UUID actorId) {
     }
 
     public record RegionDeleted(@Nullable RegionOps.RegionRef region) {
