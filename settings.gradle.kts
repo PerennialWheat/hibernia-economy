@@ -36,8 +36,7 @@ rootProject.name = "hibernia-economy"
 
 include(":common")
 
-// NEOFORGE PORT: the Paper test-kit (MockBukkit) is not ported yet.
-// include(":test-support")
+include(":test-support")
 
 include(":treasury")
 include(":treasury:treasury-api")

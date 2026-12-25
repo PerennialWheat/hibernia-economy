@@ -32,6 +32,13 @@ class ExplorerAuthorizationIT extends IntegrationTestBase {
     private ExplorerUiMapper roles;
     private ExplorerGroupMapper groups;
     private GroupReconciliationTask sync;
+    private org.mockito.MockedStatic<net.luckperms.api.LuckPermsProvider> provider;
+
+    @org.junit.jupiter.api.AfterEach
+    void closeProvider() {
+        if (provider != null) provider.close();
+    }
+
     private LuckPerms lp;
     private User user;
     private QueryOptions options;
@@ -41,7 +48,7 @@ class ExplorerAuthorizationIT extends IntegrationTestBase {
         roles = mapper(ExplorerUiMapper.class);
         groups = mapper(ExplorerGroupMapper.class);
         TreasuryAPI plugin = mock(TreasuryAPI.class);
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("auth-integration"));
+        when(plugin.logger()).thenReturn(Logger.getLogger("auth-integration"));
         lp = mock(LuckPerms.class, RETURNS_DEEP_STUBS);
         user = mock(User.class, RETURNS_DEEP_STUBS);
         options = mock(QueryOptions.class);
@@ -53,7 +60,9 @@ class ExplorerAuthorizationIT extends IntegrationTestBase {
                 .searchAll(any());
         when(lp.getUserManager().loadUser(player)).thenReturn(CompletableFuture.completedFuture(user));
         when(lp.getContextManager().getStaticQueryOptions()).thenReturn(options);
-        sync = new GroupReconciliationTask(plugin, groups, lp);
+        provider = org.mockito.Mockito.mockStatic(net.luckperms.api.LuckPermsProvider.class);
+        provider.when(net.luckperms.api.LuckPermsProvider::get).thenReturn(lp);
+        sync = new GroupReconciliationTask(plugin, groups);
         service = new ExplorerUiServiceImpl(roles, mock(KeycloakAdminClient.class), plugin, Optional.of(sync));
         execute("INSERT INTO explorer_role_definition (role_key, name) VALUES ('auditor', 'Auditor')");
         execute("INSERT INTO explorer_role_permission VALUES ('auditor', 'transactions.read')");

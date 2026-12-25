@@ -7,7 +7,7 @@
 //
 //   ./gradlew build            assemble + test every subproject
 //   ./gradlew :treasury:build  build one project
-//   ./gradlew :chestshop:shadowJar            build chestshop-<version>.jar
+//   ./gradlew release          stage the three economy mods
 // =============================================================================
 
 plugins {
@@ -38,9 +38,9 @@ allprojects {
 // =============================================================================
 // Release bundle.
 //
-//   ./gradlew release        build every Paper plugin into a clean release/ folder
+//   ./gradlew release        build every NeoForge mod into a clean release/ folder
 //
-// Gathers the shaded jar of each deployable Paper plugin into `release/` at the
+// Gathers the shaded jar of each deployable NeoForge mod into `release/` at the
 // repo root. It's a Sync (not a Copy), so the destination is mirrored to exactly
 // the current set of jars — stale artifacts from a previous run are removed,
 // giving a clean folder every time.
@@ -52,12 +52,11 @@ val pluginProjectPaths = listOf(
     ":treasury",
     ":business",
     ":treasury-api-plugin",
-    ":chestshop",
 )
 
 tasks.register<Sync>("release") {
     group = "distribution"
-    description = "Build every Paper plugin and stage the jars into a clean release/ folder."
+    description = "Build every NeoForge mod and stage the jars into a clean release/ folder."
 
     into(layout.projectDirectory.dir("release"))
 
@@ -71,6 +70,7 @@ tasks.register<Sync>("release") {
 val pluginDeploymentTests = tasks.register<Exec>("pluginDeploymentTests") {
     group = "verification"
     description = "Verify release staging rejects corrupt, partial and superseded bundles."
-    commandLine("python3", "-m", "unittest", "discover", "-s", "ops/plugin-deploy", "-p", "test_*.py")
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(python, "-m", "unittest", "discover", "-s", "ops/plugin-deploy", "-p", "test_*.py")
 }
 tasks.named("check") { dependsOn(pluginDeploymentTests) }

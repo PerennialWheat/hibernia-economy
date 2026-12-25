@@ -1,17 +1,16 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import java.util.Properties
 
 // NEOFORGE PORT of Treasury: Java 21 mod compiled against NeoForge 21.1.x.
-// Paper-only files (Vault, PlaceholderAPI, Tasklie, ChestShop market impl,
-// sales command, and the Vault calling-plugin detector) remain in the tree but
-// are excluded from the NeoForge compilation until they get their own port.
+// Keep incompatible Paper adapters in the tree for upstream merges.
 plugins {
     `java-library`
+    `java-test-fixtures`
     id("net.neoforged.moddev") version "2.0.147"
-    id("com.gradleup.shadow")
+    id("io.paradaux.neoforge-server-conventions")
 }
 
 group = "io.paradaux"
-version = "1.0.0-neoforge"
 
 description = "Treasury (NeoForge port)"
 
@@ -21,16 +20,40 @@ java {
 }
 
 repositories {
-    mavenLocal()
     mavenCentral()
     maven { url = uri("https://cursemaven.com") }
 }
 
 neoForge {
     version = "21.1.268"
+    addModdingDependenciesTo(sourceSets.test.get())
+}
+
+// Vault uses NeoGradle 8, so build its 1.21.1 artifact with its own wrapper.
+// The wrapper checks its own inputs on every invocation, even at an unchanged version.
+val vaultDir = rootProject.file(providers.gradleProperty("hibernia.vaultDir").getOrElse("../Elements-Vault"))
+val vaultProperties = Properties().apply {
+    vaultDir.resolve("gradle.properties").inputStream().use { load(it) }
+}
+val vaultJar = vaultDir.resolve(
+    "build/libs/${vaultProperties.getProperty("mod_id")}-${vaultProperties.getProperty("mod_version")}.jar",
+)
+val buildVault by tasks.registering(Exec::class) {
+    workingDir(vaultDir)
+    environment("JAVA_HOME", javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile)
+    val wrapper = if (System.getProperty("os.name").startsWith("Windows")) {
+        listOf("cmd", "/c", "gradlew.bat")
+    } else {
+        listOf("sh", "gradlew")
+    }
+    commandLine(wrapper + ":jar")
 }
 
 dependencies {
+    testFixturesImplementation(project(":treasury:treasury-api"))
+    testFixturesImplementation(libs.guice)
+    testFixturesImplementation(libs.hibernia.framework)
+
     implementation(project(":treasury:treasury-api"))
     implementation(project(":common"))
     implementation(project(":economy-flyway"))
@@ -50,22 +73,10 @@ dependencies {
     compileOnly(libs.jetbrains.annotations)
     // Optional runtime soft-dependency: the LuckPerms NeoForge mod provides the API.
     compileOnly(libs.luckperms.api)
-    // Elements: Vault API (separate mod installed alongside Treasury). Published to Maven Local.
-    compileOnly("com.tac5studios:elements_vault:1.0.2")
+    compileOnly(files(vaultJar).builtBy(buildVault))
     // Optional soft dependencies for the WorldGuard region companion.
     compileOnly("curse.maven:worldguard-neoforge-1706897:8944941")
     compileOnly("curse.maven:worldedit-225608:5830452")
-}
-
-// ModDev pins the Minecraft 1.21.1 dependency set (slf4j/log4j etc.) strictly on
-// the compile classpath. Align transitive asks from the server libraries with those
-// versions so the one shared runtime classpath resolves cleanly.
-configurations.configureEach {
-    resolutionStrategy {
-        force("org.slf4j:slf4j-api:2.0.9")
-        force("org.apache.logging.log4j:log4j-api:2.22.1")
-        force("org.apache.logging.log4j:log4j-core:2.22.1")
-    }
 }
 
 // Flyway cannot scan NeoForge's "union:" classloader URLs; bundle a plain list of
@@ -103,7 +114,36 @@ sourceSets {
         }
     }
     test {
-        java.setSrcDirs(emptyList<String>())
+        // Preserve Paper fixtures upstream. New tests compile by default.
+        java.exclude(
+            "io/paradaux/treasury/adapters/VaultEconomyAdapterTest.java",
+            "io/paradaux/treasury/commands/BalanceCommandTest.java",
+            "io/paradaux/treasury/commands/FineCommandAuthorizationTest.java",
+            "io/paradaux/treasury/commands/FineCommandTest.java",
+            "io/paradaux/treasury/commands/GovCommandTest.java",
+            "io/paradaux/treasury/commands/PayCommandTest.java",
+            "io/paradaux/treasury/commands/SalesCommandTest.java",
+            "io/paradaux/treasury/commands/TransactionEntryRendererTest.java",
+            "io/paradaux/treasury/commands/TransactionsCommandTest.java",
+            "io/paradaux/treasury/commands/TreasuryCommandAsyncTest.java",
+            "io/paradaux/treasury/commands/TreasuryCommandErrorTest.java",
+            "io/paradaux/treasury/deployment/TasklieDeploymentListenerTest.java",
+            "io/paradaux/treasury/flags/FeatureFlagProviderTest.java",
+            "io/paradaux/treasury/integration/TreasuryPlaceholderExpansionTest.java",
+            "io/paradaux/treasury/integration/TreasuryPlaceholderHookTest.java",
+            "io/paradaux/treasury/integration/TreasuryWithoutPlaceholderApiTest.java",
+            "io/paradaux/treasury/internal/api/MarketApiImplTest.java",
+            "io/paradaux/treasury/internal/model/config/AtomicConfigurationReloadTest.java",
+            "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationBukkitCtorTest.java",
+            "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationYamlTest.java",
+            "io/paradaux/treasury/internal/model/config/SalaryConfigurationTest.java",
+            "io/paradaux/treasury/internal/model/config/SourceIncomeTaxConfigurationBukkitCtorTest.java",
+            "io/paradaux/treasury/services/impl/ConfigReloadServiceImplTest.java",
+            "io/paradaux/treasury/services/impl/SalaryServiceImplTest.java",
+            "io/paradaux/treasury/startup/TreasuryStartupFailureTest.java",
+            "io/paradaux/treasury/startup/TreasuryStartupTest.java",
+            "io/paradaux/treasury/tasks/AccountResolutionAuditTaskTest.java",
+        )
     }
 }
 
@@ -150,4 +190,11 @@ tasks.named<ShadowJar>("shadowJar") {
         "org/apache/logging/**",
         "edu/umd/**",
     )
+}
+
+// Exercise the shipped, relocated Flyway provider in an isolated class loader.
+tasks.test {
+    val artifact = tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile }
+    inputs.file(artifact)
+    systemProperty("treasury.pluginJar", artifact.get().asFile.absolutePath)
 }

@@ -71,7 +71,7 @@ class FirmBalanceTaxServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("test"));
+        when(plugin.logger()).thenReturn(Logger.getLogger("test"));
         svc = new FirmBalanceTaxServiceImpl(
                 config, firmService, firmPropertyService, firmAccountService, firmTransactionService, treasury, plugin);
 
@@ -671,7 +671,7 @@ class FirmBalanceTaxServiceImplTest {
             @Override
             public void close() {}
         });
-        when(plugin.getLogger()).thenReturn(captured);
+        when(plugin.logger()).thenReturn(captured);
         FirmBalanceTaxServiceImpl logging = new FirmBalanceTaxServiceImpl(
                 config, firmService, firmPropertyService, firmAccountService, firmTransactionService, treasury, plugin);
 

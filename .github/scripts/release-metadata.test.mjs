@@ -42,7 +42,7 @@ test('manifest identifies the exact plugin bundle and rejects incomplete or stal
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'release-metadata-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = { ...env, RELEASE_VERSION: '2026.10.142.1-gabc123def456' };
-  const jars = ['business', 'chestshop', 'treasury', 'treasury-api-plugin']
+  const jars = ['business', 'treasury', 'treasury-api-plugin']
     .map(name => `${name}-${input.RELEASE_VERSION}.jar`).sort();
   for (const name of jars) fs.writeFileSync(path.join(directory, name), 'abc');
   const result = writeManifest(directory, input, now);
@@ -56,7 +56,7 @@ test('manifest identifies the exact plugin bundle and rejects incomplete or stal
   fs.writeFileSync(path.join(directory, jars[0]), 'changed');
   assert.notEqual(writeManifest(directory, input, now).sha256[jars[0]], result.sha256[jars[0]]);
   fs.unlinkSync(path.join(directory, jars[0]));
-  assert.throws(() => writeManifest(directory, input, now), /exactly the four/);
+  assert.throws(() => writeManifest(directory, input, now), /exactly the three/);
   fs.writeFileSync(path.join(directory, 'business-old.jar'), 'abc');
-  assert.throws(() => writeManifest(directory, input, now), /exactly the four/);
+  assert.throws(() => writeManifest(directory, input, now), /exactly the three/);
 });

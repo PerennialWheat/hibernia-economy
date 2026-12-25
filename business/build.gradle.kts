@@ -6,11 +6,10 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.147"
-    id("com.gradleup.shadow")
+    id("io.paradaux.neoforge-server-conventions")
 }
 
 group = "io.paradaux"
-version = "1.0.0-neoforge"
 
 description = "Business (NeoForge port)"
 
@@ -20,15 +19,19 @@ java {
 }
 
 repositories {
-    mavenLocal()
     mavenCentral()
 }
 
 neoForge {
     version = "21.1.268"
+    addModdingDependenciesTo(sourceSets.test.get())
 }
 
 dependencies {
+    testImplementation(testFixtures(project(":treasury")))
+    testImplementation(project(":treasury:treasury-api"))
+    testImplementation(project(":common"))
+
     // Bundled: the public Business API snapshots.
     implementation(project(":business:business-api"))
 
@@ -54,14 +57,6 @@ dependencies {
     compileOnly(libs.luckperms.api)
 }
 
-configurations.configureEach {
-    resolutionStrategy {
-        force("org.slf4j:slf4j-api:2.0.9")
-        force("org.apache.logging.log4j:log4j-api:2.22.1")
-        force("org.apache.logging.log4j:log4j-core:2.22.1")
-    }
-}
-
 sourceSets {
     main {
         java {
@@ -83,7 +78,39 @@ sourceSets {
         }
     }
     test {
-        java.setSrcDirs(emptyList<String>())
+        // Preserve Paper fixtures upstream. New tests compile by default.
+        java.exclude(
+            "io/paradaux/business/chat/FirmChatServiceTest.java",
+            "io/paradaux/business/chat/FirmChatWithoutCarbonTest.java",
+            "io/paradaux/business/commands/AccountTransferCommandTest.java",
+            "io/paradaux/business/commands/DirectDebitCommandsTest.java",
+            "io/paradaux/business/commands/FinanceCommandGateTest.java",
+            "io/paradaux/business/commands/FirmGateTest.java",
+            "io/paradaux/business/commands/FirmMemoTest.java",
+            "io/paradaux/business/commands/FirmReleaseNameCommandTest.java",
+            "io/paradaux/business/commands/MenuCommandsTest.java",
+            "io/paradaux/business/commands/PublicDepositCommandTest.java",
+            "io/paradaux/business/commands/ReloadCommandTest.java",
+            "io/paradaux/business/commands/resolvers/FirmNameResolverTest.java",
+            "io/paradaux/business/commands/ShopAliasCommandTest.java",
+            "io/paradaux/business/dialogs/FirmDashboardTest.java",
+            "io/paradaux/business/dialogs/FirmMenuTest.java",
+            "io/paradaux/business/integration/BusinessPlaceholderExpansionTest.java",
+            "io/paradaux/business/integration/BusinessPlaceholderHookTest.java",
+            "io/paradaux/business/integration/BusinessWithoutPlaceholderApiTest.java",
+            "io/paradaux/business/internal/api/BusinessApiImplTest.java",
+            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationBukkitCtorTest.java",
+            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationTest.java",
+            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationYamlTest.java",
+            "io/paradaux/business/internal/model/config/FirmConfigurationTest.java",
+            "io/paradaux/business/services/impl/FirmNotificationServiceImplTest.java",
+            "io/paradaux/business/services/impl/FirmPlayerServiceImplTest.java",
+            "io/paradaux/business/services/impl/FirmServiceImplTest.java",
+            "io/paradaux/business/services/impl/FirmStaffServiceImplTest.java",
+            "io/paradaux/business/startup/BusinessStartupTest.java",
+            "io/paradaux/business/threading/BusinessMessagesTest.java",
+            "io/paradaux/business/threading/MainThreadAccessTest.java",
+        )
     }
 }
 

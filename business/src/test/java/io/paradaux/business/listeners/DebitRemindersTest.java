@@ -22,7 +22,7 @@ class DebitRemindersTest {
         var messages = mock(BusinessMessages.class);
         var roster = mock(OnlineRosterCache.class);
         var player = UUID.randomUUID();
-        var reminders = new DebitReminders(null, service, mock(DirectDebitCommands.class), messages, roster);
+        var reminders = new DebitReminders(service, mock(DirectDebitCommands.class), messages, roster, null);
         when(roster.snapshot()).thenReturn(Set.of(player));
         reminders.remind(player);
         verifyNoInteractions(messages);

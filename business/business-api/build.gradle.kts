@@ -26,16 +26,6 @@ tasks.withType<Javadoc> {
 
 repositories {
     mavenCentral()
-    maven {
-        name = "ParadauxReleases"
-        url = uri("https://repo.paradaux.io/releases")
-        mavenContent { releasesOnly() }
-    }
-    maven {
-        name = "ParadauxSnapshots"
-        url = uri("https://repo.paradaux.io/snapshots")
-        mavenContent { snapshotsOnly() }
-    }
 }
 
 dependencies {

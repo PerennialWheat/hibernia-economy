@@ -1,6 +1,6 @@
 package io.paradaux.business.jobs;
 
-import io.paradaux.business.Business;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.business.services.FirmAccountService;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 
 class ReconcileAccountMembersJobTest {
     private final FirmAccountService accounts = mock(FirmAccountService.class);
-    private final ReconcileAccountMembersJob job = new ReconcileAccountMembersJob(mock(Business.class), accounts);
+    private final ReconcileAccountMembersJob job = new ReconcileAccountMembersJob(accounts, mock(HiberniaScheduler.class));
 
     @Test
     void worklistFailureDoesNotPreventNextPass() {

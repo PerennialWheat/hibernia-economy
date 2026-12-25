@@ -300,6 +300,13 @@ class MembershipServiceImplTest {
     @org.junit.jupiter.api.Nested
     @org.mockito.junit.jupiter.MockitoSettings(strictness = org.mockito.quality.Strictness.LENIENT)
     class WithLuckPerms {
+        private org.mockito.MockedStatic<net.luckperms.api.LuckPermsProvider> provider;
+
+        @org.junit.jupiter.api.AfterEach
+        void closeProvider() {
+            if (provider != null) provider.close();
+        }
+
         @Mock
         net.luckperms.api.LuckPerms luckPerms;
 
@@ -321,7 +328,9 @@ class MembershipServiceImplTest {
             org.mockito.Mockito.lenient().when(luckPerms.getUserManager()).thenReturn(userManager);
             org.mockito.Mockito.lenient().when(user.getQueryOptions()).thenReturn(queryOptions);
             org.mockito.Mockito.lenient().when(groupVip.getName()).thenReturn("vip");
-            svc.setLuckPerms(luckPerms);
+            provider = org.mockito.Mockito.mockStatic(net.luckperms.api.LuckPermsProvider.class);
+            provider.when(net.luckperms.api.LuckPermsProvider::get).thenReturn(luckPerms);
+            svc.setGroupResolver(new io.paradaux.treasury.integration.luckperms.LuckPermsGroupResolver());
         }
 
         @Test

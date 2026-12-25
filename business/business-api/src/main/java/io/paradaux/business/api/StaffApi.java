@@ -2,7 +2,6 @@ package io.paradaux.business.api;
 
 import io.paradaux.business.model.FirmEmployee;
 import io.paradaux.business.model.RolePermission;
-
 import java.util.List;
 import java.util.UUID;
 

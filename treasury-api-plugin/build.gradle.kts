@@ -5,11 +5,10 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.147"
-    id("com.gradleup.shadow")
+    id("io.paradaux.neoforge-server-conventions")
 }
 
 group = "io.paradaux"
-version = "1.0.0-neoforge"
 
 description = "TreasuryAPI (NeoForge port)"
 
@@ -19,15 +18,19 @@ java {
 }
 
 repositories {
-    mavenLocal()
     mavenCentral()
 }
 
 neoForge {
     version = "21.1.268"
+    addModdingDependenciesTo(sourceSets.test.get())
 }
 
 dependencies {
+    testImplementation(project(":treasury:treasury-api"))
+    testImplementation(project(":common"))
+    testImplementation(project(":business:business-api"))
+
     // Provided by the Treasury and Business mods at runtime.
     compileOnly(project(":treasury:treasury-api"))
     compileOnly(project(":business:business-api"))
@@ -51,14 +54,6 @@ dependencies {
     compileOnly(libs.jetbrains.annotations)
 }
 
-configurations.configureEach {
-    resolutionStrategy {
-        force("org.slf4j:slf4j-api:2.0.9")
-        force("org.apache.logging.log4j:log4j-api:2.22.1")
-        force("org.apache.logging.log4j:log4j-core:2.22.1")
-    }
-}
-
 sourceSets {
     main {
         resources {
@@ -66,7 +61,18 @@ sourceSets {
         }
     }
     test {
-        java.setSrcDirs(emptyList<String>())
+        // Preserve Paper fixtures upstream. New tests compile by default.
+        java.exclude(
+            "io/paradaux/treasuryapi/commands/BusinessKeyHandlerTest.java",
+            "io/paradaux/treasuryapi/commands/GovernmentKeyHandlerTest.java",
+            "io/paradaux/treasuryapi/commands/PersonalKeyHandlerTest.java",
+            "io/paradaux/treasuryapi/commands/UiAccessHandlerTest.java",
+            "io/paradaux/treasuryapi/guice/TreasuryAPIModuleSoftDependTest.java",
+            "io/paradaux/treasuryapi/startup/TreasuryApiPermissionDefaultsTest.java",
+            "io/paradaux/treasuryapi/tasks/GroupReconciliationTaskTest.java",
+            "io/paradaux/treasuryapi/tasks/MembershipCandidatesTest.java",
+            "io/paradaux/treasuryapi/tasks/ReconciliationSchedulingTest.java",
+        )
     }
 }
 

@@ -1,0 +1,80 @@
+# Building the NeoForge fork
+
+Use JDK 21, Python 3 and Git. Set `JAVA_HOME` to the JDK, especially for Gradle 8.
+Use the checked-in wrappers. On Windows substitute `.\gradlew.bat` for `sh gradlew`.
+The first build needs network access for public dependencies and Minecraft tooling.
+
+## Checkouts
+
+Clone the three repositories into one parent directory. The submodules use SSH remotes.
+The exact Elements revisions tested by CI are in [the NeoForge workflow](.github/workflows/neoforge.yml).
+
+```sh
+git clone -b neoforge --recurse-submodules git@github.com:PerennialWheat/hibernia-economy.git
+git clone -b hibernia git@github.com:PerennialWheat/Elements-Vault.git
+git clone -b hibernia git@github.com:PerennialWheat/Elements-Economy.git
+```
+
+For existing clones, check for local edits before running `git submodule sync --recursive`
+and `git submodule update --init --recursive`. Use `-Phibernia.vaultDir=/absolute/path/to/Elements-Vault`
+for a different checkout location. A standalone Realty checkout also accepts
+`-Phibernia.economyDir=/absolute/path/to/hibernia-economy`.
+
+## Build and verify
+
+Run each wrapper to completion before starting the next. They share outputs.
+
+```sh
+cd Elements-Economy
+sh gradlew :jarJar :check
+cd ../hibernia-economy
+sh gradlew build :hibernia-framework:test release
+cd realty
+sh gradlew build
+```
+
+- Elements-Economy uses Vault as a Gradle composite. Treasury runs Vault's Gradle 8 wrapper
+  for the 1.21.1 API because NeoGradle and the economy Gradle 9 build use different toolchains.
+  Neither needs a manual Maven Local publish. Both Elements mods ship separately from their
+  respective `build/libs` directories. Use the 1.21.1 jars.
+- The economy build substitutes the Framework checkout for its Maven coordinate.
+  `release/` contains Treasury, Business and TreasuryAPI. The plain jars are for project
+  dependencies. REST, Flyway and the economy explorer keep their original module boundaries.
+- Realty resolves the economy APIs and Treasury events from source. The shared backend and
+  migrations feed both `realty-neoforge/build/libs/` and `realty-web/realty-web-dist/build/libs/`.
+  Deploy only the mod to Minecraft. Run the web distribution separately.
+- Economy tests default to disposable MariaDB4j instances. The CI workflow provisions four
+  isolated databases. Never point test JDBC variables at existing data. Realty database tests
+  require Docker. Use `sh gradlew build -PskipDockerTests` in Realty to run the rest locally.
+- CI builds the pinned submodules and sibling repositories. If any are private, configure a
+  read-only `HIBERNIA_READ_TOKEN` with access to those repositories. The workflow does not deploy.
+
+## Reviewing an upstream merge
+
+Fetch each original repository separately. Before merging, run these from the economy root,
+using the actual incoming ref for each repository.
+
+```sh
+python ops/review-upstream.py . upstream/main
+python ops/review-upstream.py realty upstream/main
+python ops/review-upstream.py hibernia-framework upstream/main
+python ops/review-upstream.py ../Elements-Economy upstream/main
+python ops/review-upstream.py ../Elements-Vault upstream/main
+```
+
+The report compares the merge base to the incoming revision. For a retrospective report
+supply `--base PREVIOUS_UPSTREAM_SHA`. Categories are review hints. Inspect each diff,
+including deleted files and resources. A conflict-free merge cannot establish gameplay parity.
+
+1. Keep platform-independent changes in their original modules. Resolve Java 21 compatibility,
+   database resource loading and NeoForge dependency differences there with small patches.
+2. Compare Paper commands, permissions, events, messages and adapters with NeoForge counterparts.
+   Check explicit source exclusions and test exclusions in each build script. New tests compile
+   by default. Legacy ChestShop stays outside the build.
+3. Review the portable files in `realty/realty-neoforge/shared-sources.txt` for newly added
+   Paper imports. Review any new creator-hosted dependency and add a local substitution before using it.
+   Recheck the combined builds after bumping upstream module versions.
+4. Keep Elements changes in `src/` and the version-neutral `versions/common/`. Leave generated
+   variants and their version declarations alone. Update CI pins when the forks change.
+5. Push verified submodule commits on their fork branches first. Resolve parent gitlinks to
+   those revisions and rerun the complete build sequence before publishing the parent.

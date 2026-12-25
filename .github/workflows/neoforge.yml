@@ -1,0 +1,90 @@
+name: NeoForge 1.21.1
+on:
+  push:
+    branches: [neoforge]
+  pull_request:
+    branches: [neoforge]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=2s
+          --health-retries=20
+
+    env:
+      TREASURY_TEST_JDBC_URL: jdbc:mariadb://127.0.0.1:3306/treasury_test?sslMode=disable
+      TREASURY_TEST_DB_USER: root
+      TREASURY_TEST_DB_PASS: ci
+      BUSINESS_TEST_JDBC_URL: jdbc:mariadb://127.0.0.1:3306/business_test?sslMode=disable
+      BUSINESS_TEST_DB_USER: root
+      BUSINESS_TEST_DB_PASS: ci
+      TREASURYAPI_TEST_JDBC_URL: jdbc:mariadb://127.0.0.1:3306/treasuryapi_test?sslMode=disable
+      TREASURYAPI_TEST_DB_USER: root
+      TREASURYAPI_TEST_DB_PASS: ci
+      TREASURY_REST_TEST_JDBC_URL: jdbc:mariadb://127.0.0.1:3306/treasury_rest_test?sslMode=disable
+      TREASURY_REST_TEST_DB_USER: root
+      TREASURY_REST_TEST_DB_PASS: ci
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: hibernia-economy
+          fetch-depth: 0
+          submodules: recursive
+          token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PerennialWheat/Elements-Vault
+          ref: b6d69b74266bd2242362c459d45f62e11f7c705f
+          path: Elements-Vault
+          token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: PerennialWheat/Elements-Economy
+          ref: c07decddddffa4976866f83dd4c8a4a4df1f5783
+          path: Elements-Economy
+          token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Build Elements with the local Vault API
+        working-directory: Elements-Economy
+        run: sh gradlew :jarJar :check
+      - name: Create the test databases
+        run: |
+          docker exec "${{ job.services.mariadb.id }}" mariadb -uroot -pci -e "
+            CREATE DATABASE treasury_test;
+            CREATE DATABASE business_test;
+            CREATE DATABASE treasuryapi_test;
+            CREATE DATABASE treasury_rest_test;"
+
+      - name: Verify the economy mods and release bundle
+        working-directory: hibernia-economy
+        run: |
+          sh gradlew build :hibernia-framework:test release
+          node --test .github/scripts/release-metadata.test.mjs
+          RELEASE_VERSION=1.0.0-neoforge node .github/scripts/release-metadata.mjs manifest
+      - name: Build Realty and its web distribution with database tests
+        working-directory: hibernia-economy/realty
+        run: sh gradlew build

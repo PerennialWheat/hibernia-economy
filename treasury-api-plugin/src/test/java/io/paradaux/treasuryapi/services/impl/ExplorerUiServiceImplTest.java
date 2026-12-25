@@ -46,7 +46,7 @@ class ExplorerUiServiceImplTest {
         mapper = mock(ExplorerUiMapper.class);
         keycloak = mock(KeycloakAdminClient.class);
         plugin = mock(TreasuryAPI.class);
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("test"));
+        when(plugin.logger()).thenReturn(Logger.getLogger("test"));
         task = mock(PlayerGroupSync.class);
         service = new ExplorerUiServiceImpl(mapper, keycloak, plugin, Optional.of(task));
     }

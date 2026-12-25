@@ -4,7 +4,7 @@ license = "AGPL-3.0-or-later"
 
 [[mods]]
 modId = "business"
-version = "1.0.0-neoforge"
+version = "${modVersion}"
 displayName = "Business"
 description = "Companies, staff roles, firm accounts and corporate finance for NeoForge."
 

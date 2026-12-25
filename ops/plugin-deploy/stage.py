@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-PLUGINS = ('business', 'chestshop', 'treasury', 'treasury-api-plugin')
+PLUGINS = ('business', 'treasury', 'treasury-api-plugin')
 
 
 def verify_bundle(directory, expected_sha, expected_version):
@@ -22,7 +22,7 @@ def verify_bundle(directory, expected_sha, expected_version):
         raise ValueError('Release does not match the selected commit/version')
     names = {f'{plugin}-{expected_version}.jar': f'{plugin}.jar' for plugin in PLUGINS}
     if sorted(manifest['jars']) != sorted(names):
-        raise ValueError('Manifest must contain exactly the four release plugins')
+        raise ValueError('Manifest must contain exactly the three economy mods')
     for name in names:
         digest = hashlib.sha256((directory / name).read_bytes()).hexdigest()
         if digest != manifest['sha256'].get(name):
@@ -39,7 +39,7 @@ def quote(value):
 
 def is_current(sha):
     current = subprocess.check_output(
-        ['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/git/ref/heads/main',
+        ['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/git/ref/heads/neoforge',
          '--jq', '.object.sha'], text=True).strip()
     return current == sha
 
@@ -53,14 +53,14 @@ def stage(directory, version, sha, update_dir, transfer, current=is_current):
     if not update_dir or any(c in update_dir for c in '*?[]'):
         raise ValueError('SFTP_UPDATE_DIR must be non-root and contain no glob characters')
     if not current(sha):
-        print('Skipped: this release has been superseded on main.')
+        print('Skipped: this release has been superseded on neoforge.')
         return False
     remote_stage = f'{update_dir}/.economy-{version}'
     transfer([f'-mkdir {quote(update_dir)}', f'-mkdir {quote(remote_stage)}'] + [
         f'put {quote(str(Path(directory).resolve() / name))} {quote(remote_stage + "/" + name)}'
         for name in names])
     # SFTP has no portable remote checksum command. Read back the uploaded bytes
-    # and hash locally before making any JAR visible to Paper's update scanner.
+    # and hash locally before making any JAR visible to the staging directory.
     with tempfile.TemporaryDirectory(prefix='economy-verify-') as temporary:
         transfer([f'get {quote(remote_stage + "/" + name)} {quote(str(Path(temporary) / name))}'
                   for name in names])
@@ -68,10 +68,9 @@ def stage(directory, version, sha, update_dir, transfer, current=is_current):
             if hashlib.sha256((Path(temporary) / name).read_bytes()).hexdigest() != manifest['sha256'][name]:
                 raise ValueError(f'Remote checksum mismatch: {name}')
     if not current(sha):
-        print('Skipped promotion: this release has been superseded on main.')
+        print('Skipped promotion: this release has been superseded on neoforge.')
         return False
-    # Treasury is promoted last. On a subsequent restart its cohort check rejects
-    # mixed versions. SFTP cannot make the four renames atomic with server startup.
+    # Promote Treasury last. SFTP cannot make three renames atomic with server startup.
     ordered = sorted(names, key=lambda name: names[name] == 'treasury.jar')
     commands = []
     for name in ordered:

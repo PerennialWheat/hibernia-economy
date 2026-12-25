@@ -26,14 +26,14 @@ class ShadedMigrationRuntimeTest {
                     assertThat(input.readAllBytes()).isEqualTo(Files.readAllBytes(source));
                 }
             }
-            Class pluginType = loader.loadClass("org.flywaydb.core.extensibility.Plugin");
+            Class pluginType = loader.loadClass("io.paradaux.treasury.shaded.flyway.core.extensibility.Plugin");
             var providers = ServiceLoader.load(pluginType, loader).stream().toList();
             assertThat(providers).anySatisfy(provider -> {
                 Object instance = ((ServiceLoader.Provider<?>) provider).get();
-                assertThat(instance.getClass().getName()).isEqualTo("org.flywaydb.database.mysql.MySQLDatabaseType");
+                assertThat(instance.getClass().getName()).isEqualTo("io.paradaux.treasury.shaded.flyway.database.mysql.MySQLDatabaseType");
             });
             // Exercise Flyway configuration using only the shipped runtime (including relocated Jackson).
-            var flyway = loader.loadClass("org.flywaydb.core.Flyway");
+            var flyway = loader.loadClass("io.paradaux.treasury.shaded.flyway.core.Flyway");
             var configuration = flyway.getMethod("configure", ClassLoader.class).invoke(null, loader);
             assertThat(configuration.getClass().getMethod("load").invoke(configuration))
                     .isNotNull();

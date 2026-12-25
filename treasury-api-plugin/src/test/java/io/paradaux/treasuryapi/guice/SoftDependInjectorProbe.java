@@ -39,10 +39,10 @@ public final class SoftDependInjectorProbe {
     /** Creates the injector and resolves the handlers; throws whatever Guice throws. */
     public static Injector createInjector() {
         TreasuryAPI plugin = mock(TreasuryAPI.class);
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("soft-depend-probe"));
+        when(plugin.logger()).thenReturn(Logger.getLogger("soft-depend-probe"));
 
         Injector injector = Guice.createInjector(
-                new TreasuryAPIModule(plugin, mock(TreasuryApi.class), mock(BusinessApi.class)), new AbstractModule() {
+                new TreasuryAPIModule(plugin, mock(TreasuryApi.class), mock(BusinessApi.class), mock(io.paradaux.treasury.api.FeatureFlagApi.class)), new AbstractModule() {
                     @Override
                     protected void configure() {
                         bind(ApiKeyMapper.class).toInstance(mock(ApiKeyMapper.class));

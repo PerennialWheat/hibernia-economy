@@ -156,7 +156,7 @@ class FirmBalanceTaxAllocationProperties {
         when(m.event.getPeriodStart()).thenReturn(Instant.parse("2026-01-05T00:00:00Z"));
         Logger quiet = Logger.getLogger("firm-balance-tax-properties");
         quiet.setLevel(Level.OFF);
-        when(m.plugin.getLogger()).thenReturn(quiet);
+        when(m.plugin.logger()).thenReturn(quiet);
         return m;
     }
 

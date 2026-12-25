@@ -4,7 +4,7 @@ license = "AGPL-3.0-or-later"
 
 [[mods]]
 modId = "treasuryapi"
-version = "1.0.0-neoforge"
+version = "${modVersion}"
 displayName = "TreasuryAPI"
 description = "API key management, Explorer UI access and group reconciliation for NeoForge."
 

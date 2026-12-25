@@ -19,11 +19,11 @@ export function releaseVersion(env, now = new Date()) {
 export function writeManifest(directory, env, now = new Date()) {
   const version = env.RELEASE_VERSION;
   if (!version) throw new Error('Missing RELEASE_VERSION');
-  const jars = ['business', 'chestshop', 'treasury', 'treasury-api-plugin']
+  const jars = ['business', 'treasury', 'treasury-api-plugin']
     .map(name => `${name}-${version}.jar`).sort();
   const actual = fs.readdirSync(directory).filter(name => name.endsWith('.jar')).sort();
   if (JSON.stringify(actual) !== JSON.stringify(jars)) {
-    throw new Error('Release must contain exactly the four plugins at RELEASE_VERSION');
+    throw new Error('Release must contain exactly the three mods at RELEASE_VERSION');
   }
   const manifest = {
     version,

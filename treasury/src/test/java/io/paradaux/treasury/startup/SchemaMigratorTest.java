@@ -31,7 +31,9 @@ class SchemaMigratorTest {
         assertThat(config.getIgnoreMigrationPatterns()).isEmpty();
         assertThat(config.getUser()).isEqualTo("app");
         assertThat(config.getPassword()).isEqualTo("app-password");
-        assertThat(config.getLocations()).extracting(Object::toString).containsExactly("classpath:db/migration");
+        assertThat(config.getLocations()).hasSize(1);
+        assertThat(config.getLocations()[0].toString()).startsWith("filesystem:");
+        assertThat(java.nio.file.Path.of(config.getLocations()[0].getPath())).isDirectory();
     }
 
     @Test

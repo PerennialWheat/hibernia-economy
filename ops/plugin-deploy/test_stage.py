@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 import shlex
 import tempfile
@@ -124,7 +125,7 @@ class AuthenticationTest(unittest.TestCase):
             self.assertEqual(Path(host_file).read_text(), env['SFTP_KNOWN_HOSTS'] + '\n')
             child_env = kwargs['env']
             self.assertFalse(any(key.startswith('SFTP_') for key in child_env))
-            result = real_run([child_env['SSH_ASKPASS']], env=child_env, capture_output=True, text=True, check=True)
+            result = real_run([sys.executable, child_env['SSH_ASKPASS']], env=child_env, capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout, password + '\n')
 
         with patch.dict(os.environ, env, clear=True), patch.object(stage.subprocess, 'run', side_effect=inspect) as run:

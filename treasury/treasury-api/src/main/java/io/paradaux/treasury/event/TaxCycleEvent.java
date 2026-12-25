@@ -2,7 +2,6 @@ package io.paradaux.treasury.event;
 
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.model.tax.TaxCycleType;
-
 import java.time.Instant;
 
 /**
@@ -54,7 +53,8 @@ public class TaxCycleEvent {
      * @param periodStart The start instant of this cycle period (use as dedup key component).
      * @param taxApi      Live reference to the tax API for collecting charges inside this handler.
      */
-    public TaxCycleEvent(TaxCycleType cycleType, Instant periodStart, TaxApi taxApi) {        this.cycleType = cycleType;
+    public TaxCycleEvent(TaxCycleType cycleType, Instant periodStart, TaxApi taxApi) {
+        this.cycleType = cycleType;
         this.periodStart = periodStart;
         this.taxApi = taxApi;
     }

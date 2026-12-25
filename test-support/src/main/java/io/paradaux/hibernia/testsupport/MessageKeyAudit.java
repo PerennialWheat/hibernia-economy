@@ -1,7 +1,5 @@
 package io.paradaux.hibernia.testsupport;
 
-import org.junit.jupiter.api.Assertions;
-
 import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
@@ -17,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Assertions;
 
 /**
  * Bidirectional audit of a plugin's {@code messages.properties} against its Java
@@ -43,14 +42,13 @@ import java.util.stream.Stream;
 public final class MessageKeyAudit {
 
     /** Framework i18n methods that take a message key as their first {@code String} argument. */
-    private static final Pattern I18N_CALL = Pattern.compile(
-            "\\.(?:send|format|component|componentOr|broadcast|has)\\s*\\(");
+    private static final Pattern I18N_CALL =
+            Pattern.compile("\\.(?:send|format|component|componentOr|broadcast|(?<![Pp]ermissions\\.)has)\\s*\\(");
 
     /** A double-quoted string literal (no escaped quotes inside — message keys never contain them). */
     private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"\\\\]+)\"");
 
-    private MessageKeyAudit() {
-    }
+    private MessageKeyAudit() {}
 
     /**
      * Run the bidirectional audit and fail (via JUnit assertions) on any drift.
@@ -66,10 +64,8 @@ public final class MessageKeyAudit {
      *                          "placeholder.", "hibernia."}); keys under these are exempt from
      *                          the defined-but-unused check.
      */
-    public static void assertBidirectional(Path sourceRoot,
-                                           Path messagesFile,
-                                           List<String> keyPrefixes,
-                                           List<String> allowlistPrefixes) {
+    public static void assertBidirectional(
+            Path sourceRoot, Path messagesFile, List<String> keyPrefixes, List<String> allowlistPrefixes) {
         List<Path> sources = javaSources(sourceRoot);
         String allSource = readAll(sources);
         Set<String> definedKeys = definedKeys(messagesFile);
@@ -96,12 +92,14 @@ public final class MessageKeyAudit {
         StringBuilder failure = new StringBuilder();
         if (!undefined.isEmpty()) {
             failure.append("Message keys used in source but MISSING from ")
-                    .append(messagesFile.getFileName()).append(" (they render as a raw missing-key ")
+                    .append(messagesFile.getFileName())
+                    .append(" (they render as a raw missing-key ")
                     .append("placeholder at runtime):\n");
             undefined.forEach(k -> failure.append("  - ").append(k).append('\n'));
         }
         if (!unused.isEmpty()) {
-            failure.append("Message keys DEFINED in ").append(messagesFile.getFileName())
+            failure.append("Message keys DEFINED in ")
+                    .append(messagesFile.getFileName())
                     .append(" but used in no source file (dead i18n — remove them, or allowlist the ")
                     .append("prefix if the framework consumes them):\n");
             unused.forEach(k -> failure.append("  - ").append(k).append('\n'));
@@ -157,8 +155,8 @@ public final class MessageKeyAudit {
     }
 
     private static List<Path> javaSources(Path sourceRoot) {
-        Assertions.assertTrue(Files.isDirectory(sourceRoot),
-                "Source root does not exist or is not a directory: " + sourceRoot);
+        Assertions.assertTrue(
+                Files.isDirectory(sourceRoot), "Source root does not exist or is not a directory: " + sourceRoot);
         try (Stream<Path> walk = Files.walk(sourceRoot)) {
             return walk.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".java"))

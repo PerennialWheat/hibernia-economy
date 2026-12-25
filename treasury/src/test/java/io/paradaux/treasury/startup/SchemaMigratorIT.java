@@ -29,7 +29,7 @@ class SchemaMigratorIT extends IntegrationTestBase {
         try (var loader = new java.net.URLClassLoader(
                         new java.net.URL[] {artifact.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
                 var connection = dataSource.getConnection()) {
-            var flywayType = loader.loadClass("org.flywaydb.core.Flyway");
+            var flywayType = loader.loadClass("io.paradaux.treasury.shaded.flyway.core.Flyway");
             var configuration =
                     flywayType.getMethod("configure", ClassLoader.class).invoke(null, loader);
             var type = configuration.getClass();

@@ -25,6 +25,8 @@ class TreasuryMessageKeyAuditTest {
                 // Framework-/template-consumed prefixes, exempt from the dead-key check:
                 // placeholder.* are MiniMessage tokens expanded into other messages, not
                 // sent as keys themselves.
-                List.of("placeholder."));
+                // The two Paper-only administration paths retain their translations for merges.
+                List.of("placeholder.", "find.placeholder.", "shop.placeholder.",
+                        "treasury.admin.ingest.", "treasury.tax.status.unregistered-"));
     }
 }

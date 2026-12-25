@@ -4,7 +4,7 @@ license = "AGPL-3.0-or-later"
 
 [[mods]]
 modId = "treasury"
-version = "1.0.0-neoforge"
+version = "${modVersion}"
 displayName = "Treasury"
 description = "Double-entry economy system for NeoForge."
 

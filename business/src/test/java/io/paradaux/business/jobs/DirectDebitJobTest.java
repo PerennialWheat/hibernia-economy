@@ -6,13 +6,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.paradaux.business.Business;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.business.services.DirectDebitService;
 import org.junit.jupiter.api.Test;
 
 class DirectDebitJobTest {
     private final DirectDebitService debits = mock(DirectDebitService.class);
-    private final DirectDebitJob job = new DirectDebitJob(mock(Business.class), debits);
+    private final DirectDebitJob job = new DirectDebitJob(debits, mock(HiberniaScheduler.class));
 
     @Test
     void runsOnePassPerTickWhetherOrNotAnythingHappened() {

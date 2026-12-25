@@ -105,3 +105,10 @@ COPILOT.md
 .cursor/
 .claude/
 server/
+
+# Minecraft's Log4j configuration writes test logs from each mod working directory.
+/business/logs/
+/treasury/logs/
+/treasury-api-plugin/logs/
+/build-logic/.kotlin/
+.jqwik-database

@@ -1,5 +1,8 @@
 # Hibernia Economy
 
+**NeoForge 1.21.1** — Follow [the fork build and upstream merge guide](NEOFORGE.md).
+The original Paper architecture and deployment notes below remain as reference.
+
 A complete, server-grade economy for Minecraft networks — a double-entry ledger,
 companies and staff, automated shops, property, taxation, a REST API, and a
 public web explorer, all in one place.
@@ -125,29 +128,19 @@ There are two audiences, two doc sets:
 
 ## Getting started (development)
 
-### Prerequisites
-
-- **JDK 25** (Temurin recommended). The Gradle wrapper is included — you do **not**
-  need a system Gradle.
-- **Node.js 22 + npm** — only for `economy-explorer`.
-- **MariaDB 10.11+ / MySQL** — to run the services, or for full integration tests.
-  (JVM integration tests can also spin up an embedded MariaDB via MariaDB4j, no
-  install required.)
-- **git** with submodule support, if you need `realty`/`hibernia-framework` from
-  source.
-
 ### Clone and build
 
-```bash
-git clone <this-repo> hibernia-economy
-cd hibernia-economy
+Use Java 21 and Python 3. Check out the matching Elements repositories alongside
+this repository as described in [NEOFORGE.md](NEOFORGE.md). From this directory run
 
-# Build and test everything (one wrapper, one build graph):
+```bash
+git submodule update --init --recursive
+./gradlew build release
+cd realty
 ./gradlew build
 ```
 
-On Windows use `.\gradlew.bat`. The first run downloads the Gradle distribution and
-dependencies; later runs are cached.
+On Windows use `.\gradlew.bat`. Realty's database tests use Docker.
 
 ### The Economy Explorer (web)
 

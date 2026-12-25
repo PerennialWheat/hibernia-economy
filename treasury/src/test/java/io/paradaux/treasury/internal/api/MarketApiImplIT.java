@@ -349,13 +349,21 @@ class MarketApiImplIT extends IntegrationTestBase {
     }
 
     @Test
-    void upsertShop_onDuplicateLocation_updatesInPlace() throws Exception {
+    void upsertShop_onDuplicateOffer_updatesInPlace() throws Exception {
         UUID owner = UUID.randomUUID();
         market.upsertShop(shop("world", 1, 2, 3, "PERSONAL", null, owner, new BigDecimal("10.00"), null, 16, 100));
         long firstId =
                 ((Number) query("SELECT shop_id FROM chestshop_shop").get(0).get("shop_id")).longValue();
 
-        // Same location, new price/stock/item → updates the existing row, same shop_id.
+        // Same location and item key, new price/stock → updates the existing row, same shop_id.
+        market.upsertShop(shop("world", 1, 2, 3, "PERSONAL", null, owner, new BigDecimal("12.50"),
+                new BigDecimal("9.00"), 8, 64));
+        List<Map<String, Object>> updated = query("SELECT * FROM chestshop_shop");
+        assertEquals(1, updated.size());
+        assertEquals(firstId, ((Number) updated.get(0).get("shop_id")).longValue());
+        assertEquals(64, ((Number) updated.get(0).get("current_stock")).intValue());
+
+        // V68 keys Elements offers by location AND item. A second item must coexist.
         market.upsertShop(new ChestShopShopRecord(
                 "world",
                 1,
@@ -378,10 +386,11 @@ class MarketApiImplIT extends IntegrationTestBase {
                 128,
                 null));
 
-        List<Map<String, Object>> rows = query("SELECT * FROM chestshop_shop");
-        assertEquals(1, rows.size(), "upsert must not create a second row for the same location");
+        List<Map<String, Object>> rows = query("SELECT * FROM chestshop_shop WHERE item_key='EMERALD'");
+        assertEquals(1, rows.size(), "missing second offer");
         Map<String, Object> r = rows.get(0);
-        assertEquals(firstId, ((Number) r.get("shop_id")).longValue());
+        assertTrue(firstId != ((Number) r.get("shop_id")).longValue());
+        assertEquals(2, query("SELECT * FROM chestshop_shop").size());
         assertEquals("EMERALD", r.get("material"));
         assertEquals(0, new BigDecimal("12.50").compareTo((BigDecimal) r.get("buy_price")));
         assertEquals(0, new BigDecimal("9.00").compareTo((BigDecimal) r.get("sell_price")));
