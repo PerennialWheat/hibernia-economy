@@ -15,6 +15,10 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopShopRecord;
 import io.paradaux.treasury.api.market.ShopResult;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
+import io.paradaux.treasury.services.cache.AccountRedirectCache;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper;
+import io.paradaux.treasury.api.market.ShopLocation;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import net.minecraft.world.item.ItemStack;
@@ -43,15 +47,20 @@ public final class ElementsShopSync {
     private final MarketApi market;
     private final ShopQueryApi shopQuery;
     private final ShopQueryMapper shopQueryMapper;
+    private final ChestShopMarketMapper marketMapper;
     private final ElementsSaleHandler saleHandler;
+    private final AccountRedirectCache redirects;
+    private final Map<String, Integer> lastRedirects = new ConcurrentHashMap<>();
     private final Map<String, ShopPosition> lastPositions = new ConcurrentHashMap<>();
 
     public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
-                            ElementsSaleHandler saleHandler) {
+                            ChestShopMarketMapper marketMapper, ElementsSaleHandler saleHandler, AccountRedirectCache redirects) {
+        this.redirects = redirects;
         this.api = api;
         this.market = market;
         this.shopQuery = shopQuery;
         this.shopQueryMapper = shopQueryMapper;
+        this.marketMapper = marketMapper;
         this.saleHandler = saleHandler;
     }
 
@@ -63,19 +72,40 @@ public final class ElementsShopSync {
         if (registryOpt.isEmpty()) return;
         ShopRegistry registry = registryOpt.get();
         List<ShopInfo> shops = registry.all();
-        // Retire old positions first, including swaps and removals. Never sweep unrelated rows.
-        Set<ShopPosition> active = new HashSet<>();
-        for (ShopInfo shop : shops) {
-            if (!shop.positions().isEmpty()) active.add(shop.positions().get(0));
+        // Clear stale position hints before processing moves or swaps. A failed
+        // load cannot prove absence, even for shops remembered from this session.
+        lastPositions.clear();
+        lastRedirects.clear();
+        for (ShopInfo shop : shops) syncShop(shop, registry);
+
+        var server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null || !registry.snapshotComplete(ShopSource.PLAYER)) return;
+        Map<String, UUID> worlds = new HashMap<>();
+        for (var dimension : server.levelKeys()) {
+            worlds.put(ElementsIds.worldName(dimension), ElementsIds.worldUuid(dimension));
         }
-        for (ShopPosition old : new HashSet<>(lastPositions.values())) {
-            if (!active.contains(old)) {
-                market.deactivateShop(ElementsIds.worldName(old.dimension()),
-                        old.pos().getX(), old.pos().getY(), old.pos().getZ());
+        Set<ShopLocation> active = new HashSet<>();
+        for (ShopInfo shop : shops) {
+            if (shop.positions().isEmpty()) continue;
+            ShopPosition main = shop.positions().get(0);
+            active.add(new ShopLocation(ElementsIds.worldName(main.dimension()), ElementsIds.worldUuid(main.dimension()),
+                    main.pos().getX(), main.pos().getY(), main.pos().getZ()));
+        }
+        try {
+            retireMissing(worlds, active, registry.snapshotComplete(ShopSource.SERVER));
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
+                    .warn("Could not reconcile shop locations. Retry on the next registry reload.", failure);
+        }
+    }
+
+    void retireMissing(Map<String, UUID> worlds, Set<ShopLocation> active, boolean includeServer) {
+        for (ShopLocation old : shopQueryMapper.reconciliationCandidates(includeServer)) {
+            // Only our dimension-derived UUIDs qualify. Leave Paper and unavailable worlds alone.
+            if (old.worldUuid() != null && old.worldUuid().equals(worlds.get(old.world())) && !active.contains(old)) {
+                marketMapper.retireMissingOffers(old, includeServer);
             }
         }
-        lastPositions.clear();
-        for (ShopInfo shop : shops) syncShop(shop, registry);
     }
 
     /** Full structural sync for one shop after a create/link/owner/offer/flag change. */
@@ -101,7 +131,7 @@ public final class ElementsShopSync {
     }
 
     /**
-     * Fallback stock-only sweep. Hoppers, other mods and direct chest edits do not emit Elements
+     * Fallback stock sweep. Rebuild owner fields when the cached redirect changes. Hoppers, other mods and direct chest edits do not emit Elements
      * events; this refreshes only current_stock/estimated_capacity, skips unloaded shops, and the
      * mapper skips rows whose values are unchanged.
      */
@@ -111,12 +141,22 @@ public final class ElementsShopSync {
         Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
         if (registryOpt.isEmpty()) return;
         ShopRegistry registry = registryOpt.get();
-        for (ShopInfo shop : registry.playerShops()) syncStock(shop, registry);
+        for (ShopInfo shop : registry.playerShops()) {
+            if (lastRedirects.getOrDefault(key(shop), -2) != redirectFor(shop)) syncShop(shop, registry);
+            else syncStock(shop, registry);
+        }
         for (ShopInfo shop : registry.serverShops()) syncStock(shop, registry);
+    }
+
+    private int redirectFor(ShopInfo shop) {
+        if (shop.server() || shop.owner() == null || ElementsIds.isAccountUuid(shop.owner())) return -1;
+        Integer redirect = redirects.get(shop.owner());
+        return redirect == null ? -1 : redirect;
     }
 
     public void syncShop(ShopInfo shop, ShopRegistry registry) {
         String shopKey = key(shop);
+        lastRedirects.remove(shopKey);
         if (shop.positions().isEmpty()) {
             ShopPosition previous = lastPositions.remove(shopKey);
             if (previous != null) {
@@ -135,8 +175,12 @@ public final class ElementsShopSync {
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         StockSnapshot stock = registry.stock(shop).orElse(null);
+        int redirect = redirectFor(shop);
         OwnerFields owner = ownerFields(shop);
-        if (!shop.server() && shop.owner() != null && owner.accountId() == null) return;
+        if (!shop.server() && shop.owner() != null && owner.accountId() == null) {
+            market.deactivateShop(world, x, y, z);
+            return;
+        }
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
         boolean adminShop = shop.server() && saleHandler.assignedServerAccountId(shop.id()) < 0;
         List<ShopResult> existingRows = existingRows(world, x, y, z);
@@ -187,6 +231,9 @@ public final class ElementsShopSync {
         market.setShopVisibility(world, x, y, z, shop.visible());
         market.setShopHologram(world, x, y, z, shop.hologram());
 
+        lastRedirects.put(shopKey, redirect);
+        // Missing mod items are not evidence that an offer was deleted.
+        if (shop.offers().stream().anyMatch(offer -> offer.item().isEmpty())) return;
         // Deactivate offers that no longer exist on this shop.
         for (ShopResult row : existingRows) {
             if (!currentKeys.contains(row.itemKey())) {
@@ -220,6 +267,7 @@ public final class ElementsShopSync {
 
     public void deactivate(ShopInfo shop) {
         String shopKey = key(shop);
+        lastRedirects.remove(shopKey);
         ShopPosition pos = shop.positions().isEmpty()
                 ? lastPositions.remove(shopKey)
                 : shop.positions().get(0);

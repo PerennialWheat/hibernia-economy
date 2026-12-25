@@ -120,6 +120,16 @@ public interface ShopQueryMapper {
             @Param("minZ") int minZ,
             @Param("maxZ") int maxZ);
 
+    // A personal owner identifies a player container. Ownerless records can also
+    // represent admin containers, so require both stores before retiring those.
+    @Select("""
+            SELECT DISTINCT world, world_uuid AS worldUuid, sign_x AS signX, sign_y AS signY, sign_z AS signZ
+            FROM chestshop_shop
+            WHERE active = 1 AND world_uuid IS NOT NULL
+              AND (#{includeServer} OR shop_owner_uuid_bin IS NOT NULL)
+            """)
+    List<ShopLocation> reconciliationCandidates(@Param("includeServer") boolean includeServer);
+
     /** Locations of all active shop signs, optionally scoped to one world. */
     @Select("""
             <script>

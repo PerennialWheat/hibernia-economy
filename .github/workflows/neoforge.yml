@@ -51,14 +51,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Vault
-          ref: 6c4a110d8729333c30fd31966d3bd7ac8ee0b20b
+          ref: e5e93071bbde997b4d53e3aefc2a73b33602433b
           path: Elements-Vault
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Economy
-          ref: e17d73721eba21b7c2c9fc0d75ede49fb0587f2e
+          ref: 31eee672ba3b8833dcf2c4f698b1fc7c491fd908
           path: Elements-Economy
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
@@ -68,6 +68,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Check migrations against the previous NeoForge revision
+        working-directory: hibernia-economy
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=HEAD^1; fi
+          node economy-flyway/scripts/check-migrations.mjs "$BASE"
       - name: Build Elements with the local Vault API
         working-directory: Elements-Economy
         run: sh gradlew :jarJar :check

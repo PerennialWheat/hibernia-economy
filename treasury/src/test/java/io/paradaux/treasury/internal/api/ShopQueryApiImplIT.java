@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.paradaux.treasury.api.market.ShopLocation;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper;
+import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.api.market.ShopResult;
 import io.paradaux.treasury.api.market.ShopSearchQuery;
 import io.paradaux.treasury.testsupport.IntegrationTestBase;
@@ -40,6 +42,34 @@ class ShopQueryApiImplIT extends IntegrationTestBase {
     }
 
     // ── searchShops ───────────────────────────────────────────────────────────
+
+    @Test
+    void reconciliationScopesOffersToTheLoadedStoresAndDimension() throws Exception {
+        var reads = injector.getInstance(ShopQueryMapper.class);
+        var writes = injector.getInstance(ChestShopMarketMapper.class);
+        insertShop("world", 10, 64, 10, "DIAMOND", "Diamond", bd("5.00"), null, 64, 0, 1, 1);
+        insertShop("world", 10, 64, 10, "GOLD", "Gold", bd("3.00"), null, 64, 0, 1, 1);
+        insertShop("world", 12, 64, 10, "IRON", "Iron", bd("2.00"), null, 64, 0, 1, 1);
+        UUID dimension = UUID.randomUUID();
+        try (Connection c = dataSource.getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE chestshop_shop SET world_uuid=?, shop_owner_uuid_bin=IF(sign_x=10,?,NULL)")) {
+            ps.setBytes(1, uuidToBytes(dimension));
+            ps.setBytes(2, uuidToBytes(UUID.randomUUID()));
+            ps.executeUpdate();
+            if (!c.getAutoCommit()) c.commit();
+        }
+        var player = new ShopLocation("world", dimension, 10, 64, 10);
+        var server = new ShopLocation("world", dimension, 12, 64, 10);
+        assertEquals(List.of(player), reads.reconciliationCandidates(false));
+        writes.retireMissingOffers(server, false);
+        writes.retireMissingOffers(new ShopLocation("world", UUID.randomUUID(), 10, 64, 10), true);
+        assertEquals(3, reads.activeShopLocations("world").size());
+        writes.retireMissingOffers(player, false);
+        assertEquals(List.of(server), reads.reconciliationCandidates(true));
+        writes.retireMissingOffers(server, true);
+        assertTrue(reads.activeShopLocations("world").isEmpty());
+    }
 
     @Test
     void searchShops_exactMatch_returnsOnlyThatItem_activeAndVisible() {

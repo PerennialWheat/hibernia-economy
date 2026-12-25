@@ -155,7 +155,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 }
             }
         } else {
-            shopAccount = ownerAccountId(sale.owner());
+            shopAccount = backend.resolveAccountId(sale.owner(), true);
             if (shopAccount < 0) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
@@ -163,7 +163,8 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
             if (account == null) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
-            if (account.isArchived()) {
+            if (account.isArchived() || (account.getAccountType() == AccountType.GOVERNMENT
+                    && config.isGovernmentShopBlocked(account.getDisplayName()))) {
                 return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
             }
         }
@@ -173,8 +174,11 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         boolean customerBought = sale.customerBought();
         int sender = customerBought ? customerAccount : shopAccount;
         int receiver = customerBought ? shopAccount : customerAccount;
-        UUID senderInitiator = initiatorFor(sender, sale.customer());
-        UUID receiverInitiator = initiatorFor(receiver, sale.customer());
+        if (sender == receiver && !sale.customer().equals(sale.owner())) {
+            return ShopSaleSettlement.fail(Component.literal("Both sides of this trade use the same account."));
+        }
+        UUID senderInitiator = initiatorFor(sender, customerAccount, sale.customer());
+        UUID receiverInitiator = initiatorFor(receiver, customerAccount, sale.customer());
 
         String description = memo(sale);
         boolean receiverIsAdmin = customerBought && server && !serverEconomyConfigured(sale.shopId());
@@ -213,7 +217,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         // A per-shop government account behaves like a G: sign shop (normal tax rate); the shared
         // server-economy/SYSTEM admin shop uses the server tax rate.
         double pct = (serverShop && !assignedGovernmentShop) ? config.getServerTaxAmount() : config.getTaxAmount();
-        if (pct <= 0) return BigDecimal.ZERO;
+        if (pct <= 0 || receiverAccount == taxApi.getDefaultTaxAccountId()) return BigDecimal.ZERO;
         var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
         var customer = server == null ? null : server.getPlayerList().getPlayer(sale.customer());
         boolean operator = customer != null && server.getPlayerList().isOp(customer.getGameProfile());
@@ -270,12 +274,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
 
     /** Account id behind a shop owner UUID (personal or synthetic firm/government account). */
     public int ownerAccountId(UUID owner) {
-        if (owner == null) return -1;
-        if (ElementsIds.isAccountUuid(owner)) {
-            int id = ElementsIds.accountIdFromUuid(owner);
-            return api.hasAccountByAccountId(id) ? id : -1;
-        }
-        return backend.resolveAccountId(owner, true);
+        return backend.resolveAccountId(owner, false);
     }
 
     /**
@@ -360,8 +359,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         }
     }
 
-    private UUID initiatorFor(int accountId, UUID customer) {
-        int customerAccount = backend.resolveAccountId(customer, false);
+    private UUID initiatorFor(int accountId, int customerAccount, UUID customer) {
         if (accountId == customerAccount) return customer;
         Account acc = api.getAccountById(accountId);
         if (acc != null && acc.getAccountType() == AccountType.PERSONAL && acc.getOwnerUuid() != null) {

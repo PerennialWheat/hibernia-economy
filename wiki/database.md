@@ -78,17 +78,17 @@ disband. Release changes no account links, balances or ownership.
 Deploy V33 together with the Business plugin, REST API and Explorer changes:
 older application versions assume names identify a single row even across archives.
 
-## Name namespace (V69, PAR-501)
+## Name namespace (V71, PAR-501)
 
-V69 adds `name_claims`, `name_claim_events`, two procedures and nine triggers
+V71 adds `name_claims`, `name_claim_events`, two procedures and nine triggers
 on `economy_players`, `firm` and `accounts`, behind two flags that start off:
 `economy.name_claims` records who holds each name and logs what a shared
 namespace would refuse, and `economy.name_namespace` also refuses a firm or
 government account that takes a held name. With both off, every write behaves
-as it did before V69. The rules, the rollout and the operating notes are in
+as it did before V71. The rules, the rollout and the operating notes are in
 [Name namespace](name-namespace.md).
 
-Existing per-table uniqueness rules are unchanged. V69 has no backfill and no
+Existing per-table uniqueness rules are unchanged. V71 has no backfill and no
 check of existing names: `name_claims` fills as names are written.
 
 V40 and V41, the earlier attempt, have been withdrawn; versions 40 and 41 are
@@ -110,7 +110,7 @@ Each pair includes IDs, original spelling, owner UUIDs and lifecycle flags. The
 `comparison_basis` column distinguishes existing `utf8mb4_unicode_ci` equality
 from additional candidates that match only after trimming surrounding ASCII
 spaces. This is an informational comparison; enforcement waits behind the
-[V69 flags](name-namespace.md). Punctuation
+[V71 flags](name-namespace.md). Punctuation
 is significant; blocked-term filtering is not used as a uniqueness rule. Null
 account display names are omitted because they do not identify a name claim.
 
@@ -228,7 +228,7 @@ them; nothing else does.
   then walked on `idx_postings_account_txn_amount`. This relies on txn ids being
   assigned in settlement order.
 
-## Treasury Wrapped (V68, PAR-654)
+## Treasury Wrapped (V70, PAR-654)
 
 `treasury_wrapped` holds one frozen year-end recap per player and edition, where
 the edition is the calendar year the recap looks back on. An operator script
@@ -244,7 +244,7 @@ log, so `/treasury wrapped` reads one row by primary key and does no ledger work
 - **No foreign keys.** `account_id` is the PERSONAL account that was summarised.
   A recap is a record of the year and must not block, or be removed by, a later
   change to that account.
-- **Release.** V68 registers `treasury.wrapped`, disabled. Nothing reads or
+- **Release.** V70 registers `treasury.wrapped`, disabled. Nothing reads or
   writes the table until an edition has been seeded and the flag enabled.
 - **Who has a row.** Players seen in the last 90 days of the season, under a
   real name, whose personal account moved money in it. Running the script again

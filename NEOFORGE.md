@@ -81,7 +81,24 @@ including deleted files and resources. A conflict-free merge cannot establish ga
 5. Push verified submodule commits on their fork branches first. Resolve parent gitlinks to
    those revisions and rerun the complete build sequence before publishing the parent.
 
+## Elements accounts and shop reloads
+
+Default player wallets follow Treasury government redirects. A broken redirect or a government
+name collision blocks fallback to a personal wallet. Reads do not seed accounts. The first
+write uses the Treasury ledger's starting balance rules. Shop listings pick up redirect changes
+on the next stock sweep after the redirect cache refreshes.
+
+At startup and on `/economy reload`, Treasury retires missing positions only for known
+NeoForge dimensions after a complete player shop load. Ownerless rows also require a complete
+server shop load because admin containers share the player store. For file storage, keep
+an explicit empty map (`{}`) when removing the last shop offline. Missing or unreadable
+files cannot authorize a sweep. Deploy Elements Economy and Vault together with Treasury.
+
 ## Flyway migration numbering
+
+NeoForge CI compares migrations with the previous revision. Run
+`node economy-flyway/scripts/check-migrations.mjs <pre-merge-commit>` before pushing a merge.
+
 
 This fork and Paper share the economy migrations through V67. NeoForge databases already
 use V68 for multi-offer shops and V69 for Elements server accounts. Keep their filenames

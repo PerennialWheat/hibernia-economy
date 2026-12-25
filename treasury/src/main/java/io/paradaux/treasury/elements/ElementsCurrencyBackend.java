@@ -13,6 +13,7 @@ import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.model.economy.BalanceEntry;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.services.LedgerService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.slf4j.Logger;
@@ -35,14 +36,16 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
 
     private final TreasuryApi api;
     private final AccountService accounts;
+    private final LedgerService ledger;
     private final ElementsConfiguration config;
     private final ElementsCurrency currency;
     private volatile int systemAccountId = -1;
 
-    public ElementsCurrencyBackend(TreasuryApi api, AccountService accounts, ElementsConfiguration config,
+    public ElementsCurrencyBackend(TreasuryApi api, AccountService accounts, LedgerService ledger, ElementsConfiguration config,
                                    ElementsCurrency currency) {
         this.api = api;
         this.accounts = accounts;
+        this.ledger = ledger;
         this.config = config;
         this.currency = currency;
     }
@@ -115,7 +118,23 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
             int id = ElementsIds.accountIdFromUuid(owner);
             return api.hasAccountByAccountId(id) ? id : -1;
         }
-        if (createPersonal) return accounts.getOrCreatePersonalAccountId(owner);
+        return resolvePlayer(accounts, ledger, owner, createPersonal);
+    }
+
+    // Only default external wallets follow redirects. A broken redirect must never
+    // silently debit a personal wallet or create one with a starting balance.
+    static int resolvePlayer(AccountService accounts, LedgerService ledger, UUID owner, boolean create) {
+        Integer redirect = accounts.findRedirectedAccount(owner).orElse(null);
+        if (redirect != null) {
+            var target = accounts.getAccountById(redirect);
+            return target != null && !target.isArchived() && target.getAccountType() == AccountType.GOVERNMENT
+                    ? redirect : -1;
+        }
+        if (accounts.hasGovernmentNameCollision(owner)) return -1;
+        if (create) {
+            var personal = ledger.resolveOrCreatePersonal(owner);
+            return personal.isArchived() ? -1 : personal.getAccountId();
+        }
         Integer id = accounts.findPersonalAccountId(owner);
         return id == null ? -1 : id;
     }

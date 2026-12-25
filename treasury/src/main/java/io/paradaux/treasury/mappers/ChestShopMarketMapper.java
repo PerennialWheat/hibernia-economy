@@ -102,6 +102,15 @@ public interface ChestShopMarketMapper {
     void deactivateShop(@Param("world") String world, @Param("x") int x, @Param("y") int y, @Param("z") int z);
 
     @Update("""
+            UPDATE chestshop_shop SET active = 0
+            WHERE active = 1 AND world_uuid = #{pos.worldUuid} AND world = #{pos.world}
+              AND sign_x = #{pos.signX} AND sign_y = #{pos.signY} AND sign_z = #{pos.signZ}
+              AND (#{includeServer} OR shop_owner_uuid_bin IS NOT NULL)
+            """)
+    void retireMissingOffers(@Param("pos") io.paradaux.treasury.api.market.ShopLocation pos,
+                             @Param("includeServer") boolean includeServer);
+
+    @Update("""
             UPDATE chestshop_shop
                SET current_stock = #{stock,jdbcType=INTEGER},
                    estimated_capacity = #{capacity,jdbcType=INTEGER},

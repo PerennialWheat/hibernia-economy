@@ -245,7 +245,7 @@ for collection rules and ledger reconciliation.
 
 ## Treasury Wrapped (PAR-654)
 
-V68 creates `treasury_wrapped` and registers `treasury.wrapped` disabled. The
+V70 creates `treasury_wrapped` and registers `treasury.wrapped` disabled. The
 operator script in `ops/wrapped` writes one row per player and edition, with the
 recap already worded and formatted. Treasury only reads it.
 

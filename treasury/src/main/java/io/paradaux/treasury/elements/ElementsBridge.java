@@ -28,9 +28,12 @@ import io.paradaux.treasury.internal.model.config.EconomyConfiguration;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.find.FindPresentation;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
+import io.paradaux.treasury.services.cache.AccountRedirectCache;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.GroupResolver;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
@@ -58,8 +61,9 @@ public final class ElementsBridge {
     private int ticks;
 
     @Inject
-    public ElementsBridge(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
+    public ElementsBridge(TreasuryApi api, AccountService accounts, LedgerService ledger, AccountRedirectCache redirects, TaxApi taxApi, GroupResolver groups,
                           MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
+                          ChestShopMarketMapper marketMapper,
                           ElementsConfiguration config, EconomyConfiguration economyConfig,
                           ServerShopAccounts serverShopAccounts, FindPresentation findPresentation) {
         this.api = api;
@@ -71,10 +75,10 @@ public final class ElementsBridge {
         this.shopQueryMapper = shopQueryMapper;
         this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
-        this.backend = new ElementsCurrencyBackend(api, accounts, config, currency);
+        this.backend = new ElementsCurrencyBackend(api, accounts, ledger, config, currency);
         this.saleHandler = new ElementsSaleHandler(
                 api, accounts, taxApi, groups, config, currency, backend, serverShopAccounts);
-        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, saleHandler);
+        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, marketMapper, saleHandler, redirects);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);

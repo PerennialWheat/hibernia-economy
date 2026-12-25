@@ -14,7 +14,7 @@ language model.
 
 - Node 22, and `npm ci` run in `economy-explorer`. The script has no dependencies
   of its own and borrows the Explorer's MySQL driver.
-- Migration V68 applied to the database. It creates the table and registers the
+- Migration V70 applied to the database. It creates the table and registers the
   `treasury.wrapped` flag, switched off.
 - The same connection variables as the Explorer's scripts: `DB_HOST`, `DB_PORT`,
   `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`. `node --env-file=<file>` works. The
@@ -53,7 +53,7 @@ The plan for 2026: the code and the migration deploy first, with the flag off.
 The edition is seeded once to check it, seeded again on 31 December, and then
 released by switching the flag on.
 
-**First seed, once V68 is deployed (25 December).**
+**First seed, once V70 is deployed (25 December).**
 
 ```bash
 node ops/wrapped/wrapped.mjs status

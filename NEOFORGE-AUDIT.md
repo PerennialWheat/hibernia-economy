@@ -7,6 +7,18 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Follow-up on earlier merges
+
+- In a disposable copy of the 026bb5eb release with MariaDB 10.11, a malformed shop file,
+  a bad entry and a missing file preserved existing rows. Starting with an explicit empty
+  player map retired both player offers and left the server offer active. Restoring the map
+  and reloading reactivated both offers.
+- With two clients, a $10 purchase credited the redirected government account in full.
+  Removing the redirect updated both listings without a restart or reload. The next purchase
+  paid the personal account $9.50 and the tax account $0.50.
+- The Flyway checker accepted the V69 to V72 upgrade and rejected the historical V66 rename
+  when run against d90381ab. CI now runs it against the pre-merge revision.
+
 ## Upstream merge through 026bb5eb
 
 The previous findings below describe the earlier audit. This follow-up merges Paper through
@@ -34,8 +46,7 @@ V68–V72 checksums. No legacy shop data was imported.
   Paper dialog. Tested a reminder, first and second pages, the opened timestamp and a
   player without a recap against a seeded upstream sample. An old message file receives
   new defaults in memory and keeps local overrides. Paper's dialog test remains excluded.
-- **Open items.** Offline shop deletions still need authoritative reconciliation.
-  Player resolution checks online players and the economy directory. An offline name
+- **Open items.** Player resolution checks online players and the economy directory. An offline name
   present only in a vanilla profile cache may not resolve. The merge was tested in a
   disposable server copy. The original server installation is unchanged.
 
@@ -79,9 +90,9 @@ V68–V72 checksums. No legacy shop data was imported.
 Route counts use unique Java filename and literal `@Route` pairs in each main source tree.
 They do not prove command registration, authorization or message equivalence. Shop parity uses
 Elements mechanics. The web directory and in-game search have different filters. Server shops
-without positions cannot be represented by coordinate rows. Rows for shops removed while the
-server was offline lack a reliable persisted Elements identity. Do not globally deactivate old
-rows or repurpose historical ChestShop records to address that gap.
+without positions cannot be represented by coordinate rows. Offline removals are reconciled by dimension UUID and
+position after a complete registry load. Historical rows with unknown or different world UUIDs
+are excluded. See [shop reloads](NEOFORGE.md#elements-accounts-and-shop-reloads).
 
 ## Integration contracts
 

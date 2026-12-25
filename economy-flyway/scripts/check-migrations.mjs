@@ -30,7 +30,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readdirSync, existsSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const VERSIONED = /^V([1-9]\d*)__([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$/;
@@ -47,7 +47,7 @@ if (!baseRef || process.argv.length > (upgradeTarget || upgradeExcludes ? 4 : 3)
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const root = git('-C', scriptDir, 'rev-parse', '--show-toplevel');
-const migrationDir = relative(root, join(scriptDir, '..', 'src', 'main', 'resources', 'db', 'migration'));
+const migrationDir = relative(root, join(scriptDir, '..', 'src', 'main', 'resources', 'db', 'migration')).split(sep).join('/');
 
 try {
   git('-C', root, 'rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`);
