@@ -7,6 +7,8 @@ import com.tac5studios.elementsvault.Holding;
 import com.tac5studios.elementsvault.Result;
 import com.tac5studios.elementsvault.backend.CurrencyBackend;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.api.TaxApi;
+import io.paradaux.treasury.model.tax.TaxResult;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.model.Page;
 import io.paradaux.treasury.model.economy.AccountType;
@@ -24,10 +26,11 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 /**
  * Elements: Vault currency backend backed by Treasury's ledger.
- * Player and synthetic account UUIDs (firms, government, system) map to Treasury accounts.
+ * Public wallets accept player UUIDs only. Shop identities resolve separately.
  * Amounts are whole cents; the ledger stores DECIMAL(19,2).
  */
 public final class ElementsCurrencyBackend implements CurrencyBackend {
@@ -37,15 +40,17 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
     private final TreasuryApi api;
     private final AccountService accounts;
     private final LedgerService ledger;
+    private final TaxApi tax;
     private final ElementsConfiguration config;
     private final ElementsCurrency currency;
     private volatile int systemAccountId = -1;
 
-    public ElementsCurrencyBackend(TreasuryApi api, AccountService accounts, LedgerService ledger, ElementsConfiguration config,
+    public ElementsCurrencyBackend(TreasuryApi api, AccountService accounts, LedgerService ledger, TaxApi tax, ElementsConfiguration config,
                                    ElementsCurrency currency) {
         this.api = api;
         this.accounts = accounts;
         this.ledger = ledger;
+        this.tax = tax;
         this.config = config;
         this.currency = currency;
     }
@@ -110,13 +115,23 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
         return accounts.getOrCreateSystemAccountId(displayName, ElementsIds.CHESTSHOP_SYSTEM_UUID);
     }
 
-    /** Resolves a player or synthetic UUID to a Treasury account id, or -1 when unknown. */
-    public int resolveAccountId(UUID owner, boolean createPersonal) {
+    private static boolean playerId(UUID owner) {
+        return owner != null && !ElementsIds.isAccountUuid(owner) && !ElementsIds.CHESTSHOP_SYSTEM_UUID.equals(owner);
+    }
+
+    int resolveAccountId(UUID owner, boolean createPersonal) {
+        return playerId(owner) ? resolvePlayer(accounts, ledger, owner, createPersonal) : -1;
+    }
+
+    int resolveShopOwner(UUID owner, boolean createPersonal) {
         if (owner == null) return -1;
         if (owner.equals(ElementsIds.CHESTSHOP_SYSTEM_UUID)) return systemAccountId();
         if (ElementsIds.isAccountUuid(owner)) {
             int id = ElementsIds.accountIdFromUuid(owner);
-            return api.hasAccountByAccountId(id) ? id : -1;
+            if (id <= 0 || !ElementsIds.toAccountUuid(id).equals(owner)) return -1;
+            var target = api.getAccountById(id);
+            return target != null && !target.isArchived() && (target.getAccountType() == AccountType.BUSINESS
+                    || target.getAccountType() == AccountType.GOVERNMENT) ? id : -1;
         }
         return resolvePlayer(accounts, ledger, owner, createPersonal);
     }
@@ -161,6 +176,7 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
     }
 
     private Result move(UUID owner, BigInteger amount, boolean toOwner, Cause cause) {
+        if (!toOwner && !mayDebit(owner, cause)) return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
         int id = resolveAccountId(owner, true);
         if (id < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
         int sys = systemAccountId();
@@ -170,15 +186,34 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
         }
         int from = toOwner ? sys : id;
         int to = toOwner ? id : sys;
-        UUID initiator = initiatorForAccount(from, owner);
+        UUID initiator = toOwner ? ElementsIds.CHESTSHOP_SYSTEM_UUID : owner;
         try {
             api.transfer(new TransferRequest(from, to, ElementsIds.amount(amount), memo(cause, toOwner),
                     initiator, null, "Elements", null));
         } catch (RuntimeException ex) {
             return fail(ex, amount);
         }
-        BigInteger after = ElementsIds.cents(api.getBalanceByAccountId(id));
-        return Result.ok(currency.of(amount), currency.of(before), currency.of(after));
+        // Only explicit external income is taxable. Refunds, player transfers,
+        // auctions and shop settlement have separate accounting.
+        if (toOwner && cause != null && cause.type() == Cause.Type.PLUGIN && cause.source() != null && !cause.source().isBlank()) {
+            try {
+                var target = api.getAccountById(id);
+                if (target != null && target.getAccountType() == AccountType.PERSONAL
+                        && tax.applySourceIncomeTax(owner, ElementsIds.amount(amount), cause.source()) instanceof TaxResult.Failed failure) {
+                    log.warn("Income tax failed after Elements deposit to {}: {}", owner, failure);
+                }
+            } catch (RuntimeException failure) {
+                log.warn("Income tax failed after Elements deposit to {}", owner, failure);
+            }
+        }
+        try {
+            BigInteger after = ElementsIds.cents(api.getBalanceByAccountId(id));
+            return Result.ok(currency.of(amount), currency.of(before), currency.of(after));
+        } catch (RuntimeException failure) {
+            // A follow-up read cannot undo the posted ledger entry.
+            log.warn("Balance unavailable after committed Elements payment for {}", owner, failure);
+            return Result.ok(currency.of(amount), currency.of(before), null);
+        }
     }
 
     @Override
@@ -205,102 +240,52 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
         return true;
     }
 
-    private int accountId(Account account, boolean createPersonal) {
-        if (account.isDefault()) return resolveAccountId(account.owner(), createPersonal);
-        String name = account.name() == null ? "" : account.name().trim();
-        try {
-            if (name.startsWith("#")) {
-                int id = Integer.parseInt(name.substring(1), 36);
-                return api.hasAccountByAccountId(id) ? id : -1;
-            }
-            if (name.startsWith("account:")) {
-                int id = Integer.parseInt(name.substring("account:".length()));
-                return api.hasAccountByAccountId(id) ? id : -1;
-            }
-        } catch (NumberFormatException ignored) {
-            // not an account id
-        }
-        return -1;
-    }
-
+    // Keep backend ownership of this namespace. Falling back to Elements' named
+    // account store would create an independent balance outside Treasury.
     @Override
     public boolean hasAccount(Account account) {
-        if (account.isDefault()) {
-            UUID owner = account.owner();
-            if (owner != null && !ElementsIds.isAccountUuid(owner) && !owner.equals(ElementsIds.CHESTSHOP_SYSTEM_UUID)) return true;
+        return account.isDefault() && playerId(account.owner());
+    }
+
+    @Override
+    public boolean canDeposit(UUID player, BigInteger amount) {
+        return playerId(player);
+    }
+
+    @Override
+    public Optional<Result> transferAtomic(UUID from, UUID to, BigInteger amount, Cause cause) {
+        return Optional.of(transferPlayers(from, to, amount, cause));
+    }
+
+    private Result transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause) {
+        if (amount == null || amount.signum() <= 0) return Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(0));
+        if (!playerId(from) || !playerId(to) || !mayDebit(from, cause)) {
+            return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
         }
-        return accountId(account, false) >= 0;
-    }
-
-    @Override
-    public BigInteger balance(Account account) {
-        int id = accountId(account, false);
-        if (id < 0) return BigInteger.ZERO;
-        return ElementsIds.cents(api.getBalanceByAccountId(id));
-    }
-
-    @Override
-    public boolean canWithdraw(Account account, BigInteger amount) {
-        int id = accountId(account, false);
-        return id >= 0 && canWithdrawAccount(id, ElementsIds.amount(amount));
-    }
-
-    @Override
-    public Result withdraw(Account account, BigInteger amount, Cause cause) {
-        if (amount == null || amount.signum() <= 0) return Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(BigInteger.ZERO));
-        int id = accountId(account, account.isDefault());
-        if (id < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
-        int sys = systemAccountId();
-        BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(id));
-        if (id == sys) return Result.ok(currency.of(amount), currency.of(before), currency.of(before));
+        int sender = resolveAccountId(from, true);
+        if (sender < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
+        int receiver = resolveAccountId(to, true);
+        if (receiver < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
+        if (sender == receiver) return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
+        BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(sender));
         try {
-            api.transfer(new TransferRequest(id, sys, ElementsIds.amount(amount), memo(cause, false),
-                    initiatorForAccount(id, account.owner()), null, "Elements", null));
+            api.transfer(new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
+                    from, null, "Elements", null));
         } catch (RuntimeException ex) {
             return fail(ex, amount);
         }
-        BigInteger after = ElementsIds.cents(api.getBalanceByAccountId(id));
-        return Result.ok(currency.of(amount), currency.of(before), currency.of(after));
+        return Result.ok(currency.of(amount), currency.of(before), currency.of(before.subtract(amount)));
     }
 
-    @Override
-    public Result deposit(Account account, BigInteger amount, Cause cause) {
-        if (amount == null || amount.signum() <= 0) return Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(BigInteger.ZERO));
-        int id = accountId(account, account.isDefault());
-        if (id < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
-        int sys = systemAccountId();
-        BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(id));
-        if (id == sys) return Result.ok(currency.of(amount), currency.of(before), currency.of(before));
-        try {
-            api.transfer(new TransferRequest(sys, id, ElementsIds.amount(amount), memo(cause, true),
-                    initiatorForAccount(sys, account.owner()), null, "Elements", null));
-        } catch (RuntimeException ex) {
-            return fail(ex, amount);
-        }
-        BigInteger after = ElementsIds.cents(api.getBalanceByAccountId(id));
-        return Result.ok(currency.of(amount), currency.of(before), currency.of(after));
-    }
-
-    @Override
-    public boolean canDeposit(Account account, BigInteger amount) {
-        return hasAccount(account);
-    }
-
-    @Override
-    public List<Account> accounts(UUID owner) {
-        List<Account> out = new ArrayList<>();
-        for (io.paradaux.treasury.model.economy.Account acc : api.getAccountsByOwner(owner)) {
-            if (acc.getAccountType() == AccountType.PERSONAL) continue;
-            out.add(new Account(owner, "#" + Integer.toString(acc.getAccountId(), 36), currency));
-        }
-        return out;
+    private static boolean mayDebit(UUID from, Cause cause) {
+        return cause == null || cause.type() != Cause.Type.PLAYER || from.equals(cause.actor());
     }
 
     // ---------- helpers ----------
 
     private boolean canWithdrawAccount(int accountId, BigDecimal amount) {
         io.paradaux.treasury.model.economy.Account acc = api.getAccountById(accountId);
-        if (acc == null) return false;
+        if (acc == null || acc.isArchived()) return false;
         BigDecimal balance = api.getBalanceByAccountId(accountId);
         if (acc.getAccountType() == AccountType.SYSTEM) return true;
         if (acc.isAllowOverdraft()) {
@@ -312,16 +297,6 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
         return balance.compareTo(amount) >= 0;
     }
 
-    /** Personal accounts act for themselves; system and synthetic accounts act as the system account. */
-    private UUID initiatorForAccount(int accountId, UUID fallbackOwner) {
-        if (accountId == systemAccountId()) return ElementsIds.CHESTSHOP_SYSTEM_UUID;
-        io.paradaux.treasury.model.economy.Account acc = api.getAccountById(accountId);
-        if (acc != null && acc.getAccountType() == AccountType.PERSONAL && acc.getOwnerUuid() != null) {
-            return acc.getOwnerUuid();
-        }
-        return ElementsIds.CHESTSHOP_SYSTEM_UUID;
-    }
-
     private static String memo(Cause cause, boolean deposit) {
         String base = deposit ? "Elements deposit" : "Elements withdrawal";
         if (cause != null && cause.reason() != null && !cause.reason().isBlank()) return base + ": " + cause.reason();
@@ -330,7 +305,7 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
 
     private Result fail(RuntimeException ex, BigInteger amount) {
         String message = ex.getMessage() == null ? "" : ex.getMessage();
-        if (message.toLowerCase().contains("insufficient")) {
+        if (message.toLowerCase(java.util.Locale.ROOT).contains("insufficient")) {
             return Result.fail(Result.Reason.INSUFFICIENT_FUNDS, currency.of(amount), Component.literal("Not enough money"));
         }
         return Result.fail(Result.Reason.BACKEND_ERROR, currency.of(amount), Component.literal(message.isEmpty() ? "Treasury error" : message));

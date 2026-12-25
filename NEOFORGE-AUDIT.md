@@ -7,6 +7,28 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Independent follow-up on the second audit
+
+The following results supersede the older findings below. Tests used Java 21 and an
+isolated NeoForge 21.1.268 server. The MariaDB 10.11 test instance used UTC+05:30 and
+READ COMMITTED while the application JVM used Pacific time.
+
+| Finding | Resolution and evidence |
+|---|---|
+| F-01 and F-04 | The preceding merge corrections cover redirects, starting balances and authoritative registry loads. The new wallet tests also exercise a redirected deposit. |
+| F-02 | Removed numeric account aliases from public wallets. Synthetic identifiers remain internal to shop resolution. Wallet tests reject those identifiers and a mismatched player debit. No ordinary-player exploit was demonstrated. Installed mods remain trusted callers. |
+| F-03 | Enabled the overlapping Elements switches in the disposable config. The overlap guard logged Treasury detection. A non-operator used Treasury balance and paid the other player $1. Explicit guard overrides can reintroduce conflicts. |
+| F-05 | The economy pool, REST pool and test harness apply the JVM offset on checkout. DatabaseClockIT checks both the session value and SQL time. The REST context test checks pool binding. |
+| F-06 and F-13 | Kept lowercase `xxx` for numeric UTC. Realty now aligns explicit LOCAL connections and documents driver overrides. The server started with a LOCAL URL. |
+| F-07 | Paid trades between the same account are rejected. A bad global account cannot become an unlimited SYSTEM shop. Previews do not create wallets. A $10 purchase reduced stock from 12 to 11, gave the seller $9.50 and posted $0.50 tax. |
+| F-08 | Treasury-backed player transfers use one ledger call. An explicit failure cannot trigger compensation. Other backends can decline the new optional API. ElementsTransferIT confirmed one transaction ID on both accounts and unchanged balances after an overdraft. Tests also cover source-income tax, refunds and a failed read after commit. |
+| F-09 | Starting without TreasuryAPI failed before migration. The isolated economy schema still had zero tables. With the complete release, all three mods enabled. The check compares versions and cannot distinguish builds that reuse a version. |
+| F-10 | Display-only spending limits are reused for one owner within one tick. Periodic stock work is spread across ticks. Settlement, sale history writes and structural reloads remain synchronous. Large-server latency has not been benchmarked. |
+| F-11 | Breaking a linked block immediately deactivated the server listing while both player offers stayed active. Replacing a link publishes an update for the displaced shop. That second path was reviewed in code. |
+| F-12 | Staff audit uses the registered player-name resolver. The fallback requires matching cached identities and avoids a remote name lookup. Live audit showed the initial funds, payment and purchase. Offline-only completions were not tested live. |
+| F-14 | Reload flushes pending writes and retains memory on failure. The regression test queues and drains notices with delayed saves. A process crash between delivery and asynchronous persistence can still replay a notice. |
+| F-15 | Added release, wallet, settlement, database clock, REST configuration, Realty session and notification tests. Excluded Paper-only tests still require case-by-case review on upstream merges. |
+
 ## Follow-up on earlier merges
 
 - In a disposable copy of the 026bb5eb release with MariaDB 10.11, a malformed shop file,
@@ -37,7 +59,7 @@ V68–V72 checksums. No legacy shop data was imported.
   use READ COMMITTED. The MariaDB 11.7 test pool's default REPEATABLE READ produced
   stale-write errors. All 697 Business tests passed on 11.7 with READ COMMITTED and
   on the CI version (10.11) with its standard isolation. Both used the JVM's local time.
-  Keep the Business database clock aligned with the JVM for wall-clock transfer expiry.
+  The later pool change aligns each database session with the application JVM.
 - **Realty.** Applied Paper default permissions, restored `/realty me` and `/realty tp`,
   and aligned pooled database sessions with the JVM clock. All 875 backend tests passed
   with a Pacific JVM and UTC MariaDB. A regular player could use `me`. Teleport required
@@ -46,8 +68,8 @@ V68–V72 checksums. No legacy shop data was imported.
   Paper dialog. Tested a reminder, first and second pages, the opened timestamp and a
   player without a recap against a seeded upstream sample. An old message file receives
   new defaults in memory and keeps local overrides. Paper's dialog test remains excluded.
-- **Open items.** Player resolution checks online players and the economy directory. An offline name
-  present only in a vanilla profile cache may not resolve. The merge was tested in a
+- **Open items.** Most commands use online players and the economy directory. Staff audit
+  also checks cached profile names when the directory has no entry. The merge was tested in a
   disposable server copy. The original server installation is unchanged.
 
 ## Findings by severity

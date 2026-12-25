@@ -26,6 +26,18 @@ class ElementsSaleHandlerTest {
     }
 
     @Test
+    void badServerAccountDoesNotBecomeAnUnlimitedShop() {
+        var config = mock(io.paradaux.treasury.internal.model.config.ElementsConfiguration.class);
+        var assignments = mock(ServerShopAccounts.class);
+        when(assignments.rawAccountId("market")).thenReturn(null);
+        var handler = new ElementsSaleHandler(null, null, null, config, credits, null, assignments);
+        assertNull(handler.serverSpendingLimit("market"));
+        when(config.getServerEconomyAccount()).thenReturn("account:invalid");
+        assertEquals(BigInteger.ZERO, handler.serverSpendingLimit("market").amount());
+        assertEquals(-1, handler.serverAccountId());
+    }
+
+    @Test
     void negativeTotalsAreNotFreeTrades() {
         Money price = credits.of(BigInteger.ONE);
         Money negative = credits.of(BigInteger.ONE.negate());

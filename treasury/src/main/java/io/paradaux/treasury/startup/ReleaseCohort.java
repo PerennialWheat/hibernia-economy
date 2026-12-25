@@ -14,8 +14,19 @@ public final class ReleaseCohort {
      * for a plugin the server does not have loaded.
      */
     public static void verify(String expectedVersion, Function<String, String> installedVersion) {
+        verify(expectedVersion, installedVersion, List.of("Treasury", "Business", "ChestShop", "TreasuryAPI"),
+                "All four plugins");
+    }
+
+    public static void verifyNeoForge(String expectedVersion, Function<String, String> installedVersion) {
+        verify(expectedVersion, installedVersion, List.of("treasury", "business", "treasuryapi"),
+                "All three economy mods");
+    }
+
+    private static void verify(String expectedVersion, Function<String, String> installedVersion,
+                               List<String> modules, String label) {
         List<String> problems = new ArrayList<>();
-        for (String name : List.of("Treasury", "Business", "ChestShop", "TreasuryAPI")) {
+        for (String name : modules) {
             String actual = installedVersion.apply(name);
             if (actual == null) {
                 problems.add(name + " is not installed or failed to load");
@@ -25,7 +36,7 @@ public final class ReleaseCohort {
         }
         if (!problems.isEmpty()) {
             throw new IllegalStateException("Incomplete economy release: " + String.join("; ", problems)
-                    + ". All four plugins must be " + expectedVersion + ".");
+                    + ". " + label + " must be " + expectedVersion + ".");
         }
     }
 }

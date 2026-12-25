@@ -39,6 +39,24 @@ public final class PlayerLookup {
         return Optional.empty();
     }
 
+    /** Staff audit fallback only. Do not perform a remote profile search or
+     * create an offline-mode UUID for an unknown name. */
+    static Optional<Known> auditTarget(String name, PlayerDirectoryService directory) {
+        var known = resolve(name, directory);
+        if (known.isPresent()) return known;
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null || server.getProfileCache() == null) return Optional.empty();
+        Known match = null;
+        for (var entry : net.neoforged.neoforge.common.UsernameCache.getMap().entrySet()) {
+            if (!entry.getValue().equalsIgnoreCase(name)) continue;
+            var profile = server.getProfileCache().get(entry.getKey());
+            if (profile.isEmpty() || !name.equalsIgnoreCase(profile.get().getName())) continue;
+            if (match != null) return Optional.empty();
+            match = new Known(entry.getKey(), profile.get().getName(), null);
+        }
+        return Optional.ofNullable(match);
+    }
+
     static String nameOf(UUID uuid, PlayerDirectoryService directory, String fallback) {
         if (uuid == null) {
             return fallback;

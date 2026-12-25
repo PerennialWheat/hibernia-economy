@@ -197,6 +197,9 @@ public class Treasury {
     }
 
     private void enableEconomy() {
+        io.paradaux.treasury.startup.ReleaseCohort.verifyNeoForge(VERSION,
+                id -> net.neoforged.fml.ModList.get().getModContainerById(id)
+                        .map(mod -> mod.getModInfo().getVersion().toString()).orElse(null));
         GroupResolver groupResolver = GroupResolvers.create(logger);
         hiberniaModule = HiberniaModule.forMod(frameworkMod)
                 .configurationComponents(

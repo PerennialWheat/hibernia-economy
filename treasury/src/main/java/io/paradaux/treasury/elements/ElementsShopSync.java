@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Mirrors Elements shops into the chestshop_shop registry and keeps multi-offer rows in step.
  * Structural changes are event-driven ({@link #syncShopById}); live stock changes use
- * {@link #syncStockById} and a lightweight stock-only fallback sweep ({@link #refreshAllStock})
+ * {@link #syncStockById} and a lightweight stock-only fallback sweep ({@link #tickStock})
  * for container edits that Elements cannot observe (hoppers, direct chest edits).
  */
 public final class ElementsShopSync {
@@ -50,8 +50,8 @@ public final class ElementsShopSync {
     private final ChestShopMarketMapper marketMapper;
     private final ElementsSaleHandler saleHandler;
     private final AccountRedirectCache redirects;
-    private final Map<String, Integer> lastRedirects = new ConcurrentHashMap<>();
-    private final Map<String, ShopPosition> lastPositions = new ConcurrentHashMap<>();
+    private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
+    private final Map<ShopKey, ShopPosition> lastPositions = new ConcurrentHashMap<>();
 
     public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
                             ChestShopMarketMapper marketMapper, ElementsSaleHandler saleHandler, AccountRedirectCache redirects) {
@@ -130,22 +130,34 @@ public final class ElementsShopSync {
         shop.ifPresent(s -> syncStock(s, registry));
     }
 
-    /**
-     * Fallback stock sweep. Rebuild owner fields when the cached redirect changes. Hoppers, other mods and direct chest edits do not emit Elements
-     * events; this refreshes only current_stock/estimated_capacity, skips unloaded shops, and the
-     * mapper skips rows whose values are unchanged.
-     */
-    public void refreshAllStock() {
-        Optional<EconomyService> eco = EconomyAPI.get();
-        if (eco.isEmpty()) return;
-        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
-        if (registryOpt.isEmpty()) return;
-        ShopRegistry registry = registryOpt.get();
-        for (ShopInfo shop : registry.playerShops()) {
-            if (lastRedirects.getOrDefault(key(shop), -2) != redirectFor(shop)) syncShop(shop, registry);
+    private record ShopKey(ShopSource source, String id) {}
+
+    private static final int SWEEP_TICKS = 20 * 20;
+    private final java.util.ArrayDeque<ShopKey> pendingStock = new java.util.ArrayDeque<>();
+    private int sweepTicks;
+    private int shopsPerTick;
+
+    /** Spread fallback reads and writes across the sweep interval. Keep the world access on
+     * the server thread and re-fetch by id so moves and removals cannot replay a stale snapshot. */
+    public void tickStock() {
+        if (++sweepTicks >= SWEEP_TICKS) {
+            sweepTicks = 0;
+            pendingStock.clear();
+            pendingStock.addAll(lastPositions.keySet());
+            shopsPerTick = Math.ceilDiv(pendingStock.size(), SWEEP_TICKS);
+        }
+        if (pendingStock.isEmpty()) return;
+        var registry = EconomyAPI.get().flatMap(EconomyService::shopRegistry).orElse(null);
+        if (registry == null) return;
+        for (int i = 0; i < shopsPerTick && !pendingStock.isEmpty(); i++) {
+            ShopKey key = pendingStock.removeFirst();
+            var current = key.source() == ShopSource.SERVER
+                    ? registry.serverShop(key.id()) : registry.playerShop(key.id());
+            if (current.isEmpty()) continue;
+            var shop = current.get();
+            if (lastRedirects.getOrDefault(key, -2) != redirectFor(shop)) syncShop(shop, registry);
             else syncStock(shop, registry);
         }
-        for (ShopInfo shop : registry.serverShops()) syncStock(shop, registry);
     }
 
     private int redirectFor(ShopInfo shop) {
@@ -155,7 +167,7 @@ public final class ElementsShopSync {
     }
 
     public void syncShop(ShopInfo shop, ShopRegistry registry) {
-        String shopKey = key(shop);
+        ShopKey shopKey = key(shop);
         lastRedirects.remove(shopKey);
         if (shop.positions().isEmpty()) {
             ShopPosition previous = lastPositions.remove(shopKey);
@@ -266,7 +278,7 @@ public final class ElementsShopSync {
     }
 
     public void deactivate(ShopInfo shop) {
-        String shopKey = key(shop);
+        ShopKey shopKey = key(shop);
         lastRedirects.remove(shopKey);
         ShopPosition pos = shop.positions().isEmpty()
                 ? lastPositions.remove(shopKey)
@@ -292,8 +304,8 @@ public final class ElementsShopSync {
         }
     }
 
-    private static String key(ShopInfo shop) {
-        return shop.source().name() + ":" + shop.id();
+    private static ShopKey key(ShopInfo shop) {
+        return new ShopKey(shop.source(), shop.id());
     }
 
     private record OwnerFields(Integer accountId, String accountType, Integer firmId, UUID ownerUuid) {}

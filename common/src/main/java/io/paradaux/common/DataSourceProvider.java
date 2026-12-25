@@ -76,7 +76,7 @@ public final class DataSourceProvider implements AutoCloseable {
         if (b.leakDetectionThresholdMs > 0) cfg.setLeakDetectionThreshold(b.leakDetectionThresholdMs);
         if (b.transactionIsolation != null) cfg.setTransactionIsolation(b.transactionIsolation);
 
-        this.ds = new HikariDataSource(cfg);
+        this.ds = new LocalTimeDataSource(cfg);
     }
 
     public DataSource get() {

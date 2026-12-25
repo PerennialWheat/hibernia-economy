@@ -58,7 +58,6 @@ public final class ElementsBridge {
     private final MarketApi market;
     private final ShopQueryMapper shopQueryMapper;
     private final FindPresentation findPresentation;
-    private int ticks;
 
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, LedgerService ledger, AccountRedirectCache redirects, TaxApi taxApi, GroupResolver groups,
@@ -75,9 +74,9 @@ public final class ElementsBridge {
         this.shopQueryMapper = shopQueryMapper;
         this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
-        this.backend = new ElementsCurrencyBackend(api, accounts, ledger, config, currency);
+        this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
         this.saleHandler = new ElementsSaleHandler(
-                api, accounts, taxApi, groups, config, currency, backend, serverShopAccounts);
+                api, taxApi, groups, config, currency, backend, serverShopAccounts);
         this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, marketMapper, saleHandler, redirects);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
@@ -133,9 +132,7 @@ public final class ElementsBridge {
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
-        if (++ticks < 20 * 20) return;
-        ticks = 0;
-        sync.refreshAllStock();
+        sync.tickStock();
     }
 
     private void onShopCreated(ShopCreatedEvent event) {

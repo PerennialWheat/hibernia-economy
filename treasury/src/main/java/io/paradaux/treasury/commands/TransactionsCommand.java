@@ -18,6 +18,7 @@ import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Optional;
 import io.paradaux.treasury.services.PlayerDirectoryService;
+import io.paradaux.treasury.commands.resolvers.PlayerName;
 import io.paradaux.treasury.internal.model.config.CommandLimitsConfiguration;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -106,16 +107,16 @@ public class TransactionsCommand implements CommandHandler {
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View another player's transaction history (staff/DOC)")
-    public void auditPlayer(@Sender ServerPlayer sender, @Arg("target") String target) {
-        showPlayerAudit(sender, target, 1);
+    public void auditPlayer(@Sender ServerPlayer sender, @Arg("target") PlayerName target) {
+        showPlayerAudit(sender, target.value(), 1);
     }
 
     @Route("audit <target> <page>")
     @Permission("treasury.transactions.audit")
     @Async
     @Description("View another player's transaction history (staff/DOC)")
-    public void auditPlayerPage(@Sender ServerPlayer sender, @Arg("target") String target, @Arg("page") int page) {
-        showPlayerAudit(sender, target, page);
+    public void auditPlayerPage(@Sender ServerPlayer sender, @Arg("target") PlayerName target, @Arg("page") int page) {
+        showPlayerAudit(sender, target.value(), page);
     }
 
     @Route("auditaccount <accountId>")
@@ -231,7 +232,7 @@ public class TransactionsCommand implements CommandHandler {
     }
 
     private void showPlayerAudit(ServerPlayer viewer, String targetName, int page) {
-        Optional<PlayerLookup.Known> found = PlayerLookup.resolve(targetName, playerDirectory);
+        Optional<PlayerLookup.Known> found = PlayerLookup.auditTarget(targetName, playerDirectory);
         if (found.isEmpty()) {
             message.send(viewer, "treasury.general.unknown-player");
             return;

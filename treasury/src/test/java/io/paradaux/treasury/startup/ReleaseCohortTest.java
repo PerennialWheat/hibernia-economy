@@ -6,6 +6,16 @@ import org.junit.jupiter.api.Test;
 
 class ReleaseCohortTest {
     @Test
+    void neoForgeRequiresTheThreeMatchedEconomyModsOnly() {
+        var versions = java.util.Map.of("treasury", "v", "business", "v", "treasuryapi", "v");
+        ReleaseCohort.verifyNeoForge("v", versions::get);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ReleaseCohort.verifyNeoForge("v", mod -> "business".equals(mod) ? null : "v"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> ReleaseCohort.verifyNeoForge("v", mod -> "treasuryapi".equals(mod) ? "old" : "v"));
+    }
+
+    @Test
     void acceptsOneCompleteRelease() {
         assertThatCode(() -> ReleaseCohort.verify("release-42", name -> "release-42"))
                 .doesNotThrowAnyException();

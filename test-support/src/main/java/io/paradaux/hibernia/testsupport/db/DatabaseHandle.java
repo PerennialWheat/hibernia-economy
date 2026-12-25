@@ -118,7 +118,7 @@ final class DatabaseHandle implements AutoCloseable {
         cfg.setPassword(pass);
         cfg.setMaximumPoolSize(POOL_SIZE);
         cfg.setPoolName(poolName + "-tests");
-        return new HikariDataSource(cfg);
+        return new io.paradaux.common.LocalTimeDataSource(cfg);
     }
 
     /**

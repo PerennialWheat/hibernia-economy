@@ -83,6 +83,22 @@ including deleted files and resources. A conflict-free merge cannot establish ga
 
 ## Elements accounts and shop reloads
 
+Treasury, Business and TreasuryAPI must all be installed with the same release version.
+Treasury checks this before migrating. Deploy the pinned Elements Vault and Elements Economy
+builds together. Their versions are independent of the three economy mods.
+
+Leave the Elements overlap guard enabled and keep `treasury_commands` out of
+`overlap_guard.force_on`. When Treasury is installed, the guard suppresses the overlapping
+balance, payment, leaderboard and administrative money commands and Elements starting balances.
+Disabling the guard can produce an ambiguous command tree.
+
+The public Treasury currency exposes player wallets only. Named account aliases and synthetic
+shop identities cannot be used as wallets. Keep using Treasury account commands for business
+and government accounts. Elements transfers between Treasury wallets use one ledger transaction.
+Only deposits explicitly identified as plugin income enter source-income tax processing.
+Shop settlement uses its own sales tax rules. An invalid server economy account blocks paid
+trades. Leave both global account settings at their defaults to use SYSTEM.
+
 Default player wallets follow Treasury government redirects. A broken redirect or a government
 name collision blocks fallback to a personal wallet. Reads do not seed accounts. The first
 write uses the Treasury ledger's starting balance rules. Shop listings pick up redirect changes
@@ -93,6 +109,14 @@ NeoForge dimensions after a complete player shop load. Ownerless rows also requi
 server shop load because admin containers share the player store. For file storage, keep
 an explicit empty map (`{}`) when removing the last shop offline. Missing or unreadable
 files cannot authorize a sweep. Deploy Elements Economy and Vault together with Treasury.
+
+## Database clocks
+
+Set the same JVM time zone for all economy and REST processes that share a database.
+Pooled connections align SQL time to the current JVM offset on checkout, including after
+daylight saving transitions. Realty also aligns explicit `connectionTimeZone=LOCAL` URLs.
+A non-LOCAL zone or an explicit `forceConnectionTimeZoneToSession` option delegates this
+choice to the driver in Realty. No historical timestamps are rewritten.
 
 ## Flyway migration numbering
 

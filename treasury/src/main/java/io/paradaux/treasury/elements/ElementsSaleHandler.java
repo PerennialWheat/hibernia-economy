@@ -11,7 +11,6 @@ import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.model.tax.TaxResult;
-import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.GroupResolver;
 import io.paradaux.treasury.utils.Idempotency;
 import net.minecraft.network.chat.Component;
@@ -33,7 +32,6 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     private static final int MAX_MEMO = 250;
 
     private final TreasuryApi api;
-    private final AccountService accounts;
     private final TaxApi taxApi;
     private final GroupResolver groups;
     private final ElementsConfiguration config;
@@ -41,11 +39,10 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     private final ElementsCurrencyBackend backend;
     private final ServerShopAccounts serverShopAccounts;
 
-    public ElementsSaleHandler(TreasuryApi api, AccountService accounts, TaxApi taxApi, GroupResolver groups,
+    public ElementsSaleHandler(TreasuryApi api, TaxApi taxApi, GroupResolver groups,
                                ElementsConfiguration config, ElementsCurrency currency, ElementsCurrencyBackend backend,
                                ServerShopAccounts serverShopAccounts) {
         this.api = api;
-        this.accounts = accounts;
         this.taxApi = taxApi;
         this.groups = groups;
         this.config = config;
@@ -76,31 +73,57 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return handlesPrices(bundle, total) && bundle.amount().signum() >= 0 && total.amount().signum() >= 0;
     }
 
+    // ShopDisplays asks once per sell offer with a zero customer UUID. Share the
+    // owner's limit within that display tick only. Menus and settlement always read live.
+    private static final UUID ZERO_UUID = new UUID(0L, 0L);
+    private final java.util.Map<UUID, Money> displayLimits = new java.util.HashMap<>();
+    private int displayTick = -1;
+
     @Override
     public Money maxSpend(ShopSale sale) {
-        if (sale.customerBought()) return null; // customer pays, the shop does not spend
-        boolean server = sale.server();
-        if (server) {
-            Integer assigned = serverShopAccounts.rawAccountId(sale.shopId());
-            if (assigned != null) {
-                Account account = api.getAccountById(assigned);
-                return isUsableGovernmentAccount(account) ? spendable(account) : currency.of(BigInteger.ZERO);
+        if (sale.customerBought()) return null;
+        if (!sale.server() && ZERO_UUID.equals(sale.customer())) {
+            var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+            if (server != null && server.isSameThread()) {
+                if (displayTick != server.getTickCount()) {
+                    displayLimits.clear();
+                    displayTick = server.getTickCount();
+                }
+                if (!displayLimits.containsKey(sale.owner())) displayLimits.put(sale.owner(), spendingLimit(sale));
+                return displayLimits.get(sale.owner());
             }
-            int configured = resolveServerEconomyAccount();
-            if (configured < 0) return null; // system account is an unlimited faucet
-            Account account = api.getAccountById(configured);
-            if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
-            return spendable(account);
         }
+        return spendingLimit(sale);
+    }
+
+    private Money spendingLimit(ShopSale sale) {
+        if (sale.server()) return serverSpendingLimit(sale.shopId());
         int accountId = ownerAccountId(sale.owner());
         if (accountId < 0) return currency.of(BigInteger.ZERO);
         Account account = api.getAccountById(accountId);
-        if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
         return spendable(account);
     }
 
+    Money serverSpendingLimit(String shopId) {
+        Integer assigned = serverShopAccounts.rawAccountId(shopId);
+        if (assigned != null) {
+            Account account = api.getAccountById(assigned);
+            return isUsableGovernmentAccount(account) ? spendable(account) : currency.of(BigInteger.ZERO);
+        }
+        if (!serverEconomyConfigured()) return null;
+        int configured = resolveServerEconomyAccount(false);
+        if (configured < 0) return currency.zero();
+        Account account = api.getAccountById(configured);
+        return spendable(account);
+    }
+
+    private boolean canTrade(Account account) {
+        return account != null && !account.isArchived()
+                && (account.getAccountType() != AccountType.GOVERNMENT || !config.isGovernmentShopBlocked(account.getDisplayName()));
+    }
+
     private Money spendable(Account account) {
-        if (account == null || account.isArchived()) return currency.of(BigInteger.ZERO);
+        if (!canTrade(account)) return currency.zero();
         if (account.getAccountType() == AccountType.SYSTEM) return null;
         int accountId = account.getAccountId();
         BigDecimal balance = api.getBalanceByAccountId(accountId);
@@ -150,12 +173,12 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 if (shopAccount < 0 || account == null) {
                     return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
                 }
-                if (account.isArchived()) {
+                if (!canTrade(account)) {
                     return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
                 }
             }
         } else {
-            shopAccount = backend.resolveAccountId(sale.owner(), true);
+            shopAccount = backend.resolveShopOwner(sale.owner(), true);
             if (shopAccount < 0) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
@@ -163,8 +186,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
             if (account == null) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
-            if (account.isArchived() || (account.getAccountType() == AccountType.GOVERNMENT
-                    && config.isGovernmentShopBlocked(account.getDisplayName()))) {
+            if (!canTrade(account)) {
                 return ShopSaleSettlement.fail(Component.literal("This shop's account has been closed, so it can't trade."));
             }
         }
@@ -174,23 +196,19 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         boolean customerBought = sale.customerBought();
         int sender = customerBought ? customerAccount : shopAccount;
         int receiver = customerBought ? shopAccount : customerAccount;
-        if (sender == receiver && !sale.customer().equals(sale.owner())) {
+        if (sender == receiver) {
             return ShopSaleSettlement.fail(Component.literal("Both sides of this trade use the same account."));
         }
         UUID senderInitiator = initiatorFor(sender, customerAccount, sale.customer());
         UUID receiverInitiator = initiatorFor(receiver, customerAccount, sale.customer());
 
         String description = memo(sale);
-        boolean receiverIsAdmin = customerBought && server && !serverEconomyConfigured(sale.shopId());
+        boolean receiverIsAdmin = customerBought && server && !assignedGovernmentShop && !serverEconomyConfigured();
         long txnId;
         try {
-            if (sender == receiver) {
-                txnId = 0;
-            } else {
-                byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
-                txnId = api.transfer(new TransferRequest(sender, receiver, amount, description, senderInitiator,
-                        null, "ChestShop", dedup));
-            }
+            byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
+            txnId = api.transfer(new TransferRequest(sender, receiver, amount, description, senderInitiator,
+                    null, "ChestShop", dedup));
         } catch (RuntimeException ex) {
             log.warn("Shop payment failed for trade {}", sale.tradeId(), ex);
             return ShopSaleSettlement.fail(Component.literal("Payment failed."));
@@ -274,7 +292,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
 
     /** Account id behind a shop owner UUID (personal or synthetic firm/government account). */
     public int ownerAccountId(UUID owner) {
-        return backend.resolveAccountId(owner, false);
+        return backend.resolveShopOwner(owner, false);
     }
 
     /**
@@ -286,15 +304,18 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return id == null ? -1 : id;
     }
 
-    /** True when a server shop has an assigned account or a configured server economy account that resolves. */
+    /** True when a server shop has an assigned account or a configured server economy account. */
     public boolean serverEconomyConfigured(String shopId) {
         if (assignedServerAccountId(shopId) >= 0) return true;
         return serverEconomyConfigured();
     }
 
-    /** True when a global server economy account is configured and resolves. */
+    /** An invalid configured account must never turn into an unlimited SYSTEM shop. */
     public boolean serverEconomyConfigured() {
-        return resolveServerEconomyAccount() >= 0;
+        String token = config.getServerEconomyAccount();
+        String fallback = config.getServerEconomyAccountUuid();
+        return (token != null && !token.isBlank()) || (fallback != null && !fallback.isBlank()
+                && !ZERO_UUID.toString().equals(fallback.trim()));
     }
 
     /** Account that funds/receives server shop trades: per-shop assignment, configured server account, else SYSTEM. */
@@ -306,48 +327,27 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
 
     /** Global configured server economy account, else the shared SYSTEM account. */
     public int serverAccountId() {
-        int configured = resolveServerEconomyAccount();
-        if (configured >= 0) return configured;
-        return backend.systemAccountId();
+        return serverEconomyConfigured() ? resolveServerEconomyAccount(true) : backend.systemAccountId();
     }
 
-    private int resolveServerEconomyAccount() {
+    private int resolveServerEconomyAccount(boolean create) {
         String configured = config.getServerEconomyAccount();
         if (configured != null && !configured.isBlank()) {
-            int id = resolveServerEconomyToken(configured.trim());
-            if (id >= 0) return id;
-        }
-        UUID fallback = parseUuid(config.getServerEconomyAccountUuid());
-        if (fallback != null && !fallback.equals(new UUID(0, 0))) {
+            String token = configured.trim();
             try {
-                return accounts.getOrCreatePersonalAccountId(fallback);
-            } catch (RuntimeException ignored) {
-                // fall back to the system account
-            }
-        }
-        return -1;
-    }
-
-    private int resolveServerEconomyToken(String token) {
-        try {
-            if (token.startsWith("#")) {
-                int id = Integer.parseInt(token.substring(1), 36);
-                return api.hasAccountByAccountId(id) ? id : -1;
-            }
-            if (token.startsWith("account:")) {
-                int id = Integer.parseInt(token.substring("account:".length()));
-                return api.hasAccountByAccountId(id) ? id : -1;
+                if (token.startsWith("#")) return Integer.parseInt(token.substring(1), 36);
+                if (token.startsWith("account:")) return Integer.parseInt(token.substring("account:".length()));
+            } catch (NumberFormatException invalid) {
+                return -1;
             }
             Account gov = api.getGovernmentAccountByName(token);
-            if (gov != null && !gov.isArchived()) return gov.getAccountId();
-            UUID known = api.resolveKnownPlayerUuid(token);
-            if (known != null) return accounts.getOrCreatePersonalAccountId(known);
-            UUID uuid = parseUuid(token);
-            if (uuid != null) return accounts.getOrCreatePersonalAccountId(uuid);
-        } catch (RuntimeException ignored) {
-            // fall back to the system account
+            if (gov != null) return gov.isArchived() ? -1 : gov.getAccountId();
+            UUID known = parseUuid(token);
+            if (known == null) known = api.resolveKnownPlayerUuid(token);
+            if (known != null) return backend.resolveAccountId(known, create);
         }
-        return -1;
+        UUID fallback = parseUuid(config.getServerEconomyAccountUuid());
+        return fallback == null || ZERO_UUID.equals(fallback) ? -1 : backend.resolveAccountId(fallback, create);
     }
 
     private static UUID parseUuid(String raw) {

@@ -29,6 +29,7 @@ dependencies {
     // shouldn't inherit a database stack. The DB-backed consumers (treasury, business,
     // treasury-api-plugin) already declare these at test scope.
     compileOnly(libs.mariadb4j)
+    implementation(project(":common"))
     compileOnly(libs.hikaricp)
     compileOnly(libs.flyway.core)
     // The implementing module supplies its Treasury API at test scope.

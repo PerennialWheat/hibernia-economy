@@ -76,7 +76,7 @@ public final class ElementsCurrency implements Currency {
 
     @Override
     public Set<Capability> capabilities() {
-        return EnumSet.of(Capability.OFFLINE_READ, Capability.OFFLINE_WRITE, Capability.SHARED_ACCOUNTS, Capability.LIST_ALL);
+        return EnumSet.of(Capability.OFFLINE_READ, Capability.OFFLINE_WRITE, Capability.LIST_ALL);
     }
 
     @Override
