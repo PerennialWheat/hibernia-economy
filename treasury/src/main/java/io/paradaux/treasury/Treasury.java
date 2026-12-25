@@ -80,6 +80,7 @@ public class Treasury {
             "treasury.command",
             "treasury.pay",
             "treasury.balance",
+            "treasury.sales",
             "treasury.baltop",
             "treasury.economy",
             "treasury.transactions",

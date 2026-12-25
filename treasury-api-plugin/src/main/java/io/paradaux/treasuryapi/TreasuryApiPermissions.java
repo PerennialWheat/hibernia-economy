@@ -37,7 +37,8 @@ final class TreasuryApiPermissions {
         return (source, permission) -> {
             boolean fallback = DEFAULTS.has(source, permission);
             ServerPlayer player = source.getPlayer();
-            return player == null ? fallback : luckPermsHas(player.getUUID(), permission, fallback);
+            return player == null ? fallback : luckPermsHas(player.getUUID(), permission,
+                    fallback && !"treasuryapi.government.issue".equals(permission));
         };
     }
 

@@ -10,6 +10,12 @@ import java.util.UUID;
 /** Combines the framework's op/default-true rules with an optional permissions backend. */
 public final class TreasuryPermissions {
 
+    // These nodes require a grant even for operators. Console has its own vanilla level gate.
+    private static final Set<String> EXPLICIT_ONLY = Set.of(
+            "treasury.gov.*", "treasury.gov.account.create", "treasury.gov.account.list",
+            "treasury.gov.account.view", "treasury.gov.account.transfer", "treasury.gov.account.manage",
+            "treasury.gov.fine.view");
+
     private TreasuryPermissions() {}
 
     public static PermissionChecker create(Set<String> defaultTruePermissions, GroupResolver groupResolver) {
@@ -22,6 +28,7 @@ public final class TreasuryPermissions {
     }
 
     static boolean allowed(GroupResolver resolver, UUID player, String permission, boolean fallback) {
-        return player == null ? fallback : resolver.hasPermission(player, permission, fallback);
+        return player == null ? fallback : resolver.hasPermission(player, permission,
+                fallback && (permission == null || !EXPLICIT_ONLY.contains(permission)));
     }
 }

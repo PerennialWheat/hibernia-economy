@@ -10,6 +10,18 @@ import static org.mockito.Mockito.*;
 
 class TreasuryPermissionsTest {
     @Test
+    void creatingGovernmentAccountsRequiresAGrantEvenForOperators() {
+        var groups = mock(GroupResolver.class);
+        var id = UUID.randomUUID();
+        String node = "treasury.gov.account.create";
+        assertFalse(TreasuryPermissions.allowed(groups, id, node, true));
+        verify(groups).hasPermission(id, node, false);
+        when(groups.hasPermission(id, node, false)).thenReturn(true);
+        assertTrue(TreasuryPermissions.allowed(groups, id, node, true));
+        assertTrue(TreasuryPermissions.allowed(groups, null, node, true));
+    }
+
+    @Test
     void explicitDecisionOverridesDefaultAndConsoleUsesVanillaLevel() {
         var groups = mock(GroupResolver.class);
         var id = UUID.randomUUID();

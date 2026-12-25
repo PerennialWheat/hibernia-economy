@@ -19,7 +19,7 @@ final class CommandSenders {
 
     /** A player's current name for the given UUID, falling back to the UUID string. */
     static String resolvePlayerName(UUID uuid) {
-        if (uuid == null) return "";
+        if (uuid == null) return "—";
         return PlayerLookup.nameOf(uuid, uuid.toString());
     }
 }

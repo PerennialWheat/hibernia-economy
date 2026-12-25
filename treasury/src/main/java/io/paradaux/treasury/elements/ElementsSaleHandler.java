@@ -214,7 +214,10 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         // server-economy/SYSTEM admin shop uses the server tax rate.
         double pct = (serverShop && !assignedGovernmentShop) ? config.getServerTaxAmount() : config.getTaxAmount();
         if (pct <= 0) return BigDecimal.ZERO;
-        if (groups.hasPermission(sale.customer(), "ChestShop.notax.buy")) return BigDecimal.ZERO;
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        var customer = server == null ? null : server.getPlayerList().getPlayer(sale.customer());
+        boolean operator = customer != null && server.getPlayerList().isOp(customer.getGameProfile());
+        if (groups.hasPermission(sale.customer(), "ChestShop.notax.buy", operator)) return BigDecimal.ZERO;
         BigDecimal rate = BigDecimal.valueOf(pct).divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
         if (rate.signum() <= 0) return BigDecimal.ZERO;
         byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
