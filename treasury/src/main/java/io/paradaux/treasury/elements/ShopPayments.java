@@ -30,6 +30,15 @@ public class ShopPayments {
         this.market = market;
     }
 
+    /** Keep the namespace check and onboarding on one session per wallet.
+     * The caller has already fenced redirects on the ordered market worker. */
+    @Transactional
+    public int personalWallet(UUID owner) {
+        if (accounts.hasGovernmentNameCollision(owner)) return -1;
+        var account = ledger.resolveOrCreatePersonal(owner);
+        return account.isArchived() ? -1 : account.getAccountId();
+    }
+
     record Balances(BigDecimal sender, BigDecimal recipient) {}
 
     boolean committed(byte[] key) {

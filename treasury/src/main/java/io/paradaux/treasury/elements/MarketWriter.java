@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,6 +47,30 @@ final class MarketWriter implements AutoCloseable {
             Thread.ofPlatform().name("Treasury-preview").daemon().factory());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("Treasury-market").daemon().factory());
+
+    // Only the FIFO worker touches running. No pool thread waits for another
+    // payment, and the pool never holds an unbounded backlog of resolved routes.
+    private static final int TRANSFER_LIMIT = 2;
+    private final ExecutorService transfers = Executors.newFixedThreadPool(TRANSFER_LIMIT,
+            Thread.ofPlatform().name("Treasury-transfer-", 0).daemon().factory());
+    private final Set<Running> running = new HashSet<>();
+
+    record Payment<T>(int sender, int receiver, Supplier<T> commit) {
+        static <T> Payment<T> exclusive(Supplier<T> work) {
+            return new Payment<>(-1, -1, work);
+        }
+    }
+
+    private record Running(UUID from, UUID to, int sender, int receiver, CompletableFuture<Void> done) {
+        boolean touches(int id) {
+            return sender == id || receiver == id;
+        }
+    }
+
+    private void barrier() {
+        for (var active : running) active.done.join();
+        running.clear();
+    }
 
     // Older journal entries deserialize with paid=false and retain insert-on-replay semantics.
     record Lookup(UUID owner, String serverShop) {}
@@ -123,7 +149,7 @@ final class MarketWriter implements AutoCloseable {
     // Paid trades already have the ledger, sale and a durable inventory intent. This task
     // precedes delivered() on the same FIFO. Free trades still need their first durable record.
     void record(Sale sale) {
-        if (sale.paid() && !closing()) worker.execute(() -> enqueue(sale));
+        if (sale.paid() && !closing()) worker.execute(() -> { barrier(); enqueue(sale); });
         else enqueue(sale);
     }
 
@@ -164,6 +190,7 @@ final class MarketWriter implements AutoCloseable {
     <T> void submit(java.util.function.Supplier<T> work, java.util.function.BiConsumer<T, RuntimeException> done) {
         worker.execute(() -> {
             try {
+                barrier();
                 T result = work.get();
                 completions.add(() -> done.accept(result, null));
             } catch (RuntimeException failure) {
@@ -175,44 +202,103 @@ final class MarketWriter implements AutoCloseable {
 
     // Display reads may lag writes. Never use this lane to authorize a payment.
     <T> CompletionStage<T> preview(Supplier<T> read) {
-        return bounded(previews, previewSlots, read);
+        return bounded(previews, previewSlots, request -> request.run(read));
     }
 
     <T> CompletionStage<T> submitAsync(Supplier<T> work) {
-        return bounded(worker, interactiveSlots, work);
+        return bounded(worker, interactiveSlots, request -> {
+            barrier();
+            request.run(work);
+        });
     }
 
-    // Bound both the queue and undelivered completions. Never run rejected SQL on the caller.
-    // Only expire work that has not started. An in-flight commit must report its actual outcome.
-    private <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots, Supplier<T> work) {
+    <T> CompletionStage<T> transfer(UUID from, UUID to, Supplier<Payment<T>> resolve) {
+        return bounded(worker, interactiveSlots, request -> {
+            running.removeIf(active -> active.done.isDone());
+            // Resolution itself can seed an empty wallet. Wait before looking
+            // up a UUID that participated on either side of an earlier payment.
+            for (var active : running) {
+                if (active.from.equals(from) || active.to.equals(from)
+                        || active.from.equals(to) || active.to.equals(to)) active.done.join();
+            }
+            request.check();
+            Payment<T> payment = resolve.get();
+            if (payment.sender < 0 || payment.receiver < 0) {
+                barrier();
+                request.run(payment.commit);
+                return;
+            }
+            for (var active : running) {
+                if (active.touches(payment.sender) || active.touches(payment.receiver)) active.done.join();
+            }
+            // Resolve while the lanes are busy, but never queue a backlog
+            // between resolving an account and committing to it.
+            if (running.size() == TRANSFER_LIMIT) {
+                CompletableFuture.anyOf(running.stream().map(Running::done)
+                        .toArray(CompletableFuture[]::new)).join();
+            }
+            running.removeIf(active -> active.done.isDone());
+            var done = CompletableFuture.runAsync(() -> request.run(payment.commit), transfers);
+            running.add(new Running(from, to, payment.sender, payment.receiver, done));
+        });
+    }
+
+    private final class Request<T> {
+        final CompletableFuture<T> result = new CompletableFuture<>();
+        final long submitted = System.nanoTime();
+        final Semaphore slots;
+
+        Request(Semaphore slots) {
+            this.slots = slots;
+        }
+
+        void check() {
+            if (closing() || System.nanoTime() - submitted > TimeUnit.SECONDS.toNanos(5)) {
+                throw new RejectedExecutionException("Market request expired before start");
+            }
+        }
+
+        void run(Supplier<T> work) {
+            try {
+                check();
+                T value = work.get();
+                completions.add(() -> {
+                    slots.release();
+                    result.complete(value);
+                });
+            } catch (RuntimeException failure) {
+                fail(failure);
+            }
+        }
+
+        void fail(RuntimeException failure) {
+            completions.add(() -> {
+                slots.release();
+                result.completeExceptionally(failure);
+            });
+        }
+    }
+
+    // Admission covers work, database I/O and undelivered completions.
+    private <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots,
+                                            java.util.function.Consumer<Request<T>> start) {
         if (closing() || !slots.tryAcquire()) {
             return CompletableFuture.failedFuture(new RejectedExecutionException("Market busy"));
         }
-        var result = new CompletableFuture<T>();
-        long submitted = System.nanoTime();
+        var request = new Request<T>(slots);
         try {
             executor.execute(() -> {
                 try {
-                    if (closing() || System.nanoTime() - submitted > TimeUnit.SECONDS.toNanos(5)) {
-                        throw new RejectedExecutionException("Market request expired before start");
-                    }
-                    T value = work.get();
-                    completions.add(() -> {
-                        slots.release();
-                        result.complete(value);
-                    });
+                    start.accept(request);
                 } catch (RuntimeException failure) {
-                    completions.add(() -> {
-                        slots.release();
-                        result.completeExceptionally(failure);
-                    });
+                    request.fail(failure);
                 }
             });
         } catch (RejectedExecutionException stopped) {
             slots.release();
-            result.completeExceptionally(stopped);
+            request.result.completeExceptionally(stopped);
         }
-        return result;
+        return request.result;
     }
 
     boolean closing() {
@@ -298,6 +384,7 @@ final class MarketWriter implements AutoCloseable {
     @Override
     public void close() {
         worker.execute(() -> {
+            barrier();
             retrySales = retryStock = 0;
             do {
                 flush();
@@ -323,6 +410,7 @@ final class MarketWriter implements AutoCloseable {
             worker.shutdownNow();
             Thread.currentThread().interrupt();
         }
+        transfers.shutdown();
         dispatch();
     }
 }

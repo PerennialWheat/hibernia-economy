@@ -5,6 +5,17 @@ import java.util.function.Consumer;
 
 /** Server-thread work list. A hot shop occupies one slot regardless of the number of changes. */
 final class StockSchedule<K> {
+    private static final long BUDGET_NANOS = 2_000_000L;
+    private final java.util.function.LongSupplier clock;
+
+    StockSchedule() {
+        this(System::nanoTime);
+    }
+
+    StockSchedule(java.util.function.LongSupplier clock) {
+        this.clock = clock;
+    }
+
     private final LinkedHashSet<K> rebuild = new LinkedHashSet<>();
     private final LinkedHashSet<K> dirty = new LinkedHashSet<>();
     private LinkedHashSet<K> recovery = new LinkedHashSet<>();
@@ -55,18 +66,22 @@ final class StockSchedule<K> {
             next = drained;
             size = recovery.size();
         }
+        // Chunk loads can mark hundreds of modded inventories at once. Allow
+        // one refresh for progress, then yield. Recovery retains its own cadence.
+        long start = clock.getAsLong();
         int count = Math.min(32, dirty.size());
         for (int i = 0; i < count && !dirty.isEmpty(); i++) {
             K key = dirty.removeFirst();
             if (recovery.remove(key)) next.add(key);
             refresh.accept(key);
+            if (clock.getAsLong() - start >= BUDGET_NANOS) break;
         }
         // Bound registry reloads by both count and elapsed time. A single SQL call can overrun.
         if (!rebuild.isEmpty()) {
-            long start = System.nanoTime();
+            // Always allow a rebuild entry so sustained changes cannot starve it.
             for (int i = 0; i < 8 && !rebuild.isEmpty(); i++) {
                 refresh.accept(rebuild.removeFirst());
-                if (System.nanoTime() - start >= 2_000_000L) break;
+                if (clock.getAsLong() - start >= BUDGET_NANOS) break;
             }
         }
         // Spread the sweep across the entire interval, including small registries.

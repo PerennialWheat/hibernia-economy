@@ -9,6 +9,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StockScheduleTest {
     @Test
+    void chunkBurstYieldsWithoutDroppingOrStarvingWork() {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var schedule = new StockSchedule<Integer>(clock::get);
+        IntStream.range(0, 400).forEach(schedule::changed);
+        schedule.rebuild(-1);
+        var seen = new ArrayList<Integer>();
+        java.util.function.Consumer<Integer> slow = key -> {
+            seen.add(key);
+            clock.addAndGet(750_000);
+        };
+        schedule.tick(60, slow);
+        assertThat(seen).containsExactly(0, 1, 2, -1);
+        for (int i = 0; i < 134; i++) schedule.tick(60, slow);
+        assertThat(seen).hasSize(401).doesNotHaveDuplicates();
+    }
+
+    @Test
     void firstSweepAfterRebuildFitsOneConfiguredInterval() {
         for (int seconds : new int[]{20, 60, 300}) {
             var schedule = new StockSchedule<Integer>();

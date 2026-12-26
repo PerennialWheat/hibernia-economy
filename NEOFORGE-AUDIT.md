@@ -7,6 +7,71 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6E ordered transfers, storage and overload
+
+The test mod called Vault transferAsync through the shipping provider on
+NeoForge 21.1.268, Java 21 and Docker MariaDB 10.11. The disposable world
+had 400 loaded player shops plus one server shop. No network clients were
+needed. This measures transfers and inventory refreshes, not purchases per
+second. The temporary mod supplied no executor or account routing.
+
+The ordered worker checks redirects, collisions and onboarding before scheduling.
+Two commit workers share the existing admission budget. An account conflict
+on either side waits for the earlier operation, even if the player UUIDs
+differ. A shared UUID waits before lookup as well. Redirects take the exclusive
+path. Tests block a payment to verify overlap for independent pairs and prove
+that an alias and a settlement wait, including after an exceptional completion.
+The existing lost-reply integration test still checks the deduplication record.
+
+| Final build workload | Completed / offered | p95 latency ms | p95 MSPT | Peak outstanding |
+| --- | ---: | ---: | ---: | ---: |
+| Four independent pairs, 160/s | 3200 / 3200 | 51.74 | 0.36 | 18 |
+| Eight-account ring, 80/s | 1600 / 1600 | 51.43 | 0.31 | 8 |
+| Four chunk cycles, 120/s | 14400 / 14400 | 51.69 | 0.29 | 18 |
+| MariaDB stop and restart, 80/s | 566 / 1200 | 51.84 | 0.17 | 128 |
+| After recovery, 80/s | 800 / 800 | 51.47 | 0.21 | 8 |
+
+Latencies cover successful requests only. The outage produced 633 exceptional
+completions and one backend error. The queue drained without resubmission.
+A separate single-tick burst attempted 32 debits of 9,000 from one account
+holding about 10,000. One succeeded and 31 returned insufficient funds.
+Across both builds and warmups, 23,141 unique payment keys had balanced
+two-posting entries, and materialized balances matched the ledger. For
+23,138 one-cent payments on eight test accounts, each signed counterparty
+sequence in transaction ID order matched successful requests in submission
+order. The remaining three were two warmups and the winning debit. Neither
+gameplay trace recorded a server-thread checkout. Stopping the disposable
+database did not guarantee interruption at the precise commit boundary.
+
+The two-minute chunk run removed and restored 16 forced chunks four times.
+The sampled far corner unloaded each time. Peak dirty backlog was 368 and
+one tick exceeded 50 ms (68.37 ms). The soft budget limits registry scans,
+not world loading. Treasury's sampled peak was two active connections of 11
+during churn with zero waiting. Samples can miss shorter checkouts.
+
+### Powered automation and upgraded storage
+
+- Create 6.0.10 transferred six diamonds through a chute into an item vault.
+  The registry rose from 13 to 19. The chute below did not feed its barrel.
+- Sophisticated Storage 1.6.32.2295 with a tier 2 stack upgrade accepted 139
+  diamonds in a slot with limit 256. External extraction returned zero.
+  Simulated capacity reported 33,653 free units across 132 slots after
+  restart, equal to 132 times 256 minus 139.
+- A powered AE2 19.2.20 interface exported eight diamonds to a 1k cell.
+  After the initial edit the local registry returned to zero in two seconds.
+  The cell's 33 diamonds survived all four chunk cycles. Another seven brought
+  the cell to 40, verified in both block data and the ME network after a
+  clean restart. This test does not certify all network configurations.
+- In the earlier fixture the ME cache reported 30 before restart and 25 after.
+  The drive had been populated by a block-data command during setup. No
+  physical pre-stop count was captured that time. The cause remains unknown.
+  The follow-up stock event corrects stale local counts and cannot guarantee
+  external cell persistence.
+
+The release and 919 Treasury tests passed alongside the 1.21.1 Elements jar
+and the versioned assembly using the paired Vault sources. The stock event
+and slot logic are mirrored in version-neutral source.
+
 ## Batch 6D worker and storage measurements
 
 Isolated NeoForge 21.1.268, Java 21, local Docker MariaDB 10.11, Treasury

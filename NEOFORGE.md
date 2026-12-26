@@ -106,15 +106,21 @@ through a queued refresh when the redirect cache changes.
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 3f17765
+Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 4dcf217
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
 
 Trades, refills, guarded hopper inserts, tracked menu closes and chunk loads queue a
 stock refresh. A linked vault contributes to available stock when overflow sales are on.
-Repeated changes coalesce. Treasury reads up to 32 dirty shops per tick plus a share
-of the recovery scan. The default `elements.stock-recovery-seconds` is 300 (20 to 86400).
+A guarded insertion or menu close triggers one follow-up after 40 quiet ticks
+for network buffers that drain later. The registry shows local inventory and
+linked stock vaults, excluding items already exported to an ME cell. Storage
+upgrades with slot limits above 64 use simulated insertion to estimate room.
+Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
+with rebuilds. One slow read can exceed the budget. Rebuilds always get at
+least one entry when pending. Recovery scans keep their separate cadence.
+The default `elements.stock-recovery-seconds` is 300 (20 to 86400).
 A 60-second interval worked well for 400 loaded single-offer shops in the Batch 6C
 test. Measure tick time with your own inventories before shortening the interval.
 Commands that directly replace slots and mods bypassing the guarded inventory can take
@@ -145,10 +151,16 @@ files cannot authorize a sweep. Deploy Elements Economy and Vault together with 
 
 Use the bundled Treasury commands. Keep the Elements overlap guard enabled.
 Elements providers may opt into authoritative async balances separately from
-display previews. Previews run on a single independent reader. Financial requests
-run in order with registry changes and recovery. Each of the two request queues
-admits 128 interactive operations including results waiting for game-thread
-dispatch. A queued request older than five seconds is rejected when dequeued.
+display previews. Previews run on a single independent reader. The market
+worker resolves wallet routes and starting balances in order. Two ledger workers
+can commit disjoint personal transfers concurrently. Shared player UUIDs wait
+before resolution and overlapping ledger IDs wait before commit. Independent
+payments can complete out of order. Redirected transfers, authoritative balances,
+inventory settlement, registry submissions and recovery commands run exclusively
+with respect to these transfers. This ordering applies to the asynchronous
+Elements bridge. Other Treasury callers still use ledger transaction locks.
+Each of the financial and preview queues admits 128 interactive operations
+including results waiting for game-thread dispatch. A queued request older than five seconds is rejected when dequeued.
 An active database operation can take longer. Never repeat a payment until
 its outcome is known. The limits do not discard receipt or registry maintenance.
 

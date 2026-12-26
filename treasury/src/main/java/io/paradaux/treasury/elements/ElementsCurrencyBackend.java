@@ -145,6 +145,10 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
             return target != null && !target.isArchived() && target.getAccountType() == AccountType.GOVERNMENT
                     ? redirect : -1;
         }
+        return resolvePersonal(accounts, ledger, owner, create);
+    }
+
+    private static int resolvePersonal(AccountService accounts, LedgerService ledger, UUID owner, boolean create) {
         if (accounts.hasGovernmentNameCollision(owner)) return -1;
         if (create) {
             var personal = ledger.resolveOrCreatePersonal(owner);
@@ -279,7 +283,19 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
 
     @Override
     public java.util.concurrent.CompletionStage<Receipt> transferAsync(UUID from, UUID to, BigInteger amount, Cause cause) {
-        return worker.submitAsync(() -> transferPlayers(from, to, amount, cause, true));
+        return worker.transfer(from, to, () -> {
+            // Government wallets can also fund onboarding. Fence all redirected
+            // requests, including broken redirects, and use normal routing there.
+            if (amount == null || amount.signum() <= 0 || !playerId(from) || !playerId(to)
+                    || !mayDebit(from, cause) || accounts.findRedirectedAccount(from).isPresent()
+                    || accounts.findRedirectedAccount(to).isPresent()) {
+                return MarketWriter.Payment.exclusive(() -> transferPlayers(from, to, amount, cause, true));
+            }
+            int sender = payments.personalWallet(from);
+            int receiver = sender < 0 ? -1 : payments.personalWallet(to);
+            return new MarketWriter.Payment<>(sender, receiver,
+                    () -> pay(from, sender, receiver, amount, true));
+        });
     }
 
     private Receipt transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause, boolean async) {
@@ -290,7 +306,11 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
         int sender = resolveAccountId(from, true);
         if (sender < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         int receiver = resolveAccountId(to, true);
-        if (receiver < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
+        return pay(from, sender, receiver, amount, async);
+    }
+
+    private Receipt pay(UUID from, int sender, int receiver, BigInteger amount, boolean async) {
+        if (sender < 0 || receiver < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         if (sender == receiver) return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
         var request = new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
                 from, null, "Elements", async ? io.paradaux.treasury.utils.Idempotency.sha256(

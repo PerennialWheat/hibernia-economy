@@ -11,6 +11,80 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
     @Test
+    void failedPaymentReleasesSettlementAndLaterTransfers(@TempDir Path directory) throws Exception {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var settlement = new CountDownLatch(1);
+        var drained = new CountDownLatch(1);
+        try (var writer = new MarketWriter(null, directory)) {
+            var failed = writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    () -> new MarketWriter.Payment<>(1, 2, () -> {
+                        started.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException ex) {
+                            throw new IllegalStateException(ex);
+                        }
+                        throw new IllegalStateException("disconnected");
+                    }));
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            writer.submitAsync(() -> { settlement.countDown(); return true; });
+            var next = writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    () -> new MarketWriter.Payment<>(3, 4, settlement::getCount));
+            writer.submit(() -> { drained.countDown(); return true; }, (ignored, error) -> {});
+            try {
+                assertThat(settlement.await(100, TimeUnit.MILLISECONDS)).isFalse();
+            } finally {
+                release.countDown();
+            }
+            assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+            writer.dispatch();
+            assertThat(failed.toCompletableFuture()).isCompletedExceptionally();
+            assertThat(next.toCompletableFuture().join()).isZero();
+        }
+    }
+
+    @Test
+    void independentPaymentsOverlapAndAliasesAndSettlementWait(@TempDir Path directory) throws Exception {
+        var started = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        var alias = new CountDownLatch(1);
+        var settled = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        try (var writer = new MarketWriter(null, directory)) {
+            java.util.function.Supplier<Boolean> slow = () -> {
+                started.countDown();
+                try {
+                    return release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            };
+            var first = writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    () -> new MarketWriter.Payment<>(1, 2, slow));
+            writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    () -> new MarketWriter.Payment<>(3, 4, () -> { started.countDown(); return true; }));
+            try {
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                        () -> new MarketWriter.Payment<>(2, 5, () -> { alias.countDown(); return true; }));
+                writer.submitAsync(() -> { settled.countDown(); return true; });
+                writer.submit(() -> { finished.countDown(); return true; }, (ignored, error) -> {});
+                assertThat(alias.await(100, TimeUnit.MILLISECONDS)).isFalse();
+                assertThat(settled.getCount()).isOne();
+            } finally {
+                release.countDown();
+            }
+            assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(alias.getCount()).isZero();
+            assertThat(settled.getCount()).isZero();
+            assertThat(first.toCompletableFuture()).isNotDone();
+            writer.dispatch();
+            assertThat(first.toCompletableFuture().join()).isTrue();
+        }
+    }
+
+    @Test
     void stalledWriterBoundsTrafficButAllowsPreviewsAndDurableWork(@TempDir Path directory) throws Exception {
         var release = new CountDownLatch(1);
         var started = new CountDownLatch(1);

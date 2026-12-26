@@ -60,6 +60,8 @@ class ElementsTransferIT extends IntegrationTestBase {
             throws Exception {
         var real = injector.getInstance(ShopPayments.class);
         var interrupted = org.mockito.Mockito.mock(ShopPayments.class);
+        org.mockito.Mockito.when(interrupted.personalWallet(org.mockito.Mockito.any()))
+                .thenAnswer(call -> real.personalWallet(call.getArgument(0)));
         org.mockito.Mockito.doAnswer(call -> {
             real.transfer(call.getArgument(0), call.getArgument(1));
             throw new IllegalStateException("Lost reply after commit");
