@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import mysql from 'mysql2/promise';
+import { encode } from 'next-auth/jwt';
+import { seedLink } from './seed-link';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { testDbOptions } from '../integration/db';
@@ -8,7 +10,7 @@ import { assertDisposableDb } from '../integration/disposableDb';
 
 // Requires the real REST app using this same disposable database and a SERVICE key.
 // The dispatcher must be off: these tests never send webhook messages.
-test.skip(!process.env.ADMIN_STACK_REST_E2E || !process.env.E2E_AUTH_SHIM, 'requires local REST and disposable test identity');
+test.skip(!process.env.ADMIN_STACK_REST_E2E || !process.env.E2E_AUTH_SECRET, 'requires local REST and disposable test identity');
 const ALICE = '00000000-0000-0000-0000-00000000a1ce';
 const BOB = '00000000-0000-0000-0000-000000000b0b';
 
@@ -24,6 +26,17 @@ test('operators complete recovery, handover and metadata workflows through the r
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', dialog => dialog.accept());
   const base = process.env.E2E_BASE_URL!;
+  // The real API needs a SERVICE key, which the role shim deliberately refuses.
+  const signIn = async (uuid: string, player: string) => {
+    const secure = base.startsWith('https:');
+    const name = secure ? '__Secure-authjs.session-token' : 'authjs.session-token';
+    const sub = uuid === ALICE ? 'e2e-access-alice' : 'operator-test-' + uuid;
+    await seedLink(sub, uuid, player);
+    const value = await encode({ secret: process.env.E2E_AUTH_SECRET!, salt: name,
+      token: { identityVersion: 1, sub, minecraftUuid: uuid, minecraftName: player } });
+    await context.clearCookies();
+    await context.addCookies([{ name, value, url: base, httpOnly: true, sameSite: 'Lax', secure }]);
+  };
   const screenshot = async (name: string) => {
     if (!process.env.ADMIN_STACK_SCREENSHOTS) return;
     await mkdir(process.env.ADMIN_STACK_SCREENSHOTS, { recursive: true });
@@ -42,7 +55,7 @@ test('operators complete recovery, handover and metadata workflows through the r
     await db.query("INSERT INTO explorer_group_member (group_id,player_uuid_bin,source) VALUES (?,uuid_to_bin(?),'manual')", [group.insertId, BOB]);
     const [hook] = await db.execute<mysql.ResultSetHeader>("INSERT INTO webhook_subscription (owner_uuid_bin,key_type,account_id,target_url,secret,active) VALUES (uuid_to_bin(?),'PERSONAL',2,'https://example.com/old',?,0)", [BOB, 'a'.repeat(64)]);
     await db.query("INSERT INTO webhook_delivery (subscription_id,txn_id,account_id,status,attempts,http_status,last_error) VALUES (?,1,2,'FAILED',5,503,'Receiver unavailable')", [hook.insertId]);
-    await context.addCookies([{ name: 'e2e_viewer', value: 'admin', url: base }]);
+    await signIn(ALICE, 'Alice');
 
     // Drop only the response: Treasury commits once; a reload and identical retry recover it.
     await visit(page, '/admin/accounts');
@@ -126,7 +139,7 @@ test('operators complete recovery, handover and metadata workflows through the r
     await expect(page.getByText(/Reserved name: Released/)).toBeVisible();
     await screenshot('firm-history');
 
-    await context.addCookies([{ name: 'e2e_viewer', value: 'player', url: base }]);
+    await signIn(BOB, 'Bob');
     await visit(page, `/admin/webhooks/${hook.insertId}`);
     await expect(page.getByRole('button', { name: 'Rotate secret' })).toHaveCount(0);
     await expect(page.locator('.access-gate')).toBeVisible();

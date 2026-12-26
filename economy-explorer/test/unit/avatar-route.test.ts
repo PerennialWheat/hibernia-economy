@@ -72,9 +72,11 @@ describe('avatar proxy', () => {
     expect(await requestedSize('?size=129')).toBe('128');
   });
 
-  it.skip('falls back to the default size for a negative or non-numeric size (currently 16 and 128)', async () => {
+  it('falls back to the default size for invalid sizes', async () => {
     expect(await requestedSize('?size=-1')).toBe('64');
     expect(await requestedSize('?size=NaN')).toBe('64');
+    expect(await requestedSize('?size=Infinity')).toBe('64');
+    expect(await requestedSize('?size=0')).toBe('64');
   });
 
   it('follows an upstream redirect and still validates the final response', async () => {

@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ uuid
   if (!UUID.test(raw)) return new Response('Invalid player UUID', { status: 400, headers: { 'Cache-Control': 'no-store' } });
   const uuid = raw.toLowerCase().replaceAll('-', '');
   const requested = Number(new URL(request.url).searchParams.get('size') ?? 64);
-  const size = SIZES.find((s) => s >= requested) ?? 128;
+  const size = Number.isFinite(requested) && requested > 0 ? (SIZES.find((s) => s >= requested) ?? 128) : 64;
 
   try {
     // A fresh request: no visitor headers are forwarded, only what fetch sends itself.

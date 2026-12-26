@@ -7,6 +7,60 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch two verification
+
+Baseline `7cc587fe`. All changes target the local build. No new migrations or remote
+Hibernia artifacts are needed.
+
+- **Stock recovery.** Rotate the drained and populated sets at the sweep boundary.
+  A dirty shop can satisfy its recovery check. Removing a shop drops its pending work.
+  A changed interval applies to the next pass so shortening it cannot make the entire
+  queue due immediately. The 5,000-shop simulation still produced 5,001 scans, at most
+  two in a tick and one modeled write. These are simulated operations, not server timings.
+- **Realty.** Use Paper's unmodified SignCache and SignCacheTest. Group unique chunk
+  loads by world per tick, query at most 64 chunks at a time and resolve each region
+  once per batch on a database worker. Ignore old results after unload or database
+  replacement. Profile redraws reuse the existing region snapshot. The main thread
+  handles block edits. A cold or failed cache still needs an indexed synchronous
+  lookup to decide whether to cancel a click. Sign registration, removal, some
+  other commands and financial settlement still perform synchronous work.
+- **Minecraft.** Two disposable protocol clients joined NeoForge 21.1.268. A sign
+  showed the price, owner and region. The SQL log showed just one exact-position
+  read from placement through repeated clicks, rename and pool replacement.
+  A malformed URL left the prior backend usable. Correcting the URL switched pools.
+  After confirmed chunk unload, changing the profile and returning refreshed the
+  text. Unregistering the sign and separately deleting its region stopped the click
+  command. Both tables ended empty.
+- **Java.** The root build and release passed against disposable MariaDB 10.11.
+  Treasury ran 897 tests including 11 in three previously excluded suites. Realty
+  reported 31 NeoForge, 876 backend and 345 REST tests passing. Realty Explorer
+  passed 274 tests. The [Paper fixture inventory](NEOFORGE-PAPER-TESTS.md)
+  tracks the remaining exclusions.
+- **Economy Explorer.** 2,581 Vitest checks passed with MariaDB, Redis and the
+  30-day, 1,050,000-transaction scale fixture. The normal browser run passed 847
+  checks. The separate REST run passed the four gated checks. The other 48 skips
+  are viewport or duplicate theme/asset cases. The live Paper/Keycloak profile
+  requires separate realm credentials and was outside this local run. Type checking
+  and linting the changed Explorer files passed.
+
+### Repeating Explorer checks
+
+Use a disposable loopback MariaDB with database creation privileges. Test setup
+drops tables. In `economy-explorer`, set `DB_HOST`, `DB_PORT`, `DB_USERNAME`,
+`DB_PASSWORD` and a `DB_NAME` containing `test`. For the complete Vitest run
+set `RUN_INTEGRATION=1`, `RUN_ROLLUP_SCALE=1`, and `RATE_LIMIT_TEST_REDIS_URL`
+to a disposable Redis instance. Run `npm test -- --maxWorkers=4`. Run
+`npm run test:e2e -- --workers=2` for the browser suite.
+
+For the four real API cases, run Treasury REST on loopback with the same disposable
+database, `WEBHOOK_ENABLED=false` and a fresh test-only `JWT_SECRET`. Set
+`TREASURY_API_BASE_URL` to the local origin (for example `http://127.0.0.1:33106`)
+and `E2E_REST_JWT_SECRET` to that same disposable secret in the test shell. Unset
+`E2E_BASE_URL` and `TREASURY_ADMIN_TOKEN`. Run
+`npm run test:e2e -- --config=playwright.rest.config.ts`. This profile uses
+signed sessions, seeds its own SERVICE key after reset, and keeps the role shim
+off. Destroy the test database and discard the test secret after the run.
+
 ## Batch one verification
 
 The following results update F-07, F-10 and F-15 below. The baseline is 8ca102e1.
