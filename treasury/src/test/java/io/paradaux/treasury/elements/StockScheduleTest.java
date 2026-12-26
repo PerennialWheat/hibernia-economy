@@ -9,6 +9,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StockScheduleTest {
     @Test
+    void reloadSpreadsListingsAndSkipsEditsRemovalsAndSupersededWork() {
+        var schedule = new StockSchedule<Integer>();
+        schedule.rebuild(-1);
+        schedule.clear();
+        IntStream.range(0, 5000).forEach(schedule::rebuild);
+        schedule.track(1);
+        schedule.forget(2);
+        schedule.changed(3);
+        var seen = new ArrayList<Integer>();
+        for (int i = 0; i < 5000 && seen.size() < 4998; i++) {
+            int before = seen.size();
+            schedule.tick(300, seen::add);
+            assertThat(seen.size() - before).isBetween(1, 8);
+        }
+        assertThat(seen).hasSize(4998).doesNotHaveDuplicates().doesNotContain(-1, 1, 2);
+    }
+
+    @Test
     void hotShopsAreDeduplicatedAndDoNotStarveRecovery() {
         var schedule = new StockSchedule<Integer>();
         var keys = IntStream.range(0, 100).boxed().toList();

@@ -61,11 +61,16 @@ class ShopQueryApiImplIT extends IntegrationTestBase {
         }
         var player = new ShopLocation("world", dimension, 10, 64, 10);
         var server = new ShopLocation("world", dimension, 12, 64, 10);
+        var offers = reads.activeOffersAt("world", 10, 64, 10);
+        assertEquals(2, offers.size());
+        assertTrue(offers.stream().allMatch(row -> row.currentStock() == 64));
+        assertTrue(reads.activeOffersAt("world", 10, 65, 10).isEmpty());
         assertEquals(List.of(player), reads.reconciliationCandidates(false));
         writes.retireMissingOffers(server, false);
         writes.retireMissingOffers(new ShopLocation("world", UUID.randomUUID(), 10, 64, 10), true);
         assertEquals(3, reads.activeShopLocations("world").size());
         writes.retireMissingOffers(player, false);
+        assertTrue(reads.activeOffersAt("world", 10, 64, 10).isEmpty());
         assertEquals(List.of(server), reads.reconciliationCandidates(true));
         writes.retireMissingOffers(server, true);
         assertTrue(reads.activeShopLocations("world").isEmpty());

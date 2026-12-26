@@ -70,9 +70,14 @@ final class MarketWriter implements AutoCloseable {
     // Persist before returning to Elements. A retry never replays the actual trade.
     void enqueue(Sale sale) {
         try {
-            Files.createDirectories(directory);
             Path temp = directory.resolve(sale.id() + ".tmp");
-            Files.writeString(temp, JSON.toJson(sale));
+            String payload = JSON.toJson(sale);
+            try {
+                Files.writeString(temp, payload);
+            } catch (java.nio.file.NoSuchFileException missingDirectory) {
+                Files.createDirectories(directory);
+                Files.writeString(temp, payload);
+            }
             Files.move(temp, path(sale.id()), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | RuntimeException failure) {
             LOG.error("Could not journal sale {}, retaining in memory", sale.id(), failure);

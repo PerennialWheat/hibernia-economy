@@ -58,6 +58,8 @@ tasks.register<Sync>("release") {
     group = "distribution"
     description = "Build every NeoForge mod and stage the jars into a clean release/ folder."
 
+    // The common HTTP policy test scans the repository. Order the two tasks only when both run.
+    mustRunAfter(":common:test")
     into(layout.projectDirectory.dir("release"))
 
     pluginProjectPaths.forEach { path ->

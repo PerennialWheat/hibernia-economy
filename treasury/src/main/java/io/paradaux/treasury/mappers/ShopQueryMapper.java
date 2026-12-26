@@ -120,6 +120,17 @@ public interface ShopQueryMapper {
             @Param("minZ") int minZ,
             @Param("maxZ") int maxZ);
 
+    record OfferStockRow(String itemKey, Integer currentStock, Integer estimatedCapacity) {}
+
+    /** Rebuilding a listing only needs its own active offers, without owner joins. */
+    @Select("""
+            SELECT item_key AS itemKey, current_stock AS currentStock, estimated_capacity AS estimatedCapacity
+            FROM chestshop_shop
+            WHERE active = 1 AND world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
+            """)
+    List<OfferStockRow> activeOffersAt(@Param("world") String world, @Param("x") int x,
+                                       @Param("y") int y, @Param("z") int z);
+
     // A personal owner identifies a player container. Ownerless records can also
     // represent admin containers, so require both stores before retiring those.
     @Select("""

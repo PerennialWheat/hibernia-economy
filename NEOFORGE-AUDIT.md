@@ -7,6 +7,43 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch three performance verification
+
+Baseline `2b2d0aaa`, Realty `fe4bf141`. No schema or configuration changes.
+
+- **Shop reloads.** Rebuild up to eight queued listings per tick and stop starting
+  more after 2 ms. Re-read the live shop by ID. Edits, removals and another reload
+  supersede pending work. A 5,000-key simulation checked the cap and cancellation.
+  Registry rows can lag during a large rebuild. The initial inventory of positions,
+  missing-row reconciliation, individual SQL calls and event-driven structural edits
+  can still block. The budget cannot interrupt a slow call.
+- **Treasury.** Read only active offer keys, quantities and capacities at the exact
+  block. A database failure now enters the retry path instead of appearing empty.
+  Reuse the validated account in the ledger memo, initiator and sale record.
+  Settlement and the local journal still complete inline to preserve rollback and
+  replay behavior. No whole-server latency benchmark was performed.
+- **Realty.** Run sign writes in order per block and serialize tag mutations.
+  Move sign lists, schematic authorization, subregion deletion previews and text
+  searches to workers. Region suggestions read IDs without resolving contracts.
+  Searches and suggestions each share a display snapshot for up to one second.
+  A cold click waits on the chunk read. An ordinary sign can require another click
+  until the index loads. Registration, deletion and fallback lookups for regions
+  absent from WorldGuard can still involve synchronous database calls.
+- **Live checks.** Two disposable protocol clients on NeoForge 21.1.268 and
+  MariaDB 10.11 exercised registration, listing, sign clicks, removal, tags and
+  a 567-block schematic. Five rapid tab requests shared one SQL region list.
+  Two searches from different clients shared another. A two-offer fixture survived
+  restart and reload. The non-operator paid $1.25 for a diamond, stock fell from
+  17 to 16 and the seller received $1.19 after $0.06 tax. In admin mode a $1.25
+  gold sale recorded no personal owner, tax or finite stock. The seller balance
+  stayed unchanged. A client helper file lock reset connections during teardown,
+  after assertions. The server saved and closed normally.
+- **Build.** Order release staging after the common source scan when both run.
+  The root build and release, framework tests, Realty NeoForge build and backend
+  tests used the existing local dependencies. Reported passing tests include 899
+  Treasury, 797 Business, 156 common, 97 framework, 35 Realty NeoForge and 876
+  Realty backend. Gradle reused unchanged results where available.
+
 ## Batch two verification
 
 Baseline `7cc587fe`. All changes target the local build. No new migrations or remote
@@ -122,7 +159,7 @@ READ COMMITTED while the application JVM used Pacific time.
 | F-07 | Paid trades between the same account are rejected. A bad global account cannot become an unlimited SYSTEM shop. Previews do not create wallets. A $10 purchase reduced stock from 12 to 11, gave the seller $9.50 and posted $0.50 tax. |
 | F-08 | Treasury-backed player transfers use one ledger call. An explicit failure cannot trigger compensation. Other backends can decline the new optional API. ElementsTransferIT confirmed one transaction ID on both accounts and unchanged balances after an overdraft. Tests also cover source-income tax, refunds and a failed read after commit. |
 | F-09 | Starting without TreasuryAPI failed before migration. The isolated economy schema still had zero tables. With the complete release, all three mods enabled. The check compares versions and cannot distinguish builds that reuse a version. |
-| F-10 | Display-only spending limits are reused for one owner within one tick. Periodic stock work is spread across ticks. Settlement, the local journal and structural reloads remain synchronous. SQL history inserts now run on a worker. Large-server latency has not been benchmarked. |
+| F-10 | Display-only spending limits are reused for one owner within one tick. Periodic stock work is spread across ticks. Settlement and local journaling remain synchronous. Batch three spreads listing rebuilds across ticks. SQL history inserts now run on a worker. Large-server latency has not been benchmarked. |
 | F-11 | Breaking a linked block immediately deactivated the server listing while both player offers stayed active. Replacing a link publishes an update for the displaced shop. That second path was reviewed in code. |
 | F-12 | Staff audit uses the registered player-name resolver. The fallback requires matching cached identities and avoids a remote name lookup. Live audit showed the initial funds, payment and purchase. Offline-only completions were not tested live. |
 | F-14 | Reload flushes pending writes and retains memory on failure. The regression test queues and drains notices with delayed saves. A process crash between delivery and asynchronous persistence can still replay a notice. |

@@ -10,10 +10,9 @@ import com.tac5studios.elementsvault.shop.ShopRegistry;
 import com.tac5studios.elementsvault.shop.ShopSource;
 import com.tac5studios.elementsvault.shop.StockSnapshot;
 import io.paradaux.treasury.api.MarketApi;
-import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopShopRecord;
-import io.paradaux.treasury.api.market.ShopResult;
+import io.paradaux.treasury.mappers.ShopQueryMapper.OfferStockRow;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.internal.api.MarketApiImpl;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
@@ -28,7 +27,6 @@ import net.minecraft.world.item.ItemStack;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,7 +46,6 @@ public final class ElementsShopSync {
 
     private final TreasuryApi api;
     private final MarketApi market;
-    private final ShopQueryApi shopQuery;
     private final ShopQueryMapper shopQueryMapper;
     private final ChestShopMarketMapper marketMapper;
     private final ElementsSaleHandler saleHandler;
@@ -65,7 +62,7 @@ public final class ElementsShopSync {
     private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
     private final Map<ShopKey, ShopPosition> lastPositions = new ConcurrentHashMap<>();
 
-    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
+    public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryMapper shopQueryMapper,
                             ChestShopMarketMapper marketMapper, ElementsSaleHandler saleHandler, AccountRedirectCache redirects,
                             MarketWriter writer, ElementsConfiguration config) {
         this.writer = writer;
@@ -73,7 +70,6 @@ public final class ElementsShopSync {
         this.redirects = redirects;
         this.api = api;
         this.market = market;
-        this.shopQuery = shopQuery;
         this.shopQueryMapper = shopQueryMapper;
         this.marketMapper = marketMapper;
         this.saleHandler = saleHandler;
@@ -99,7 +95,13 @@ public final class ElementsShopSync {
         owners.clear();
         lastPositions.clear();
         lastRedirects.clear();
-        for (ShopInfo shop : shops) syncShop(shop, registry);
+        // Keep only IDs for deferred work. Refresh reads the live offer, owner and inventory.
+        for (ShopInfo shop : shops) {
+            if (shop.positions().isEmpty()) continue;
+            ShopKey key = key(shop);
+            lastPositions.put(key, shop.positions().getFirst());
+            schedule.rebuild(key);
+        }
 
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null || !registry.snapshotComplete(ShopSource.PLAYER)) return;
@@ -244,10 +246,10 @@ public final class ElementsShopSync {
             return;
         }
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
-        boolean adminShop = shop.server() && saleHandler.assignedServerAccountId(shop.id()) < 0;
-        List<ShopResult> existingRows = existingRows(world, x, y, z);
-        Map<String, ShopResult> existingByKey = new HashMap<>();
-        for (ShopResult row : existingRows) existingByKey.putIfAbsent(row.itemKey(), row);
+        boolean adminShop = shop.server() && owner.accountId() == null;
+        List<OfferStockRow> existingRows = shopQueryMapper.activeOffersAt(world, x, y, z);
+        Map<String, OfferStockRow> existingByKey = new HashMap<>();
+        for (OfferStockRow row : existingRows) existingByKey.putIfAbsent(row.itemKey(), row);
 
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
@@ -278,7 +280,7 @@ public final class ElementsShopSync {
             }
             if (!measured) {
                 // Unloaded player shop: preserve the last known stock instead of wiping it to NULL.
-                ShopResult existing = existingByKey.get(id.itemKey());
+                OfferStockRow existing = existingByKey.get(id.itemKey());
                 if (existing != null) {
                     currentStock = existing.currentStock();
                     capacity = existing.estimatedCapacity();
@@ -302,7 +304,7 @@ public final class ElementsShopSync {
         // Missing mod items are not evidence that an offer was deleted.
         if (shop.offers().stream().anyMatch(offer -> offer.item().isEmpty())) return;
         // Deactivate offers that no longer exist on this shop.
-        for (ShopResult row : existingRows) {
+        for (OfferStockRow row : existingRows) {
             if (!currentKeys.contains(row.itemKey())) {
                 market.deactivateShopOffer(world, x, y, z, row.itemKey());
             }
@@ -354,21 +356,6 @@ public final class ElementsShopSync {
             pendingRemovals.add(pos);
             org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
                     .warn("Will retry listing removal at {}", pos, failure);
-        }
-    }
-
-    private List<ShopResult> existingRows(String world, int x, int y, int z) {
-        try {
-            List<ShopResult> rows = shopQuery.shopsInChunk(world, x >> 4, z >> 4);
-            List<ShopResult> out = new ArrayList<>();
-            for (ShopResult row : rows) {
-                if (row.signX() == x && row.signY() == y && row.signZ() == z && world.equals(row.world())) {
-                    out.add(row);
-                }
-            }
-            return out;
-        } catch (RuntimeException ex) {
-            return List.of();
         }
     }
 

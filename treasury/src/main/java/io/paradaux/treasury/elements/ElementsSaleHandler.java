@@ -200,10 +200,10 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         if (sender == receiver) {
             return ShopSaleSettlement.fail(Component.literal("Both sides of this trade use the same account."));
         }
-        UUID senderInitiator = initiatorFor(sender, customerAccount, sale.customer());
-        UUID receiverInitiator = initiatorFor(receiver, customerAccount, sale.customer());
+        UUID senderInitiator = initiatorFor(sender, customerAccount, sale.customer(), account);
+        UUID receiverInitiator = initiatorFor(receiver, customerAccount, sale.customer(), account);
 
-        String description = memo(sale);
+        String description = memo(sale, account, assignedGovernmentShop);
         boolean receiverIsAdmin = customerBought && server && !assignedGovernmentShop && !serverEconomyConfigured();
         long txnId;
         try {
@@ -228,14 +228,16 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         }
         // The post event runs synchronously. Keep the resolved owner even if the DB goes
         // offline immediately after commit. An interrupted event must not retain a trade.
-        if (!server || assignedGovernmentShop) settledOwners.put(sale.tradeId(), account);
+        settledOwners.put(sale.tradeId(), new SettledOwner(server && !assignedGovernmentShop ? null : account));
         String reference = txnId > 0 ? Long.toString(txnId) : null;
         return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), reference);
     }
 
-    private final java.util.Map<UUID, Account> settledOwners = new java.util.WeakHashMap<>();
+    record SettledOwner(Account account) {}
 
-    Account takeSettledOwner(UUID tradeId) {
+    private final java.util.Map<UUID, SettledOwner> settledOwners = new java.util.WeakHashMap<>();
+
+    SettledOwner takeSettledOwner(UUID tradeId) {
         return settledOwners.remove(tradeId);
     }
 
@@ -261,10 +263,10 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return BigDecimal.ZERO;
     }
 
-    private String memo(ShopSale sale) {
+    private String memo(ShopSale sale, Account account, boolean assignedGovernmentShop) {
         String itemName = sale.item().isEmpty() ? sale.offerKey() : sale.item().getHoverName().getString();
         String customer = customerName(sale.customer());
-        String owner = sale.server() ? serverShopOwnerName(sale.shopId()) : ownerName(sale.owner());
+        String owner = ownerLabel(sale.server(), assignedGovernmentShop, sale.owner(), account.getDisplayName());
         String prefix = customer + (sale.customerBought() ? " bought x" : " sold x") + sale.quantity() + " ";
         String suffix = (sale.customerBought() ? " from " : " to ") + owner;
         int room = MAX_MEMO - prefix.length() - suffix.length();
@@ -273,31 +275,17 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return prefix + itemName + suffix;
     }
 
-    private String serverShopOwnerName(String shopId) {
-        int assigned = assignedServerAccountId(shopId);
-        if (assigned >= 0) {
-            Account account = api.getAccountById(assigned);
-            if (account != null && account.getDisplayName() != null && !account.getDisplayName().isBlank()) {
-                return account.getDisplayName();
-            }
-        }
-        return "Admin Shop";
+    // Reuse the validated settlement account. A second resolution can race a redirect change.
+    static String ownerLabel(boolean server, boolean assigned, UUID owner, String displayName) {
+        if (server) return assigned && displayName != null && !displayName.isBlank() ? displayName : "Admin Shop";
+        if (owner == null) return "Unknown";
+        return displayName == null ? owner.toString() : displayName;
     }
 
     private static String customerName(UUID customer) {
         var player = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer() == null ? null
                 : net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer().getPlayerList().getPlayer(customer);
         return player != null ? player.getGameProfile().getName() : customer.toString();
-    }
-
-    private String ownerName(UUID owner) {
-        if (owner == null) return "Unknown";
-        int id = ownerAccountId(owner);
-        if (id >= 0) {
-            Account acc = api.getAccountById(id);
-            if (acc != null && acc.getDisplayName() != null) return acc.getDisplayName();
-        }
-        return owner.toString();
     }
 
     /** Account id behind a shop owner UUID (personal or synthetic firm/government account). */
@@ -369,10 +357,9 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         }
     }
 
-    private UUID initiatorFor(int accountId, int customerAccount, UUID customer) {
+    private static UUID initiatorFor(int accountId, int customerAccount, UUID customer, Account acc) {
         if (accountId == customerAccount) return customer;
-        Account acc = api.getAccountById(accountId);
-        if (acc != null && acc.getAccountType() == AccountType.PERSONAL && acc.getOwnerUuid() != null) {
+        if (acc.getAccountType() == AccountType.PERSONAL && acc.getOwnerUuid() != null) {
             return acc.getOwnerUuid();
         }
         return ElementsIds.CHESTSHOP_SYSTEM_UUID;

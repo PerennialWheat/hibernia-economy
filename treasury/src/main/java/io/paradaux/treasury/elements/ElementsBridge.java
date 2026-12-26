@@ -20,7 +20,6 @@ import com.tac5studios.elementsvault.shop.ShopSaleReceipt;
 import com.tac5studios.elementsvault.shop.ShopSource;
 import com.tac5studios.elementsvault.shop.StockSnapshot;
 import io.paradaux.treasury.api.MarketApi;
-import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
@@ -61,7 +60,7 @@ public final class ElementsBridge {
 
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, LedgerService ledger, AccountRedirectCache redirects, TaxApi taxApi, GroupResolver groups,
-                          MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
+                          MarketApi market, ShopQueryMapper shopQueryMapper,
                           ChestShopMarketMapper marketMapper,
                           ElementsConfiguration config, EconomyConfiguration economyConfig,
                           ServerShopAccounts serverShopAccounts, FindPresentation findPresentation) {
@@ -78,7 +77,7 @@ public final class ElementsBridge {
         this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
         this.saleHandler = new ElementsSaleHandler(
                 api, taxApi, groups, config, currency, backend, serverShopAccounts);
-        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
+        this.sync = new ElementsShopSync(api, market, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
@@ -179,17 +178,19 @@ public final class ElementsBridge {
         ShopSale sale = event.sale();
         if (!saleHandler.handles(sale)) return;
         ShopSaleReceipt receipt = event.receipt();
-        boolean admin = sale.server() && saleHandler.assignedServerAccountId(sale.shopId()) < 0;
+        var settled = saleHandler.takeSettledOwner(sale.tradeId());
+        Account acc = settled == null ? null : settled.account();
+        boolean admin = sale.server() && acc == null;
         Integer accountId = null;
         String accountType = null;
         Integer firmId = null;
         UUID ownerUuid = null;
-        Account acc = saleHandler.takeSettledOwner(sale.tradeId());
-        if (acc == null && !admin) {
+        if (settled == null) {
             // Free trades have no ledger entry. Missing metadata must not lose the sale.
             try {
                 int id = sale.server() ? saleHandler.assignedServerAccountId(sale.shopId())
                         : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
+                admin = sale.server() && id < 0;
                 if (id >= 0) acc = api.getAccountById(id);
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger(ElementsBridge.class)

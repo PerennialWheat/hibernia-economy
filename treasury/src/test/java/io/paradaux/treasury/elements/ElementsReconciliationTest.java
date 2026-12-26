@@ -28,7 +28,7 @@ class ElementsReconciliationTest {
     void onlyMissingPositionsInKnownNeoForgeWorldsAreRetired() {
         var query = mock(ShopQueryMapper.class);
         var market = mock(ChestShopMarketMapper.class);
-        var sync = new ElementsShopSync(null, null, null, query, market, null, null, null, null);
+        var sync = new ElementsShopSync(null, null, query, market, null, null, null, null);
         UUID world = UUID.randomUUID();
         var live = new ShopLocation("world", world, 1, 2, 3);
         var missing = new ShopLocation("world", world, 4, 5, 6);

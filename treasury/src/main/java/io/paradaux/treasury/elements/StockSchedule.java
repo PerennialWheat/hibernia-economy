@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 
 /** Server-thread work list. A hot shop occupies one slot regardless of the number of changes. */
 final class StockSchedule<K> {
+    private final LinkedHashSet<K> rebuild = new LinkedHashSet<>();
     private final LinkedHashSet<K> dirty = new LinkedHashSet<>();
     private LinkedHashSet<K> recovery = new LinkedHashSet<>();
     private LinkedHashSet<K> next = new LinkedHashSet<>();
@@ -12,22 +13,29 @@ final class StockSchedule<K> {
     private int interval;
     private int size;
 
+    void rebuild(K key) {
+        rebuild.add(key);
+    }
+
     // New listings have just been measured. Include them in the next complete sweep.
     void track(K key) {
+        rebuild.remove(key);
         if (!recovery.contains(key)) next.add(key);
     }
 
     void forget(K key) {
+        rebuild.remove(key);
         dirty.remove(key);
         recovery.remove(key);
         next.remove(key);
     }
 
     void changed(K key) {
-        dirty.add(key);
+        if (!rebuild.contains(key)) dirty.add(key);
     }
 
     void clear() {
+        rebuild.clear();
         dirty.clear();
         recovery.clear();
         next.clear();
@@ -50,6 +58,14 @@ final class StockSchedule<K> {
             K key = dirty.removeFirst();
             if (recovery.remove(key)) next.add(key);
             refresh.accept(key);
+        }
+        // Bound registry reloads by both count and elapsed time. A single SQL call can overrun.
+        if (!rebuild.isEmpty()) {
+            long start = System.nanoTime();
+            for (int i = 0; i < 8 && !rebuild.isEmpty(); i++) {
+                refresh.accept(rebuild.removeFirst());
+                if (System.nanoTime() - start >= 2_000_000L) break;
+            }
         }
         // Spread the sweep across the entire interval, including small registries.
         int due = (int) ((long) size * ++ticks / interval) - (size - recovery.size());
