@@ -9,6 +9,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StockScheduleTest {
     @Test
+    void firstSweepAfterRebuildFitsOneConfiguredInterval() {
+        for (int seconds : new int[]{20, 60, 300}) {
+            var schedule = new StockSchedule<Integer>();
+            int shops = 400;
+            IntStream.range(0, shops).forEach(schedule::rebuild);
+            int[] built = {0};
+            while (built[0] < shops) {
+                schedule.tick(seconds, key -> {
+                    schedule.track(key);
+                    built[0]++;
+                });
+            }
+            var seen = new ArrayList<Integer>();
+            for (int tick = 1; tick <= seconds * 20; tick++) {
+                schedule.tick(seconds, seen::add);
+                assertThat(seen.size()).isEqualTo(shops * tick / (seconds * 20));
+            }
+            assertThat(seen).doesNotHaveDuplicates().hasSize(shops);
+        }
+    }
+
+    @Test
     void reloadSpreadsListingsAndSkipsEditsRemovalsAndSupersededWork() {
         var schedule = new StockSchedule<Integer>();
         schedule.rebuild(-1);

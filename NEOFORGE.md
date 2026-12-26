@@ -106,7 +106,7 @@ through a queued refresh when the redirect cache changes.
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy e436971
+Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 2874a6d
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
@@ -115,6 +115,8 @@ Trades, refills, guarded hopper inserts, tracked menu closes and chunk loads que
 stock refresh. A linked vault contributes to available stock when overflow sales are on.
 Repeated changes coalesce. Treasury reads up to 32 dirty shops per tick plus a share
 of the recovery scan. The default `elements.stock-recovery-seconds` is 300 (20 to 86400).
+A 60-second interval worked well for 400 loaded single-offer shops in the Batch 6C
+test. Measure tick time with your own inventories before shortening the interval.
 Commands that directly replace slots and mods bypassing the guarded inventory can take
 a sweep to appear. Unloaded shops retain the last observation until loaded.
 

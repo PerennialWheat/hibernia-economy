@@ -7,6 +7,80 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6C load and inventory checks
+
+Baseline `6ceb559d`, Elements Economy `e436971`, Vault `ada5015`. Isolated
+NeoForge 21.1.268 on Java 21, local Docker MariaDB 10.11. A temporary test
+mod registered a 20 by 20 grid of loaded single-offer diamond shops with
+holograms off. One server shop was also present. Two Fabric clients raced
+to buy from the server shop. The synthetic load used alternating one-cent
+Vault transfers between their accounts, not hundreds of network clients.
+
+| Offered transfers/s at 20 TPS | Completed | Rejected | p95 latency ms | p95 MSPT | Peak outstanding | Peak active connections |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 240 | 0 | 52.48 | 1.48 | 2 | 1 |
+| 60 | 600 | 0 | 52.92 | 1.53 | 6 | 1 |
+| 80 | 800 | 0 | 52.09 | 1.07 | 8 | 0 |
+| 100 | 1000 | 0 | 354.99 | 1.10 | 43 | 2 |
+| 160 | 1065 | 535 | 1350.80 | 1.53 | 128 | 2 |
+| 256 in one tick | 128 | 128 | 1299.60 | 1.39 | 128 | 1 |
+| 80 plus shop races | 960 | 0 | 100.29 | 1.46 | 13 | 1 |
+| 80 after fixes, 60 s sweep | 800 | 0 | 100.13 | 1.31 | 11 | 1 |
+
+Latency measures successful requests through future completion. Tick samples
+include the cooldown before switching phases. The mixed phase had one 67.73 ms
+tick after transfers finished. Idle p95 went from 1.20 to 1.50 ms after adding
+400 shops, before the first populated sweep. Registration peaked at 46.51 ms.
+These short runs don't establish a production capacity limit.
+
+Outstanding counts include queued work, the running operation and completions
+waiting for delivery. The burst filled all 128 permits with one active connection
+and no completions, leaving at least 127 waiting for execution. Completion
+backlog peaked at six. Treasury Hikari samples taken once per tick saw 10-11
+total connections and zero waiting borrowers. Short checkouts can fall entirely
+between samples. Keep bounded admission and ordered settlement. Increasing
+pool size alone has little support here.
+
+Database reconciliation found 5,593 distinct payments across both runs, each
+with two balanced postings. All three concurrent purchase races produced one
+winner and one contention refusal. Stock fell from three to zero and the
+clients received two diamonds and one diamond respectively.
+
+### Stock propagation
+
+- A single tick with 400 guarded inserts left 368 dirty listings after the
+  first batch. At 32 per tick the batch cleared in 13 ticks.
+- A hopper fed four diamonds into a shop with one. The hopper below extracted
+  none. Right-half double chest insertion raised combined stock from one to six.
+  A test NeoForge two-slot ItemStackHandler raised stock from one to four.
+  Guarded extraction moved zero in both handler tests.
+- Two shops sharing a tagged dispenser both reflected the initial vault insert.
+  Automatic restock previously left the sibling at ten when only one remained.
+  With Economy `2874a6d`, a repeat deposit of five and restock left physical
+  counts of 15 and one, an empty vault and matching registry rows in the same
+  second. This covers the shared inventory path. Real third-party multiblocks,
+  networks and complex filters still need separate measurements.
+- Direct backing-store edits bypass the guard. One took about 176 seconds to
+  recover at the old default. With the scheduler fix and a 60-second interval
+  another took about 49 seconds. A raw replacement of 380 barrels reached
+  all 380 registry rows over 59 seconds, with the last update about 71 seconds
+  after replacement. Subsequent unchanged sweeps left their timestamps alone.
+  Sweep order and rebuild timing affect delay. The setting is not a deadline.
+
+### Recovery policy
+
+Start scanning as soon as the first rebuild drains. Previously the first
+interval could be spent on an empty set. The scheduler test verifies distribution
+for 400 entries at 20, 60 and 300 seconds. In the 2,594-tick window covering
+the barrel updates and subsequent steady scans, mean MSPT was 1.12, p95 1.39
+and max 6.96. The fill command itself was in a separate phase.
+
+Keep 300 seconds as the general default. At 400 shops, 60 seconds averages
+one scan per three ticks instead of one per fifteen and is a reasonable
+opt-in for faster correction. Inventory cost varies by handler and offer count.
+Before automating interval changes, measure scan time on large modded inventories
+and test sustained load with chunk churn. A count-only rule would miss that cost.
+
 ## Batch 6B server-thread SQL and storage
 
 Baseline `9e2e3b29`. Elements Vault `ada5015`, Economy `e436971`, Realty

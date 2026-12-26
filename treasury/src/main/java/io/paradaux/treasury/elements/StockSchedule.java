@@ -45,7 +45,9 @@ final class StockSchedule<K> {
     void tick(int seconds, Consumer<K> refresh) {
         // Apply configuration changes at the next sweep. A shorter interval must not
         // make every outstanding shop due in the same tick.
-        if (ticks >= interval || ticks == 0) {
+        // A reload initially has no tracked shops. Start the first real sweep once
+        // the rebuild drains instead of spending an entire interval on an empty set.
+        if (ticks >= interval || ticks == 0 || (size == 0 && rebuild.isEmpty() && !next.isEmpty())) {
             interval = Math.clamp(seconds, 20, 86400) * 20;
             ticks = 0;
             var drained = recovery;
