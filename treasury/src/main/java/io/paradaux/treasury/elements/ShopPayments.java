@@ -6,22 +6,61 @@ import io.paradaux.treasury.internal.api.MarketApiImpl;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.LedgerService;
+import io.paradaux.treasury.mappers.AccountMapper;
+import io.paradaux.treasury.mappers.LedgerMapper;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.mybatis.guice.transactional.Transactional;
 
 /** MyBatis joins the nested ledger call to this transaction. Never publish events inside it. */
 public class ShopPayments {
+    private final AccountMapper accounts;
+    private final LedgerMapper transactions;
     private final LedgerService ledger;
     private final ChestShopMarketMapper market;
 
     @Inject
-    public ShopPayments(LedgerService ledger, ChestShopMarketMapper market) {
+    public ShopPayments(LedgerService ledger, ChestShopMarketMapper market,
+                        AccountMapper accounts, LedgerMapper transactions) {
+        this.transactions = transactions;
+        this.accounts = accounts;
         this.ledger = ledger;
         this.market = market;
     }
 
+    record Balances(BigDecimal sender, BigDecimal recipient) {}
+
+    boolean committed(byte[] key) {
+        return transactions.findByDedupKeyLocking(key) != null;
+    }
+
+    /** Read both trigger-updated balances while the postings still hold the row locks. */
+    @Transactional
+    public void transfer(TransferRequest request, Consumer<Balances> capture) {
+        if (!ledger.transferChecked(request).created()) throw new IllegalStateException("Duplicate transfer");
+        var rows = accounts.readBalances(List.of(request.fromAccountId(), request.toAccountId()));
+        if (rows.size() != 2) throw new IllegalStateException("Missing transfer balance");
+        var first = rows.get(0);
+        var second = rows.get(1);
+        capture.accept(first.getAccountId() == request.fromAccountId()
+                ? new Balances(first.getBalance(), second.getBalance())
+                : new Balances(second.getBalance(), first.getBalance()));
+    }
+
+    void recordTax(UUID trade, long transaction, BigDecimal tax) {
+        market.completeSale(trade, transaction, tax, null);
+    }
+
     @Transactional
     public long pay(UUID trade, TransferRequest payment, ChestShopSaleRecord sale) {
+        return payReserved(trade, payment, sale, () -> true);
+    }
+
+    @Transactional
+    public long payReserved(UUID trade, TransferRequest payment, ChestShopSaleRecord sale,
+                            java.util.function.BooleanSupplier reserve) {
         if (payment.amount().compareTo(sale.totalPrice()) != 0) throw new IllegalArgumentException("Price mismatch");
         var parameters = MarketApiImpl.saleParameters(sale);
         var transfer = ledger.transferChecked(payment);
@@ -30,6 +69,7 @@ public class ShopPayments {
         parameters.put("tradeId", trade);
         parameters.put("txnId", transfer.txnId());
         market.insertSale(parameters);
+        if (!reserve.getAsBoolean()) throw new IllegalStateException("Inventory reservation declined " + trade);
         return transfer.txnId();
     }
 }

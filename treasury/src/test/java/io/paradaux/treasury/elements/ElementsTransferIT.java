@@ -16,6 +16,63 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ElementsTransferIT extends IntegrationTestBase {
     @Test
+    void asyncTransfersCompleteInOrderWithCommittedBalances(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        exerciseTransfers(dir, injector.getInstance(ShopPayments.class));
+    }
+
+    @Test
+    void missingCommitReplyUsesOriginalPostingAndBalances(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var real = injector.getInstance(ShopPayments.class);
+        var interrupted = org.mockito.Mockito.mock(ShopPayments.class);
+        org.mockito.Mockito.doAnswer(call -> {
+            real.transfer(call.getArgument(0), call.getArgument(1));
+            throw new IllegalStateException("Lost reply after commit");
+        }).when(interrupted).transfer(org.mockito.Mockito.any(), org.mockito.Mockito.any());
+        org.mockito.Mockito.when(interrupted.committed(org.mockito.Mockito.any()))
+                .thenAnswer(call -> real.committed(call.getArgument(0)));
+        exerciseTransfers(dir, interrupted);
+        org.mockito.Mockito.verify(interrupted).committed(org.mockito.Mockito.any());
+    }
+
+    private void exerciseTransfers(java.nio.file.Path dir, ShopPayments payments)
+            throws Exception {
+        var ledger = injector.getInstance(LedgerService.class);
+        var accounts = injector.getInstance(AccountService.class);
+        ledger.bootstrapGovernmentAccounts();
+        var api = injector.getInstance(TreasuryApiImpl.class);
+        var backend = new ElementsCurrencyBackend(api, accounts, ledger, injector.getInstance(TaxApi.class),
+                null, new ElementsCurrency(api, "$0.00"));
+        UUID from = UUID.randomUUID();
+        UUID to = UUID.randomUUID();
+        int sender = ledger.resolveOrCreatePersonal(from).getAccountId();
+        ledger.resolveOrCreatePersonal(to);
+        int faucet = accounts.getGovernmentAccountByName("starting-balances").getAccountId();
+        ledger.transfer(new TransferRequest(faucet, sender, BigDecimal.TEN, "fund", from, null, "test", null));
+        var before = backend.balance(from);
+        var other = backend.balance(to);
+        var cause = Cause.player(from, "pay");
+        try (var writer = new MarketWriter(null, dir.resolve("sales"))) {
+            backend.attach(writer, payments);
+            var first = backend.transferAsync(from, to, before, cause).toCompletableFuture();
+            var second = backend.transferAsync(from, to, before, cause).toCompletableFuture();
+            var done = new java.util.concurrent.CountDownLatch(1);
+            writer.submit(() -> { done.countDown(); return true; }, (value, error) -> {});
+            assertThat(done.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(first.isDone()).isFalse();
+            writer.dispatch();
+            var paid = first.join();
+            assertThat(paid.result().success()).isTrue();
+            assertThat(paid.result().before().amount()).isEqualTo(before);
+            assertThat(paid.result().after().amount()).isEqualTo(BigInteger.ZERO);
+            assertThat(paid.recipientAfter().amount()).isEqualTo(other.add(before));
+            assertThat(second.join().result().success()).isFalse();
+            assertThat(backend.balance(to)).isEqualTo(other.add(before));
+        }
+    }
+
+    @Test
     void bothPostingsShareOneTransactionAndAnOverdrawLeavesBothBalancesIntact() throws Exception {
         var ledger = injector.getInstance(LedgerService.class);
         var accounts = injector.getInstance(AccountService.class);

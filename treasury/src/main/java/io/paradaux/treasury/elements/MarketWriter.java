@@ -36,7 +36,19 @@ final class MarketWriter implements AutoCloseable {
             Thread.ofPlatform().name("Treasury-market").daemon().factory());
 
     // Older journal entries deserialize with paid=false and retain insert-on-replay semantics.
-    record Sale(UUID id, long time, ChestShopSaleRecord record, boolean paid) {
+    record Lookup(UUID owner, String serverShop) {}
+
+    private java.util.function.BiFunction<Lookup, ChestShopSaleRecord, ChestShopSaleRecord> enrich;
+
+    void ownerLookup(java.util.function.BiFunction<Lookup, ChestShopSaleRecord, ChestShopSaleRecord> lookup) {
+        this.enrich = lookup;
+    }
+
+    record Sale(UUID id, long time, ChestShopSaleRecord record, boolean paid, Lookup lookup) {
+        Sale(UUID id, long time, ChestShopSaleRecord record, boolean paid) {
+            this(id, time, record, paid, null);
+        }
+
         Sale(UUID id, long time, ChestShopSaleRecord record) {
             this(id, time, record, false);
         }
@@ -45,9 +57,30 @@ final class MarketWriter implements AutoCloseable {
     MarketWriter(ChestShopMarketMapper mapper, Path directory) {
         this.mapper = mapper;
         this.directory = directory;
+        this.recovery = new TradeRecovery(directory.resolveSibling("pending-deliveries"), mapper);
+    }
+
+    private final TradeRecovery recovery;
+
+    TradeRecovery recovery() {
+        return recovery;
+    }
+
+    // Only the worker waits. A timed-out request cannot later mutate the world.
+    boolean reserve(java.util.function.BooleanSupplier action) {
+        var request = new java.util.concurrent.FutureTask<Boolean>(() -> !closing() && action.getAsBoolean());
+        completions.add(request);
+        try {
+            return request.get(2, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            request.cancel(false);
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IllegalStateException("Inventory handoff failed", failure);
+        }
     }
 
     void start() {
+        worker.execute(recovery::restore);
         worker.execute(this::restore);
         worker.scheduleWithFixedDelay(this::flush, 100, 100, TimeUnit.MILLISECONDS);
     }
@@ -114,13 +147,13 @@ final class MarketWriter implements AutoCloseable {
                 T result = work.get();
                 completions.add(() -> done.accept(result, null));
             } catch (RuntimeException failure) {
-                LOG.warn("Registry write failed", failure);
+                LOG.warn("Market worker operation failed", failure);
                 completions.add(() -> done.accept(null, failure));
             }
         });
     }
 
-    <T> java.util.concurrent.CompletionStage<T> preview(java.util.function.Supplier<T> work) {
+    <T> java.util.concurrent.CompletionStage<T> submitAsync(java.util.function.Supplier<T> work) {
         var result = new java.util.concurrent.CompletableFuture<T>();
         submit(work, (value, failure) -> {
             if (failure == null) result.complete(value);
@@ -165,12 +198,13 @@ final class MarketWriter implements AutoCloseable {
                     if (updated || !restoredPayments.contains(sale.id())) notifications.add(row);
                     restoredPayments.add(sale.id()); // also guard a retry after failed file removal
                 } else {
-                    var parameters = MarketApiImpl.saleParameters(sale.record());
+                    var row = sale.lookup() == null ? sale.record() : enrich.apply(sale.lookup(), sale.record());
+                    var parameters = MarketApiImpl.saleParameters(row);
                     parameters.put("tradeId", sale.id());
                     parameters.put("occurredAt", new Timestamp(sale.time()));
                     try {
                         mapper.insertSale(parameters);
-                        notifications.add(sale.record());
+                        notifications.add(row);
                     } catch (RuntimeException failure) {
                         // Includes a crash after commit and before file removal.
                         if (!mapper.saleRecorded(sale.id())) throw failure;

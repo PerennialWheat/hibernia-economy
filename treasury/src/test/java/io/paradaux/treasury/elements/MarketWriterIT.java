@@ -38,6 +38,11 @@ class MarketWriterIT extends IntegrationTestBase {
         var draft = diamond(null, buyer, BigDecimal.ZERO, null);
         var before = accounts.getBalanceReadOnly(from);
         var other = accounts.getBalanceReadOnly(to);
+        assertThatThrownBy(() -> payments.payReserved(trade, request, draft, () -> false))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(mapper.saleRecorded(trade)).isFalse();
+        assertThat(accounts.getBalanceReadOnly(from)).isEqualByComparingTo(before);
+        assertThat(accounts.getBalanceReadOnly(to)).isEqualByComparingTo(other);
         long txn = payments.pay(trade, request, draft);
         assertThat(mapper.saleRecorded(trade)).isTrue();
         assertThatThrownBy(() -> payments.pay(trade, request, draft)).isInstanceOf(RuntimeException.class);
@@ -117,8 +122,8 @@ class MarketWriterIT extends IntegrationTestBase {
     }
 
     @Test
-    void batchCoalescesUpdatesAndIgnoresDisabledAndReplacedOffers() throws Exception {
-        var writer = new MarketWriter(injector.getInstance(ChestShopMarketMapper.class), null);
+    void batchCoalescesUpdatesAndIgnoresDisabledAndReplacedOffers(@TempDir Path directory) throws Exception {
+        var writer = new MarketWriter(injector.getInstance(ChestShopMarketMapper.class), directory);
         try (var c = dataSource.getConnection(); var stmt = c.createStatement()) {
             for (int x = 1; x <= 4; x++) {
                 var token = UUID.randomUUID();

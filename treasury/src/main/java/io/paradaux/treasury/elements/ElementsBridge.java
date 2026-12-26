@@ -31,7 +31,6 @@ import io.paradaux.treasury.mappers.ShopQueryMapper;
 import io.paradaux.treasury.services.cache.AccountRedirectCache;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.model.economy.Account;
-import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.services.AccountService;
 import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.GroupResolver;
@@ -76,9 +75,10 @@ public final class ElementsBridge {
         this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
-        this.backend.previewWorker(writer);
+        this.backend.attach(writer, payments);
         this.saleHandler = new ElementsSaleHandler(
-                api, taxApi, groups, config, currency, backend, serverShopAccounts, payments, this::snapshot);
+                api, taxApi, groups, config, currency, backend, serverShopAccounts, payments, this::snapshot, this::recordReceipt, this::firmIdFor);
+        writer.ownerLookup(this::resolveOwner);
         this.saleHandler.displayWorker(writer);
         this.sync = new ElementsShopSync(api, market, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
 
@@ -243,24 +243,21 @@ public final class ElementsBridge {
     private void onSalePost(ShopSaleEvent.Post event) {
         ShopSale sale = event.sale();
         if (!saleHandler.handles(sale)) return;
-        ShopSaleReceipt receipt = event.receipt();
+        // Our own handler calls recordReceipt even when public API events are off.
+        if (!ElementsSaleHandler.ID.toString().equals(event.receipt().handlerId())) recordReceipt(event.receipt());
+    }
+
+    private ChestShopSaleRecord resolveOwner(MarketWriter.Lookup lookup, ChestShopSaleRecord base) {
+        int id = lookup.serverShop() != null ? saleHandler.assignedServerAccountId(lookup.serverShop())
+                : (lookup.owner() == null ? -1 : saleHandler.ownerAccountId(lookup.owner()));
+        return saleHandler.withOwner(base, id < 0 ? null : api.getAccountById(id));
+    }
+
+    private void recordReceipt(ShopSaleReceipt receipt) {
+        ShopSale sale = receipt.sale();
         var paid = saleHandler.takePayment(sale.tradeId());
-        ChestShopSaleRecord base;
-        if (paid != null) {
-            base = paid.sale();
-        } else {
-            Account acc = null;
-            // Free trades have no ledger entry. Missing metadata must not lose the sale.
-            try {
-                int id = sale.server() ? saleHandler.assignedServerAccountId(sale.shopId())
-                        : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
-                if (id >= 0) acc = api.getAccountById(id);
-            } catch (RuntimeException failure) {
-                org.slf4j.LoggerFactory.getLogger(ElementsBridge.class)
-                        .warn("Owner unavailable for trade {}", sale.tradeId(), failure);
-            }
-            base = snapshot(sale, acc);
-        }
+        var base = paid == null ? snapshot(sale) : paid.sale();
+        var lookup = paid == null ? new MarketWriter.Lookup(sale.owner(), sale.server() ? sale.shopId() : null) : null;
         BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
         Long txnId = paid == null ? parseLong(receipt.reference()) : Long.valueOf(paid.transaction());
         var completed = new ChestShopSaleRecord(txnId, base.direction(), base.customerUuid(), base.shopAccountId(),
@@ -269,7 +266,7 @@ public final class ElementsBridge {
                 base.quantity(), base.unitPrice(), base.totalPrice(), tax, base.world(), base.signX(), base.signY(),
                 base.signZ(), postTradeStock(sale, receipt));
         try {
-            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), completed, paid != null));
+            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), completed, paid != null, lookup));
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(ElementsBridge.class).error("Cannot queue sale {}", sale.tradeId(), failure);
         }
@@ -277,18 +274,7 @@ public final class ElementsBridge {
         // the stock columns for this shop.
     }
 
-    private ChestShopSaleRecord snapshot(ShopSale sale, Account acc) {
-        boolean admin = sale.server() && acc == null;
-        Integer accountId = null;
-        String accountType = null;
-        Integer firmId = null;
-        UUID ownerUuid = null;
-        if (acc != null) {
-            accountId = acc.getAccountId();
-            accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
-            ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
-            if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(accountId);
-        }
+    private ChestShopSaleRecord snapshot(ShopSale sale) {
         ElementsItemMapper.Identity item = sale.item().isEmpty()
                 ? new ElementsItemMapper.Identity("AIR", sale.offerKey(), sale.offerKey(), false, null)
                 : ElementsItemMapper.identity(sale.item());
@@ -306,7 +292,7 @@ public final class ElementsBridge {
         BigDecimal unit = quantity > 0 ? total.divide(BigDecimal.valueOf(quantity), 4, RoundingMode.HALF_UP) : total;
         return new ChestShopSaleRecord(
                     null, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
-                    accountId, accountType, firmId, ownerUuid, admin,
+                    null, null, null, null, sale.server(),
                     item.material(), item.itemKey(), item.itemName(), item.custom(), item.itemData(),
                     quantity, unit, total, BigDecimal.ZERO, world, x, y, z, null);
     }

@@ -14,8 +14,8 @@ class RegistryWriterTest {
     void previewCompletesOnlyAtDispatchAndPreservesUnlimitedAndFailure(@TempDir Path directory) throws Exception {
         var ready = new CountDownLatch(1);
         try (var writer = new MarketWriter(null, directory)) {
-            var unlimited = writer.preview(() -> null).toCompletableFuture();
-            var failed = writer.preview(() -> {
+            var unlimited = writer.submitAsync(() -> null).toCompletableFuture();
+            var failed = writer.submitAsync(() -> {
                 throw new IllegalStateException("offline");
             }).toCompletableFuture();
             writer.submit(() -> {

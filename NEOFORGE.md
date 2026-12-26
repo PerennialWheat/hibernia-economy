@@ -106,7 +106,7 @@ through a queued refresh when the redirect cache changes.
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault bb1f4aa and Elements Economy 6c4d57f
+Deploy Treasury with the paired Elements Vault d0301ae and Elements Economy d7064be
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
@@ -138,6 +138,38 @@ NeoForge dimensions after a complete player shop load. Ownerless rows also requi
 server shop load because admin containers share the player store. For file storage, keep
 an explicit empty map (`{}`) when removing the last shop offline. Missing or unreadable
 files cannot authorize a sweep. Deploy Elements Economy and Vault together with Treasury.
+
+### Interrupted financial operations
+
+Keep `config/treasury/pending-deliveries` on persistent storage alongside the world
+and include it in backups. The market worker writes an intent before asking the
+game thread to reserve items. It waits up to two seconds for inventory validation
+while holding the payment transaction open. A busy shop or customer must retry later.
+A stalled database can delay other trades on the same queue.
+
+An unresolved UUID file blocks paid trades for that customer and shop. Unreadable
+recovery state suspends paid trades. Do not delete the directory to clear a warning.
+
+1. Stop the server and back up the database, inventories, shop storage and journal.
+2. Substitute the file UUID for `<trade>` and check the committed sale.
+
+   ```sql
+   SELECT txn_id, total_price, tax_amount, shop_stock
+   FROM chestshop_sale
+   WHERE elements_trade_id = UNHEX(REPLACE('<trade>', '-', ''));
+   ```
+
+3. Compare the ledger and tax postings with the intent, saved inventories, linked
+   storage and shop stock. A payment alone cannot establish delivery. The
+   `applied-YYYY-MM-DD.jsonl` files record game-thread application before the
+   next world save. Daily rotation retains the current and previous UTC dates.
+4. Reconcile only confirmed discrepancies. Record any manual correction with the
+   trade ID. Archive the resolved UUID file outside the directory and restart.
+   Never replay an inventory mutation or repeat a charge based only on a file.
+
+For an asynchronous player transfer with an unknown outcome, check
+`ledger_txns.client_dedup_key = UNHEX('<reference>')` using the logged reference
+before retrying. A new API call requests a new payment.
 
 ## Database clocks
 

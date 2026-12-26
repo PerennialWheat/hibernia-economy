@@ -7,6 +7,52 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 5B asynchronous settlement
+
+Baseline `a953cb7b`. Vault `d0301ae` and Economy `d7064be` add opt-in provider
+interfaces. Other providers retain the synchronous path. No schema migration.
+The player transfer API and paid shop menus use a FIFO worker. Only the worker
+waits for the short game-thread reservation. The ledger and sale insert roll back
+on a declined reservation. The game thread checks stock, item components and
+capacity again before moving items. A component mismatch can reject a trade that
+a less strict shop filter would accept.
+
+### Verification
+
+Treasury build and release passed with 909 tests and no skips or failures.
+The transfer integration test threw after a real database commit and recovered
+the original balance events' inputs by checking the posting key. Vault published
+to an isolated Maven repository and the corresponding Economy versions assembled.
+Only 1.21.1 was tested in game.
+
+Two distinct Fabric clients used an isolated NeoForge 1.21.1 world and MariaDB.
+The existing server and its data were left alone.
+
+- Two buyers competed for one diamond. One paid and received it. Full inventory,
+  insufficient funds and the non-operator account-clear attempt were refused.
+  The operator's $2 sale was exempt and the regular player's tax was $0.04.
+- A $10 player-shop purchase and $5 resale recorded $0.50 and $0.25 tax.
+  A free shop purchase added a sale without a ledger entry.
+- During a nine-second sale-table lock the server answered /list. A guarded
+  hopper could not extract stock. Changing the source or disconnecting before
+  reservation prevented payment. A forced sale insert error moved no items.
+- Disconnecting during a delayed tax posting after payment left an intent.
+  Restart found the committed payment, refused a repeat trade and did not
+  redeliver. Repeating after the tax metadata fix recorded $0.50 even without
+  delivery. See [recovery steps](NEOFORGE.md#interrupted-financial-operations).
+- A test-only subscriber cancelled one transfer and changed another from $1 to
+  $1.25. Pre, Post, both balance events and completion ran in order on the game
+  thread. The cancelled transfer emitted no success events.
+- With `-Dhibernia.traceServerSql=true`, the exercised post-change paths logged
+  zero server-thread checkouts. This measures connection acquisition, not all SQL.
+  Synchronous provider calls, other mods and optional commands still need separate
+  coverage. A slow writer can delay unrelated shops and transfers. File writes
+  for sale metadata can still cost tick time.
+- Inventory and MariaDB cannot commit together. Interrupted deliveries require
+  review. A hard power loss between delivery and world save was not simulated.
+  Tax collection remains separate from the ledger payment. No automatic retry
+  of an ambiguous payment or of an inventory mutation is safe.
+
 ## Batch five financial work, first pass
 
 Baseline `e5cea086`. Elements Vault `bb1f4aa`, Elements Economy `6c4d57f`.

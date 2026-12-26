@@ -33,7 +33,7 @@ import java.util.Optional;
  * Public wallets accept player UUIDs only. Shop identities resolve separately.
  * Amounts are whole cents; the ledger stores DECIMAL(19,2).
  */
-public final class ElementsCurrencyBackend implements CurrencyBackend {
+public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyBackend.AsyncTransfers {
 
     private static final Logger log = LoggerFactory.getLogger(ElementsCurrencyBackend.class);
 
@@ -156,16 +156,19 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
 
     // ---------- player balances ----------
 
-    private MarketWriter previews;
+    private MarketWriter worker;
 
-    void previewWorker(MarketWriter worker) {
-        previews = worker;
+    private ShopPayments payments;
+
+    void attach(MarketWriter worker, ShopPayments payments) {
+        this.payments = payments;
+        this.worker = worker;
     }
 
     @Override
     public Optional<java.util.concurrent.CompletionStage<BigInteger>> previewBalance(UUID player) {
-        if (previews == null) return Optional.empty();
-        return Optional.of(previews.preview(() -> balance(player)));
+        if (worker == null) return Optional.empty();
+        return Optional.of(worker.submitAsync(() -> balance(player)));
     }
 
     @Override
@@ -266,27 +269,69 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
 
     @Override
     public Optional<Result> transferAtomic(UUID from, UUID to, BigInteger amount, Cause cause) {
-        return Optional.of(transferPlayers(from, to, amount, cause));
+        return Optional.of(transferPlayers(from, to, amount, cause, false).result());
     }
 
-    private Result transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause) {
-        if (amount == null || amount.signum() <= 0) return Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(0));
+    @Override
+    public java.util.concurrent.CompletionStage<Receipt> transferAsync(UUID from, UUID to, BigInteger amount, Cause cause) {
+        return worker.submitAsync(() -> transferPlayers(from, to, amount, cause, true));
+    }
+
+    private Receipt transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause, boolean async) {
+        if (amount == null || amount.signum() <= 0) return new Receipt(Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(0)), null);
         if (!playerId(from) || !playerId(to) || !mayDebit(from, cause)) {
-            return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
+            return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
         }
         int sender = resolveAccountId(from, true);
-        if (sender < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
+        if (sender < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         int receiver = resolveAccountId(to, true);
-        if (receiver < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
-        if (sender == receiver) return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
-        BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(sender));
+        if (receiver < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
+        if (sender == receiver) return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
+        var request = new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
+                from, null, "Elements", async ? io.paradaux.treasury.utils.Idempotency.sha256(
+                        "elements:transfer:" + UUID.randomUUID()) : null);
         try {
-            api.transfer(new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
-                    from, null, "Elements", null));
+            if (async) {
+                var balances = committedBalances(request);
+                var after = ElementsIds.cents(balances.sender());
+                return new Receipt(Result.ok(currency.of(amount), currency.of(after.add(amount)), currency.of(after)),
+                        currency.of(ElementsIds.cents(balances.recipient())));
+            }
+            BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(sender));
+            api.transfer(request);
+            return new Receipt(Result.ok(currency.of(amount), currency.of(before), currency.of(before.subtract(amount))), null);
         } catch (RuntimeException ex) {
-            return fail(ex, amount);
+            if (ex instanceof UnknownTransfer) throw ex;
+            return new Receipt(fail(ex, amount), null);
         }
-        return Result.ok(currency.of(amount), currency.of(before), currency.of(before.subtract(amount)));
+    }
+
+    // The transaction interceptor commits after the balance snapshot. If the commit
+    // reply was lost, confirm the unique posting on a fresh session before publishing.
+    private ShopPayments.Balances committedBalances(TransferRequest request) {
+        var snapshot = new java.util.concurrent.atomic.AtomicReference<ShopPayments.Balances>();
+        try {
+            payments.transfer(request, snapshot::set);
+        } catch (RuntimeException failure) {
+            if (snapshot.get() == null) throw failure;
+            boolean committed;
+            try {
+                committed = payments.committed(request.dedupKey());
+            } catch (RuntimeException lookup) {
+                failure.addSuppressed(lookup);
+                String key = java.util.HexFormat.of().formatHex(request.dedupKey());
+                log.error("Unknown transfer outcome. Verify client_dedup_key {} before retrying", key, failure);
+                throw new UnknownTransfer(key, failure);
+            }
+            if (!committed) throw failure;
+        }
+        return snapshot.get();
+    }
+
+    private static final class UnknownTransfer extends RuntimeException {
+        UnknownTransfer(String key, Throwable cause) {
+            super("Transfer pending review. Do not retry. Reference " + key, cause);
+        }
     }
 
     private static boolean mayDebit(UUID from, Cause cause) {

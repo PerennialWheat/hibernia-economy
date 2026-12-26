@@ -6,7 +6,8 @@ import com.tac5studios.elementsvault.shop.ShopSaleHandler;
 import com.tac5studios.elementsvault.shop.ShopSaleSettlement;
 import io.paradaux.treasury.api.TaxApi;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
-import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import com.tac5studios.elementsvault.shop.ShopSaleReceipt;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.model.economy.Account;
@@ -28,7 +29,7 @@ import java.util.UUID;
  * seller, then sales tax from the seller, matching the old ChestShop settlement.
  */
 @lombok.extern.slf4j.Slf4j
-public final class ElementsSaleHandler implements ShopSaleHandler {
+public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandler.Deferred {
 
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("treasury", "chestshop_ledger");
     private static final int MAX_MEMO = 250;
@@ -42,14 +43,19 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     private final ServerShopAccounts serverShopAccounts;
 
     private final ShopPayments payments;
-    private final BiFunction<ShopSale, Account, ChestShopSaleRecord> snapshot;
+    private final java.util.function.IntFunction<Integer> firmId;
+    private final java.util.function.Function<ShopSale, ChestShopSaleRecord> snapshot;
+    private final Consumer<ShopSaleReceipt> afterSale;
 
     public ElementsSaleHandler(TreasuryApi api, TaxApi taxApi, GroupResolver groups,
                                ElementsConfiguration config, ElementsCurrency currency, ElementsCurrencyBackend backend,
                                ServerShopAccounts serverShopAccounts, ShopPayments payments,
-                               BiFunction<ShopSale, Account, ChestShopSaleRecord> snapshot) {
+                               java.util.function.Function<ShopSale, ChestShopSaleRecord> snapshot, Consumer<ShopSaleReceipt> afterSale,
+                               java.util.function.IntFunction<Integer> firmId) {
+        this.firmId = firmId;
         this.payments = payments;
         this.snapshot = snapshot;
+        this.afterSale = afterSale;
         this.api = api;
         this.taxApi = taxApi;
         this.groups = groups;
@@ -101,7 +107,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         if (serverShop != null && serverShopAccounts.changes().blocked(serverShop)) {
             return java.util.Optional.of(java.util.concurrent.CompletableFuture.completedFuture(currency.zero()));
         }
-        return java.util.Optional.of(displayWorker.preview(() -> spendingLimit(serverShop, owner)));
+        return java.util.Optional.of(displayWorker.submitAsync(() -> spendingLimit(serverShop, owner)));
     }
 
     @Override
@@ -190,7 +196,110 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         if (cents.signum() == 0) {
             return ShopSaleSettlement.ok(currency.zero(), null); // free trade, no ledger txn
         }
-        BigDecimal amount = ElementsIds.amount(cents);
+        if (sale.server() && serverShopAccounts.changes().blocked(sale.shopId())) return unavailable();
+        return settle(capture(sale), () -> true);
+    }
+
+    private record Quote(UUID tradeId, UUID customer, UUID owner, String shopId, boolean server, boolean customerBought,
+                         String itemName, String playerName, boolean taxExempt, ChestShopSaleRecord base) {}
+
+    private Quote capture(ShopSale sale) {
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        var player = server == null ? null : server.getPlayerList().getPlayer(sale.customer());
+        boolean operator = player != null && server.getPlayerList().isOp(player.getGameProfile());
+        return new Quote(sale.tradeId(), sale.customer(), sale.owner(), sale.shopId(), sale.server(), sale.customerBought(),
+                sale.item().isEmpty() ? sale.offerKey() : sale.item().getHoverName().getString(),
+                customerName(sale.customer()), groups.hasPermission(sale.customer(), "ChestShop.notax.buy", operator),
+                snapshot.apply(sale));
+    }
+
+    @Override
+    public void afterSale(ShopSale sale, ShopSaleReceipt receipt) {
+        afterSale.accept(receipt);
+    }
+
+    ChestShopSaleRecord withOwner(ChestShopSaleRecord base, Account account) {
+        if (account == null) return base;
+        var type = account.getAccountType();
+        return new ChestShopSaleRecord(base.txnId(), base.direction(), base.customerUuid(), account.getAccountId(),
+                type == null ? null : type.name(), type == AccountType.BUSINESS ? firmId.apply(account.getAccountId()) : null,
+                type == AccountType.PERSONAL ? account.getOwnerUuid() : null, false, base.material(), base.itemKey(),
+                base.itemName(), base.itemCustom(), base.itemData(), base.quantity(), base.unitPrice(), base.totalPrice(),
+                base.taxAmount(), base.world(), base.signX(), base.signY(), base.signZ(), base.shopStock());
+    }
+
+    private static ShopSaleSettlement unavailable() {
+        return ShopSaleSettlement.fail(Component.literal("Shop account unavailable."));
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Money> funds(ShopSale requested) {
+        UUID customer = requested.customer();
+        boolean buying = requested.customerBought();
+        UUID owner = requested.owner();
+        String shop = requested.shopId();
+        String serverShop = requested.server() ? shop : null;
+        return displayWorker.submitAsync(() -> {
+            displayWorker.recovery().check(customer, shop);
+            return buying ? currency.of(backend.balance(customer)) : spendingLimit(serverShop, owner);
+        });
+    }
+
+    private final class Handoff implements java.util.function.BooleanSupplier {
+        private final TradeRecovery.Intent intent;
+        private final java.util.function.BooleanSupplier reserve;
+        private volatile boolean started;
+        private boolean declined;
+
+        Handoff(TradeRecovery.Intent intent, java.util.function.BooleanSupplier reserve) {
+            this.intent = intent;
+            this.reserve = reserve;
+        }
+
+        @Override
+        public boolean getAsBoolean() {
+            var journal = displayWorker.recovery();
+            journal.prepare(intent);
+            boolean taken = displayWorker.reserve(() -> {
+                started = true;
+                return reserve.getAsBoolean();
+            });
+            if (!taken) {
+                started = false;
+                declined = true;
+                journal.acknowledge(intent.id());
+            }
+            return taken;
+        }
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<ShopSaleSettlement> settleReserved(
+            ShopSale sale, java.util.function.BooleanSupplier reserve) {
+        if (!validPrices(sale.bundlePrice(), sale.total()) || sale.total().isZero()
+                || (sale.server() && serverShopAccounts.changes().blocked(sale.shopId()))) {
+            return java.util.concurrent.CompletableFuture.completedFuture(unavailable());
+        }
+        var quote = capture(sale);
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        var intent = new TradeRecovery.Intent(sale.tradeId(), sale.customer(), sale.shopId(), sale.offerKey(),
+                sale.customerBought(), sale.quantity(), quote.base().totalPrice().toPlainString(),
+                sale.item().save(server.registryAccess()).toString(), String.valueOf(sale.owner()), sale.positions().toString());
+        var handoff = new Handoff(intent, () -> (!quote.server() || !serverShopAccounts.changes().blocked(quote.shopId()))
+                && reserve.getAsBoolean());
+        return displayWorker.submitAsync(() -> settle(quote, handoff));
+    }
+
+    @Override
+    public void delivered(UUID tradeId) {
+        displayWorker.submit(() -> {
+            displayWorker.recovery().delivered(tradeId);
+            return true;
+        }, (ignored, error) -> {});
+    }
+
+    private ShopSaleSettlement settle(Quote sale, java.util.function.BooleanSupplier reserve) {
+        BigDecimal amount = sale.base().totalPrice();
         boolean server = sale.server();
         boolean assignedGovernmentShop = false;
         Account account;
@@ -198,9 +307,6 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         if (server) {
             Integer assigned;
             try {
-                if (serverShopAccounts.changes().blocked(sale.shopId())) {
-                    return ShopSaleSettlement.fail(Component.literal("Shop account unavailable."));
-                }
                 assigned = serverShopAccounts.rawAccountId(sale.shopId());
             } catch (RuntimeException failure) {
                 log.warn("Cannot determine account for shop {}", sale.shopId(), failure);
@@ -257,10 +363,14 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         ChestShopSaleRecord record;
         try {
             byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
-            record = snapshot.apply(sale, server && !assignedGovernmentShop ? null : account);
-            txnId = payments.pay(sale.tradeId(), new TransferRequest(sender, receiver, amount, description,
-                    senderInitiator, null, "ChestShop", dedup), record);
+            record = withOwner(sale.base(), server && !assignedGovernmentShop ? null : account);
+            txnId = payments.payReserved(sale.tradeId(), new TransferRequest(sender, receiver, amount, description,
+                    senderInitiator, null, "ChestShop", dedup), record, reserve);
         } catch (RuntimeException ex) {
+            if (reserve instanceof Handoff handoff && handoff.started) throw ex;
+            if (reserve instanceof Handoff handoff && handoff.declined) {
+                return ShopSaleSettlement.fail(Component.literal("Inventory or shop changed. Please try again."));
+            }
             log.warn("Shop payment failed for trade {}", sale.tradeId(), ex);
             return ShopSaleSettlement.fail(Component.literal("Payment failed."));
         }
@@ -276,15 +386,21 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 log.warn("Sales tax failed after committed shop transaction {}", txnId, failure);
             }
         }
-        // The post event runs synchronously. Keep the resolved owner even if the DB goes
-        // offline immediately after commit. An interrupted event must not retain a trade.
+        // A disconnect can interrupt delivery before the post event supplies final stock.
+        if (taxCharged.signum() > 0 && reserve instanceof Handoff) {
+            try {
+                payments.recordTax(sale.tradeId(), txnId, taxCharged);
+            } catch (RuntimeException failure) {
+                log.warn("Receipt will retry tax metadata for transaction {}", txnId, failure);
+            }
+        }
         receipts.put(sale.tradeId(), new Payment(txnId, record));
         return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), Long.toString(txnId));
     }
 
     record Payment(long transaction, ChestShopSaleRecord sale) {}
 
-    private final java.util.Map<UUID, Payment> receipts = new java.util.WeakHashMap<>();
+    private final java.util.Map<UUID, Payment> receipts = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     Payment takePayment(UUID tradeId) {
         return receipts.remove(tradeId);
@@ -292,15 +408,12 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
 
     private BigDecimal collectSalesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,
                                        boolean serverShop, boolean assignedGovernmentShop,
-                                       ShopSale sale, String memo) {
+                                       Quote sale, String memo) {
         // A per-shop government account behaves like a G: sign shop (normal tax rate); the shared
         // server-economy/SYSTEM admin shop uses the server tax rate.
         double pct = (serverShop && !assignedGovernmentShop) ? config.getServerTaxAmount() : config.getTaxAmount();
         if (pct <= 0 || receiverAccount == taxApi.getDefaultTaxAccountId()) return BigDecimal.ZERO;
-        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
-        var customer = server == null ? null : server.getPlayerList().getPlayer(sale.customer());
-        boolean operator = customer != null && server.getPlayerList().isOp(customer.getGameProfile());
-        if (groups.hasPermission(sale.customer(), "ChestShop.notax.buy", operator)) return BigDecimal.ZERO;
+        if (sale.taxExempt()) return BigDecimal.ZERO;
         BigDecimal rate = BigDecimal.valueOf(pct).divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
         if (rate.signum() <= 0) return BigDecimal.ZERO;
         byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
@@ -312,11 +425,11 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return BigDecimal.ZERO;
     }
 
-    private String memo(ShopSale sale, Account account, boolean assignedGovernmentShop) {
-        String itemName = sale.item().isEmpty() ? sale.offerKey() : sale.item().getHoverName().getString();
-        String customer = customerName(sale.customer());
+    private String memo(Quote sale, Account account, boolean assignedGovernmentShop) {
+        String itemName = sale.itemName();
+        String customer = sale.playerName();
         String owner = ownerLabel(sale.server(), assignedGovernmentShop, sale.owner(), account.getDisplayName());
-        String prefix = customer + (sale.customerBought() ? " bought x" : " sold x") + sale.quantity() + " ";
+        String prefix = customer + (sale.customerBought() ? " bought x" : " sold x") + sale.base().quantity() + " ";
         String suffix = (sale.customerBought() ? " from " : " to ") + owner;
         int room = MAX_MEMO - prefix.length() - suffix.length();
         if (room < 1) return (prefix + suffix).substring(0, Math.min(MAX_MEMO, (prefix + suffix).length()));
