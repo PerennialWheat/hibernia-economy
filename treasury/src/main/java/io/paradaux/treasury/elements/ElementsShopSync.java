@@ -15,6 +15,9 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.api.market.ChestShopShopRecord;
 import io.paradaux.treasury.api.market.ShopResult;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
+import io.paradaux.treasury.internal.api.MarketApiImpl;
+import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper.StockWrite;
 import io.paradaux.treasury.services.cache.AccountRedirectCache;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.api.market.ShopLocation;
@@ -50,11 +53,22 @@ public final class ElementsShopSync {
     private final ChestShopMarketMapper marketMapper;
     private final ElementsSaleHandler saleHandler;
     private final AccountRedirectCache redirects;
+    private final MarketWriter writer;
+    private final ElementsConfiguration config;
+    private final Map<ShopKey, Map<String, StockWrite>> snapshots = new HashMap<>();
+    private final Map<ShopKey, UUID> owners = new HashMap<>();
+    private final StockSchedule<ShopKey> schedule = new StockSchedule<>();
+    private long redirectRevision;
+    private int retryTicks;
+    private final Set<ShopKey> retries = new HashSet<>();
     private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
     private final Map<ShopKey, ShopPosition> lastPositions = new ConcurrentHashMap<>();
 
     public ElementsShopSync(TreasuryApi api, MarketApi market, ShopQueryApi shopQuery, ShopQueryMapper shopQueryMapper,
-                            ChestShopMarketMapper marketMapper, ElementsSaleHandler saleHandler, AccountRedirectCache redirects) {
+                            ChestShopMarketMapper marketMapper, ElementsSaleHandler saleHandler, AccountRedirectCache redirects,
+                            MarketWriter writer, ElementsConfiguration config) {
+        this.writer = writer;
+        this.config = config;
         this.redirects = redirects;
         this.api = api;
         this.market = market;
@@ -74,6 +88,11 @@ public final class ElementsShopSync {
         List<ShopInfo> shops = registry.all();
         // Clear stale position hints before processing moves or swaps. A failed
         // load cannot prove absence, even for shops remembered from this session.
+        schedule.clear();
+        retries.clear();
+        snapshots.values().forEach(rows -> rows.values().forEach(row -> writer.forget(row.token())));
+        snapshots.clear();
+        owners.clear();
         lastPositions.clear();
         lastRedirects.clear();
         for (ShopInfo shop : shops) syncShop(shop, registry);
@@ -121,54 +140,65 @@ public final class ElementsShopSync {
 
     /** Stock-only update for one shop after an Elements trade/refill/vault move. */
     public void syncStockById(ShopSource source, String id) {
-        Optional<EconomyService> eco = EconomyAPI.get();
-        if (eco.isEmpty()) return;
-        Optional<ShopRegistry> registryOpt = eco.get().shopRegistry();
-        if (registryOpt.isEmpty()) return;
-        ShopRegistry registry = registryOpt.get();
-        Optional<ShopInfo> shop = source == ShopSource.SERVER ? registry.serverShop(id) : registry.playerShop(id);
-        shop.ifPresent(s -> syncStock(s, registry));
+        schedule.changed(new ShopKey(source, id));
     }
 
     private record ShopKey(ShopSource source, String id) {}
 
-    private static final int SWEEP_TICKS = 20 * 20;
-    private final java.util.ArrayDeque<ShopKey> pendingStock = new java.util.ArrayDeque<>();
-    private int sweepTicks;
-    private int shopsPerTick;
-
-    /** Spread fallback reads and writes across the sweep interval. Keep the world access on
-     * the server thread and re-fetch by id so moves and removals cannot replay a stale snapshot. */
     public void tickStock() {
-        if (++sweepTicks >= SWEEP_TICKS) {
-            sweepTicks = 0;
-            pendingStock.clear();
-            pendingStock.addAll(lastPositions.keySet());
-            shopsPerTick = Math.ceilDiv(pendingStock.size(), SWEEP_TICKS);
+        long revision = redirects.revision();
+        if (revision != redirectRevision || ++retryTicks >= 400) {
+            boolean changed = revision != redirectRevision;
+            redirectRevision = revision;
+            retryTicks = 0;
+            retries.forEach(schedule::changed);
+            retries.clear();
+            if (changed) owners.forEach((key, owner) -> {
+                if (!lastRedirects.containsKey(key) || (changed && lastRedirects.get(key) != redirectId(owner))) {
+                    schedule.changed(key);
+                }
+            });
         }
-        if (pendingStock.isEmpty()) return;
+        schedule.tick(lastPositions.keySet(), config.getStockRecoverySeconds(), this::refresh);
+    }
+
+    private void refresh(ShopKey key) {
         var registry = EconomyAPI.get().flatMap(EconomyService::shopRegistry).orElse(null);
         if (registry == null) return;
-        for (int i = 0; i < shopsPerTick && !pendingStock.isEmpty(); i++) {
-            ShopKey key = pendingStock.removeFirst();
-            var current = key.source() == ShopSource.SERVER
-                    ? registry.serverShop(key.id()) : registry.playerShop(key.id());
-            if (current.isEmpty()) continue;
-            var shop = current.get();
+        var current = key.source() == ShopSource.SERVER
+                ? registry.serverShop(key.id()) : registry.playerShop(key.id());
+        if (current.isEmpty()) return;
+        var shop = current.get();
+        try {
             if (lastRedirects.getOrDefault(key, -2) != redirectFor(shop)) syncShop(shop, registry);
             else syncStock(shop, registry);
+        } catch (RuntimeException failure) {
+            retries.add(key);
+            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class).warn("Shop refresh failed for {}", key, failure);
         }
+    }
+
+    private void invalidate(ShopKey key) {
+        retries.remove(key);
+        owners.remove(key);
+        lastRedirects.remove(key);
+        var rows = snapshots.remove(key);
+        if (rows != null) rows.values().forEach(row -> writer.forget(row.token()));
+    }
+
+    private int redirectId(UUID owner) {
+        Integer value = redirects.get(owner);
+        return value == null ? -1 : value;
     }
 
     private int redirectFor(ShopInfo shop) {
         if (shop.server() || shop.owner() == null || ElementsIds.isAccountUuid(shop.owner())) return -1;
-        Integer redirect = redirects.get(shop.owner());
-        return redirect == null ? -1 : redirect;
+        return redirectId(shop.owner());
     }
 
     public void syncShop(ShopInfo shop, ShopRegistry registry) {
         ShopKey shopKey = key(shop);
-        lastRedirects.remove(shopKey);
+        invalidate(shopKey);
         if (shop.positions().isEmpty()) {
             ShopPosition previous = lastPositions.remove(shopKey);
             if (previous != null) {
@@ -187,10 +217,12 @@ public final class ElementsShopSync {
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         StockSnapshot stock = registry.stock(shop).orElse(null);
+        if (!shop.server() && shop.owner() != null) owners.put(shopKey, shop.owner());
         int redirect = redirectFor(shop);
         OwnerFields owner = ownerFields(shop);
         if (!shop.server() && shop.owner() != null && owner.accountId() == null) {
             market.deactivateShop(world, x, y, z);
+            retries.add(shopKey);
             return;
         }
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
@@ -222,7 +254,7 @@ public final class ElementsShopSync {
                 OfferStock os = stock.offer(offer.key()).orElse(null);
                 if (os != null) {
                     measured = true;
-                    currentStock = os.inShop() == Integer.MAX_VALUE ? null : os.inShop();
+                    currentStock = quantity(os, offer.buyPrice() != null);
                     capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
                 }
             }
@@ -234,11 +266,22 @@ public final class ElementsShopSync {
                     capacity = existing.estimatedCapacity();
                 }
             }
-            market.upsertShop(new ChestShopShopRecord(
+            var parameters = MarketApiImpl.shopParameters(new ChestShopShopRecord(
                     world, x, y, z, adminShop,
                     owner.accountId(), owner.accountType(), owner.firmId(), owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
                     buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));
+            UUID token = UUID.randomUUID();
+            parameters.put("stockToken", token);
+            try {
+                marketMapper.upsertShop(parameters);
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class).warn("Registry upsert failed for {}", shopKey, failure);
+                retries.add(shopKey);
+                return;
+            }
+            snapshots.computeIfAbsent(shopKey, k -> new HashMap<>())
+                    .put(offer.key(), new StockWrite(token, currentStock, capacity));
         }
         market.setShopVisibility(world, x, y, z, shop.visible());
         market.setShopHologram(world, x, y, z, shop.hologram());
@@ -259,27 +302,29 @@ public final class ElementsShopSync {
         if (shop.positions().isEmpty()) return;
         StockSnapshot stock = registry.stock(shop).orElse(null);
         if (stock == null) return; // unloaded chunk: keep the last measured stock
-        ShopPosition main = shop.positions().get(0);
-        String world = ElementsIds.worldName(main.dimension());
-        int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
-        Set<String> seen = new HashSet<>();
+        var rows = snapshots.get(key(shop));
+        if (rows == null) return;
         for (ShopOffer offer : shop.offers()) {
-            if (!ElementsSaleHandler.treasuryPrice(offer.buyPrice())
-                    && !ElementsSaleHandler.treasuryPrice(offer.sellPrice())) continue;
-            if (offer.item().isEmpty()) continue;
-            String itemKey = ElementsItemMapper.identity(offer.item()).itemKey();
-            if (!seen.add(itemKey)) continue;
+            StockWrite last = rows.get(offer.key());
+            if (last == null) continue;
             OfferStock os = stock.offer(offer.key()).orElse(null);
             if (os == null) continue;
-            Integer currentStock = os.inShop() == Integer.MAX_VALUE ? null : os.inShop();
             Integer capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
-            market.updateShopOfferStock(world, x, y, z, itemKey, currentStock, capacity);
+            StockWrite next = new StockWrite(last.token(), quantity(os, offer.buyPrice() != null), capacity);
+            if (next.equals(last)) continue;
+            writer.queue(next);
+            rows.put(offer.key(), next);
         }
+    }
+
+    static Integer quantity(OfferStock stock, boolean selling) {
+        int count = selling ? stock.available() : stock.inShop();
+        return count == Integer.MAX_VALUE ? null : count;
     }
 
     public void deactivate(ShopInfo shop) {
         ShopKey shopKey = key(shop);
-        lastRedirects.remove(shopKey);
+        invalidate(shopKey);
         ShopPosition pos = shop.positions().isEmpty()
                 ? lastPositions.remove(shopKey)
                 : shop.positions().get(0);

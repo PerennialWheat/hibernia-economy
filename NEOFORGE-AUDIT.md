@@ -7,6 +7,51 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch one verification
+
+The following results update F-07, F-10 and F-15 below. The baseline is 8ca102e1.
+[Paper fixture inventory](NEOFORGE-PAPER-TESTS.md) lists all 66 excluded files. Three
+suites now run 70 tests. FineAccessTest separately checks four department access cases.
+
+### Stock workload
+
+StockScheduleTest simulates 6000 ticks with one 54-slot inventory and one offer per shop.
+The old scheduler starts on a steady-state sweep boundary and spreads scans over 400 ticks.
+One slot changes at tick 10 with 100 dirty signals for the same shop. The old scheduler
+sees it 390 ticks later. The new one sees it on its next invocation. Rows are modeled
+writes, not measured database calls. Maximum elapsed scheduler time in microseconds
+includes JVM warmup and queue creation. Single-run timings are noisy.
+
+| Shops | Old scans | New scans | Peak scans/tick old to new | Rows old to new | Max microseconds old to new |
+|---|---:|---:|---:|---:|---:|
+| 100 | 1500 | 100 | 1 to 1 | 1500 to 1 | 1543 to 40 |
+| 1000 | 15000 | 1001 | 3 to 1 | 15000 to 1 | 170 to 125 |
+| 5000 | 75000 | 5001 | 13 to 2 | 75000 to 1 | 61 to 301 |
+
+The largest run reduced total work but increased the maximum scheduler time. Rebuilding
+the recovery set still costs O(shops). This simulation excludes real inventories, display
+updates, SQL latency and player load. It does not establish production tick rates.
+
+### Two-client checks
+
+- The disposable 21.1.268 server upgraded from V72 to V73. Before the change, a direct
+  slot replacement took about 18 seconds to reach SQL and unchanged offers were rewritten
+  every 20 seconds. Direct replacements can still bypass events. With the new jars a hopper
+  raised stock from 16 to 19 in three writes about 0.4 seconds apart. Two subsequent
+  trades in the final settlement run produced two stock statements. The count stayed flat
+  through the next 20-second boundary.
+- Injecting a history insert failure left a pending JSON file. Recovery inserted one row
+  with that trade ID and charged the customer once. Injecting a ledger insert failure
+  left 18 diamonds and both balances unchanged. Disconnecting during confirmation
+  also left balances unchanged. MarketWriterIT covers restart replay, duplicate delivery
+  and stale listing tokens. ElementsTransferIT races two debits against one balance.
+- A further purchase credited the owner $9.50 and tax $0.50. A reverse sale credited
+  the customer $4.75 after $0.25 tax. Verified the corrected gross price label in game.
+  External handlers do not expose a guaranteed net quote.
+- Warm 100-tick samples on this small server averaged 3.6 ms before and 3.5 ms after
+  the first change. A later sample during trading averaged 4.8 ms. These are smoke checks.
+  No large live world or third-party storage stress test was run.
+
 ## Independent follow-up on the second audit
 
 The following results supersede the older findings below. Tests used Java 21 and an
@@ -23,7 +68,7 @@ READ COMMITTED while the application JVM used Pacific time.
 | F-07 | Paid trades between the same account are rejected. A bad global account cannot become an unlimited SYSTEM shop. Previews do not create wallets. A $10 purchase reduced stock from 12 to 11, gave the seller $9.50 and posted $0.50 tax. |
 | F-08 | Treasury-backed player transfers use one ledger call. An explicit failure cannot trigger compensation. Other backends can decline the new optional API. ElementsTransferIT confirmed one transaction ID on both accounts and unchanged balances after an overdraft. Tests also cover source-income tax, refunds and a failed read after commit. |
 | F-09 | Starting without TreasuryAPI failed before migration. The isolated economy schema still had zero tables. With the complete release, all three mods enabled. The check compares versions and cannot distinguish builds that reuse a version. |
-| F-10 | Display-only spending limits are reused for one owner within one tick. Periodic stock work is spread across ticks. Settlement, sale history writes and structural reloads remain synchronous. Large-server latency has not been benchmarked. |
+| F-10 | Display-only spending limits are reused for one owner within one tick. Periodic stock work is spread across ticks. Settlement, the local journal and structural reloads remain synchronous. SQL history inserts now run on a worker. Large-server latency has not been benchmarked. |
 | F-11 | Breaking a linked block immediately deactivated the server listing while both player offers stayed active. Replacing a link publishes an update for the displaced shop. That second path was reviewed in code. |
 | F-12 | Staff audit uses the registered player-name resolver. The fallback requires matching cached identities and avoids a remote name lookup. Live audit showed the initial funds, payment and purchase. Offline-only completions were not tested live. |
 | F-14 | Reload flushes pending writes and retains memory on failure. The regression test queues and drains notices with delayed saves. A process crash between delivery and asynchronous persistence can still replay a notice. |
@@ -102,7 +147,7 @@ V68–V72 checksums. No legacy shop data was imported.
 | --- | --- | --- |
 | Treasury and Treasury API | All 89 and 25 stock file/route pairs present. Nine additional Treasury routes for Elements integration. Tested permissions, ledger settlement, tax, discovery and error handling. | Paper integrations such as PlaceholderAPI and Plan require platform adapters. Tax status lists registered participants but cannot attribute arbitrary bus listeners to plugins. |
 | Business | All 120 stock file/route pairs present. Tested permission denial and recovery, firm creation, deposit, withdrawal, overdraft refusal and payment. Shared database tests cover business rules. | The native firm chat path differs from CarbonChat. Full staff, debit and succession flows need multi-user replay. |
-| Elements Economy | Reviewed fork changes against main, including trade, shop lifecycle, matching and management. Live container trades exercise both directions. Exact matches avoid component copies. Mismatches inspect the stack's components instead of the global registry. | Direct edits can take 20 seconds to appear. Test modded inventories that prevent extraction after insertion. No cross-process transaction joins Minecraft storage and MariaDB. |
+| Elements Economy | Reviewed fork changes against main, including trade, shop lifecycle, matching and management. Live container trades exercise both directions. Exact matches avoid component copies. Mismatches inspect the stack's components instead of the global registry. | Unobserved edits can wait for the configured recovery scan. Test modded inventories that prevent extraction after insertion. No cross-process transaction joins Minecraft storage and MariaDB. |
 | Elements Vault | Reviewed the added shop API and event contract. The new reload event is additive and fired after storage and currencies reload. | Deploy both forks and Treasury together. A handler chosen by customer context may differ from the owner's till preview. |
 | Realty | Compared Paper commands and events with the port and shared backend. Exercised creation, purchase, notifications, rent, deletion refusal and refund. | Native dialogs, other Paper event families, Vault group fallback, offline delivery, auction recovery, teleport hazards and modded schematic rendering need further coverage. |
 | Realty Web | Shared upstream REST and Explorer. Exercised health, worlds, regions, search, stats, tags, activity, auctions, owner leaderboard, docs, OpenAPI and root over loopback. Purchase appeared in activity. | Docker-backed tests were skipped locally. Browser rendering, schematic bytes and custom resources were not replayed in this pass. |

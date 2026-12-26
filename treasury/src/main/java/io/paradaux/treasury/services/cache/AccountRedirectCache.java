@@ -25,6 +25,11 @@ public class AccountRedirectCache {
 
     private final AccountRedirectMapper redirectMapper;
     private volatile Map<UUID, Integer> redirects;
+    private volatile long revision;
+
+    public long revision() {
+        return revision;
+    }
 
     @Inject
     public AccountRedirectCache(AccountRedirectMapper redirectMapper) {
@@ -51,7 +56,11 @@ public class AccountRedirectCache {
      * previous set stays in use.
      */
     public synchronized void reload() {
-        redirects = load();
+        Map<UUID, Integer> next = load();
+        if (!next.equals(redirects)) {
+            redirects = next;
+            revision++;
+        }
     }
 
     private Map<UUID, Integer> load() {

@@ -154,12 +154,13 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         BigDecimal amount = ElementsIds.amount(cents);
         boolean server = sale.server();
         boolean assignedGovernmentShop = false;
+        Account account;
         int shopAccount;
         if (server) {
             Integer assigned = serverShopAccounts.rawAccountId(sale.shopId());
             if (assigned != null) {
                 assignedGovernmentShop = true;
-                Account account = api.getAccountById(assigned);
+                account = api.getAccountById(assigned);
                 if (account == null || account.getAccountType() != AccountType.GOVERNMENT) {
                     return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
                 }
@@ -169,7 +170,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 shopAccount = assigned;
             } else {
                 shopAccount = serverAccountId();
-                Account account = shopAccount >= 0 ? api.getAccountById(shopAccount) : null;
+                account = shopAccount >= 0 ? api.getAccountById(shopAccount) : null;
                 if (shopAccount < 0 || account == null) {
                     return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
                 }
@@ -182,7 +183,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
             if (shopAccount < 0) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
-            Account account = api.getAccountById(shopAccount);
+            account = api.getAccountById(shopAccount);
             if (account == null) {
                 return ShopSaleSettlement.fail(Component.literal("Economy account from shop owner doesn't exist!"));
             }
@@ -225,8 +226,17 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
                 log.warn("Sales tax failed after committed shop transaction {}", txnId, failure);
             }
         }
+        // The post event runs synchronously. Keep the resolved owner even if the DB goes
+        // offline immediately after commit. An interrupted event must not retain a trade.
+        if (!server || assignedGovernmentShop) settledOwners.put(sale.tradeId(), account);
         String reference = txnId > 0 ? Long.toString(txnId) : null;
         return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), reference);
+    }
+
+    private final java.util.Map<UUID, Account> settledOwners = new java.util.WeakHashMap<>();
+
+    Account takeSettledOwner(UUID tradeId) {
+        return settledOwners.remove(tradeId);
     }
 
     private BigDecimal collectSalesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,

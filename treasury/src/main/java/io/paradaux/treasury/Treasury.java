@@ -98,6 +98,7 @@ public class Treasury {
     @Getter
     private Injector injector;
     private DataSource dataSource;
+    private ElementsBridge elementsBridge;
     private FeatureFlagRuntime featureFlags;
     private io.paradaux.treasury.services.cache.BalanceDisplayCache displayBalances;
     private io.paradaux.treasury.integration.TreasuryPlaceholders placeholders;
@@ -300,7 +301,7 @@ public class Treasury {
         // Keep the API eager so a bad API wiring surfaces at startup, not on first use.
         injector.getInstance(TreasuryApiImpl.class);
         injector.getInstance(TaxApiImpl.class);
-        injector.getInstance(ElementsBridge.class);
+        elementsBridge = injector.getInstance(ElementsBridge.class);
         injector.getInstance(ShopToggleService.class);
 
         displayBalances = new io.paradaux.treasury.services.cache.BalanceDisplayCache(
@@ -383,6 +384,7 @@ public class Treasury {
             return;
         }
         enabled = false;
+        if (elementsBridge != null) elementsBridge.close();
         try {
             if (injector != null) {
                 injector.getInstance(HiberniaScheduler.class).shutdown();

@@ -35,29 +35,7 @@ public class MarketApiImpl implements MarketApi {
     @Transactional
     public void recordSale(ChestShopSaleRecord s) {
         try {
-            Map<String, Object> p = new HashMap<>();
-            p.put("txnId", s.txnId());
-            p.put("direction", s.direction());
-            p.put("customerUuid", s.customerUuid());
-            p.put("shopAccountId", s.shopAccountId());
-            p.put("shopAccountType", s.shopAccountType());
-            p.put("shopFirmId", s.shopFirmId());
-            p.put("shopOwnerUuid", s.shopOwnerUuid());
-            p.put("adminShop", s.adminShop());
-            p.put("material", s.material());
-            p.put("itemKey", s.itemKey());
-            p.put("itemName", s.itemName());
-            p.put("itemCustom", s.itemCustom());
-            p.put("itemData", s.itemData());
-            p.put("quantity", s.quantity());
-            p.put("unitPrice", s.unitPrice());
-            p.put("totalPrice", s.totalPrice());
-            p.put("taxAmount", s.taxAmount());
-            p.put("world", s.world());
-            p.put("signX", s.signX());
-            p.put("signY", s.signY());
-            p.put("signZ", s.signZ());
-            p.put("shopStock", s.shopStock());
+            Map<String, Object> p = saleParameters(s);
             mapper.insertSale(p);
             // Signal listeners (Business drives firm sale notifications, PAR-179)
             // after the sale is persisted.
@@ -67,8 +45,35 @@ public class MarketApiImpl implements MarketApi {
         }
     }
 
+    public static Map<String, Object> saleParameters(ChestShopSaleRecord s) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("txnId", s.txnId());
+        p.put("direction", s.direction());
+        p.put("customerUuid", s.customerUuid());
+        p.put("shopAccountId", s.shopAccountId());
+        p.put("shopAccountType", s.shopAccountType());
+        p.put("shopFirmId", s.shopFirmId());
+        p.put("shopOwnerUuid", s.shopOwnerUuid());
+        p.put("adminShop", s.adminShop());
+        p.put("material", s.material());
+        p.put("itemKey", s.itemKey());
+        p.put("itemName", s.itemName());
+        p.put("itemCustom", s.itemCustom());
+        p.put("itemData", s.itemData());
+        p.put("quantity", s.quantity());
+        p.put("unitPrice", s.unitPrice());
+        p.put("totalPrice", s.totalPrice());
+        p.put("taxAmount", s.taxAmount());
+        p.put("world", s.world());
+        p.put("signX", s.signX());
+        p.put("signY", s.signY());
+        p.put("signZ", s.signZ());
+        p.put("shopStock", s.shopStock());
+        return p;
+    }
+
     /** NeoForge port: the sale event is a plain payload dispatched through the NeoForge game bus. */
-    private void dispatchSaleEvent(ChestShopSaleRecord s) {
+    public static void dispatchSaleEvent(ChestShopSaleRecord s) {
         try {
             NeoForge.EVENT_BUS.post(new ChestShopSaleBusEvent(s));
         } catch (RuntimeException ev) {
@@ -97,7 +102,7 @@ public class MarketApiImpl implements MarketApi {
         mapper.importShop(p);
     }
 
-    private static Map<String, Object> shopParameters(ChestShopShopRecord sh) {
+    public static Map<String, Object> shopParameters(ChestShopShopRecord sh) {
         Map<String, Object> p = new HashMap<>();
         p.put("world", sh.world());
         p.put("signX", sh.signX());

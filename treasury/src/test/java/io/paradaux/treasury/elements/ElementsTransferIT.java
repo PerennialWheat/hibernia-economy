@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ElementsTransferIT extends IntegrationTestBase {
     @Test
-    void bothPostingsShareOneTransactionAndAnOverdrawLeavesBothBalancesIntact() {
+    void bothPostingsShareOneTransactionAndAnOverdrawLeavesBothBalancesIntact() throws Exception {
         var ledger = injector.getInstance(LedgerService.class);
         var accounts = injector.getInstance(AccountService.class);
         ledger.bootstrapGovernmentAccounts();
@@ -39,5 +39,20 @@ class ElementsTransferIT extends IntegrationTestBase {
         assertThat(backend.transferAtomic(from, to, before, cause).orElseThrow().success()).isFalse();
         assertThat(backend.balance(from)).isEqualTo(before.subtract(amount));
         assertThat(backend.balance(to)).isEqualTo(other.add(amount));
+
+        // Two competing purchases cannot spend the same remaining balance.
+        BigInteger remaining = before.subtract(amount);
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Boolean> purchase = () -> {
+            gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return backend.transferAtomic(from, to, remaining, cause).orElseThrow().success();
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(purchase);
+            var second = pool.submit(purchase);
+            assertThat(java.util.List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(backend.balance(from)).isEqualTo(BigInteger.ZERO);
+        assertThat(backend.balance(to)).isEqualTo(other.add(before));
     }
 }

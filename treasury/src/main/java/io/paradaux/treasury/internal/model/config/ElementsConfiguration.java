@@ -15,6 +15,9 @@ public class ElementsConfiguration {
     @ConfigurationValue(path = "elements.tax-amount", defaultValue = "0")
     private volatile double taxAmount;
 
+    @ConfigurationValue(path = "elements.stock-recovery-seconds", defaultValue = "300")
+    private volatile int stockRecoverySeconds = 300;
+
     /** Sales tax percentage on server shop sales (paid to or from a server account). */
     @ConfigurationValue(path = "elements.server-tax-amount", defaultValue = "0")
     private volatile double serverTaxAmount;

@@ -22,16 +22,38 @@ public interface ChestShopMarketMapper {
               (txn_id, direction, customer_uuid_bin, shop_account_id, shop_account_type,
                shop_firm_id, shop_owner_uuid_bin, is_admin_shop, material, item_key, item_name,
                item_custom, item_data, quantity, unit_price, total_price, tax_amount,
-               world, sign_x, sign_y, sign_z, shop_stock)
+               world, sign_x, sign_y, sign_z, shop_stock, elements_trade_id, occurred_at)
             VALUES
               (#{txnId,jdbcType=BIGINT}, #{direction}, #{customerUuid}, #{shopAccountId,jdbcType=INTEGER},
                #{shopAccountType,jdbcType=VARCHAR}, #{shopFirmId,jdbcType=INTEGER},
                #{shopOwnerUuid,jdbcType=BINARY}, #{adminShop}, #{material}, #{itemKey}, #{itemName},
                #{itemCustom}, #{itemData,jdbcType=LONGVARCHAR}, #{quantity}, #{unitPrice}, #{totalPrice},
                #{taxAmount}, #{world,jdbcType=VARCHAR}, #{signX,jdbcType=INTEGER}, #{signY,jdbcType=INTEGER},
-               #{signZ,jdbcType=INTEGER}, #{shopStock,jdbcType=INTEGER})
+               #{signZ,jdbcType=INTEGER}, #{shopStock,jdbcType=INTEGER},
+               #{tradeId,jdbcType=BINARY}, COALESCE(#{occurredAt,jdbcType=TIMESTAMP}, CURRENT_TIMESTAMP))
             """)
     void insertSale(Map<String, Object> p);
+
+    @org.apache.ibatis.annotations.Select("SELECT EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id})")
+    boolean saleRecorded(@Param("id") UUID id);
+
+    record StockWrite(UUID token, Integer stock, Integer capacity) {}
+
+    @Update("""
+            <script>
+            UPDATE chestshop_shop s JOIN (
+              <foreach collection="rows" item="r" separator=" UNION ALL ">
+                SELECT CAST(#{r.token} AS BINARY(16)) token,
+                       CAST(#{r.stock,jdbcType=INTEGER} AS SIGNED) qty,
+                       CAST(#{r.capacity,jdbcType=INTEGER} AS SIGNED) room
+              </foreach>
+            ) changeset ON s.stock_token = changeset.token
+            SET s.current_stock = changeset.qty, s.estimated_capacity = changeset.room,
+                s.stock_at = IF(changeset.qty IS NULL, NULL, NOW()), s.last_seen = NOW()
+            WHERE s.active = 1
+            </script>
+            """)
+    int writeStock(@Param("rows") java.util.List<StockWrite> rows);
 
     // visible/hologram are owner-controlled (set via the toggle writes below) and so
     // are deliberately NOT in the column list — a create/restock/price upsert must not
@@ -47,14 +69,14 @@ public interface ChestShopMarketMapper {
             INSERT INTO chestshop_shop
               (world, world_uuid, sign_x, sign_y, sign_z, is_admin_shop, shop_account_id, shop_account_type,
                shop_firm_id, shop_owner_uuid_bin, material, item_key, item_name, item_custom, item_data,
-               buy_price, sell_price, batch_qty, current_stock, estimated_capacity, stock_at, active)
+               buy_price, sell_price, batch_qty, current_stock, estimated_capacity, stock_at, active, stock_token)
             VALUES
               (#{world}, #{worldUuid,jdbcType=BINARY}, #{signX}, #{signY}, #{signZ}, #{adminShop},
                #{shopAccountId,jdbcType=INTEGER}, #{shopAccountType,jdbcType=VARCHAR}, #{shopFirmId,jdbcType=INTEGER},
                #{shopOwnerUuid,jdbcType=BINARY}, #{material}, #{itemKey}, #{itemName}, #{itemCustom},
                #{itemData,jdbcType=LONGVARCHAR}, #{buyPrice,jdbcType=DECIMAL}, #{sellPrice,jdbcType=DECIMAL},
                #{batchQty}, #{currentStock,jdbcType=INTEGER}, #{estimatedCapacity,jdbcType=INTEGER},
-               CASE WHEN #{currentStock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END, 1)
+               CASE WHEN #{currentStock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END, 1, #{stockToken,jdbcType=BINARY})
             ON DUPLICATE KEY UPDATE
                visible = IF(active = 0 OR (world_uuid IS NOT NULL AND VALUES(world_uuid) IS NOT NULL
                    AND world_uuid <> VALUES(world_uuid)), 1, visible),
@@ -70,7 +92,7 @@ public interface ChestShopMarketMapper {
                item_custom = VALUES(item_custom), item_data = VALUES(item_data),
                buy_price = VALUES(buy_price), sell_price = VALUES(sell_price), batch_qty = VALUES(batch_qty),
                current_stock = VALUES(current_stock), estimated_capacity = VALUES(estimated_capacity),
-               stock_at = VALUES(stock_at),
+               stock_at = VALUES(stock_at), stock_token = VALUES(stock_token),
                last_seen = NOW(),
                active = 1
             """)

@@ -102,7 +102,27 @@ trades. Leave both global account settings at their defaults to use SYSTEM.
 Default player wallets follow Treasury government redirects. A broken redirect or a government
 name collision blocks fallback to a personal wallet. Reads do not seed accounts. The first
 write uses the Treasury ledger's starting balance rules. Shop listings pick up redirect changes
-on the next stock sweep after the redirect cache refreshes.
+through a queued refresh when the redirect cache changes.
+
+## Shop stock and sale delivery
+
+Deploy Treasury with Elements Economy 55f113f or later. V73 adds nullable identifiers for
+sale retries and listing updates. Back up before upgrading. The migration does no backfill.
+
+Trades, refills, guarded hopper inserts, tracked menu closes and chunk loads queue a
+stock refresh. A linked vault contributes to available stock when overflow sales are on.
+Repeated changes coalesce. Treasury reads up to 32 dirty shops per tick plus a share
+of the recovery scan. The default `elements.stock-recovery-seconds` is 300 (20 to 86400).
+Commands that directly replace slots and mods bypassing the guarded inventory can take
+a sweep to appear. Unloaded shops retain the last observation until loaded.
+
+Only changed stock snapshots enter the background writer, up to 64 offers per statement.
+The server thread still handles game state, account settlement, structural registry updates
+and a local sale journal write. Keep `config/treasury/pending-sales` writable and persistent.
+On a database error the writer retries after five seconds. On restart it replays pending
+history by trade ID. Replay never settles money or moves items. Inspect retained unreadable
+files and server warnings before removing anything. Losing the journal or crashing between
+ledger commit and journal creation can leave a gap in history. Notifications are best effort.
 
 At startup and on `/economy reload`, Treasury retires missing positions only for known
 NeoForge dimensions after a complete player shop load. Ownerless rows also require a complete
@@ -127,7 +147,8 @@ NeoForge CI compares migrations with the previous revision. Run
 This fork and Paper share the economy migrations through V67. NeoForge databases already
 use V68 for multi-offer shops and V69 for Elements server accounts. Keep their filenames
 and checksums intact. The incoming Paper migrations V68 (Wrapped), V69 (name claims)
-and V70 (Explorer link username) are V70, V71 and V72 here, in that order.
+and V70 (Explorer link username) are V70, V71 and V72 here, in that order. V73 is reserved
+for NeoForge market delivery.
 
 For each subsequent merge, compare incoming SQL by filename and content against the
 last merged upstream revision. Assign the next free consecutive fork version to each

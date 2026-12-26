@@ -55,7 +55,7 @@ public final class ElementsBridge {
     private final ElementsCurrencyBackend backend;
     private final ElementsSaleHandler saleHandler;
     private final ElementsShopSync sync;
-    private final MarketApi market;
+    private final MarketWriter writer;
     private final ShopQueryMapper shopQueryMapper;
     private final FindPresentation findPresentation;
 
@@ -70,14 +70,15 @@ public final class ElementsBridge {
         this.groups = groups;
         io.paradaux.treasury.integration.WorldGuardHook.setPermissionGroups(groups);
         this.serverShopAccounts = serverShopAccounts;
-        this.market = market;
+        this.writer = new MarketWriter(marketMapper, net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get()
+                .resolve("treasury/pending-sales"));
         this.shopQueryMapper = shopQueryMapper;
         this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
         this.saleHandler = new ElementsSaleHandler(
                 api, taxApi, groups, config, currency, backend, serverShopAccounts);
-        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, marketMapper, saleHandler, redirects);
+        this.sync = new ElementsShopSync(api, market, shopQuery, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
         NeoForge.EVENT_BUS.addListener(this::onRegisterSaleHandlers);
@@ -127,12 +128,18 @@ public final class ElementsBridge {
 
     private void onServerStarted(ServerStartedEvent event) {
         io.paradaux.treasury.integration.WorldGuardHook.onServerStarted(groups);
+        writer.start();
         findPresentation.applyDisplayDefaults();
         sync.syncAll();
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
+        writer.dispatch();
         sync.tickStock();
+    }
+
+    public void close() {
+        writer.close();
     }
 
     private void onShopCreated(ShopCreatedEvent event) {
@@ -177,17 +184,23 @@ public final class ElementsBridge {
         String accountType = null;
         Integer firmId = null;
         UUID ownerUuid = null;
-        int ownerAccount = sale.server()
-                ? saleHandler.assignedServerAccountId(sale.shopId())
-                : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
-        if (ownerAccount >= 0) {
-            accountId = ownerAccount;
-            Account acc = api.getAccountById(ownerAccount);
-            if (acc != null) {
-                accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
-                ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
-                if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(ownerAccount);
+        Account acc = saleHandler.takeSettledOwner(sale.tradeId());
+        if (acc == null && !admin) {
+            // Free trades have no ledger entry. Missing metadata must not lose the sale.
+            try {
+                int id = sale.server() ? saleHandler.assignedServerAccountId(sale.shopId())
+                        : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
+                if (id >= 0) acc = api.getAccountById(id);
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(ElementsBridge.class)
+                        .warn("Owner unavailable for trade {}", sale.tradeId(), failure);
             }
+        }
+        if (acc != null) {
+            accountId = acc.getAccountId();
+            accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
+            ownerUuid = acc.getAccountType() == AccountType.PERSONAL ? acc.getOwnerUuid() : null;
+            if (acc.getAccountType() == AccountType.BUSINESS) firmId = firmIdFor(accountId);
         }
         ElementsItemMapper.Identity item = sale.item().isEmpty()
                 ? new ElementsItemMapper.Identity("AIR", sale.offerKey(), sale.offerKey(), false, null)
@@ -208,13 +221,13 @@ public final class ElementsBridge {
         Long txnId = parseLong(receipt.reference());
         Integer shopStock = postTradeStock(sale, receipt);
         try {
-            market.recordSale(new ChestShopSaleRecord(
+            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), new ChestShopSaleRecord(
                     txnId, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
                     accountId, accountType, firmId, ownerUuid, admin,
                     item.material(), item.itemKey(), item.itemName(), item.custom(), item.itemData(),
-                    quantity, unit, total, tax, world, x, y, z, shopStock));
-        } catch (RuntimeException ignored) {
-            // analytics must never disrupt a trade
+                    quantity, unit, total, tax, world, x, y, z, shopStock)));
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(ElementsBridge.class).error("Cannot queue sale {}", sale.tradeId(), failure);
         }
         // Elements fires ShopUpdatedEvent(STOCK_CHANGED) after the trade, which refreshes only
         // the stock columns for this shop.

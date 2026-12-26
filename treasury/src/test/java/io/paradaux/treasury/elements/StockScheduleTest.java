@@ -1,0 +1,82 @@
+package io.paradaux.treasury.elements;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class StockScheduleTest {
+    @Test
+    void hotShopsAreDeduplicatedAndDoNotStarveRecovery() {
+        var schedule = new StockSchedule<Integer>();
+        var keys = IntStream.range(0, 100).boxed().toList();
+        var seen = new ArrayList<Integer>();
+        for (int i = 0; i < 100; i++) schedule.changed(0);
+        keys.subList(0, 70).forEach(schedule::changed);
+        schedule.tick(keys, 20, seen::add);
+        assertThat(seen).containsExactlyElementsOf(keys.subList(0, 32));
+        for (int i = 1; i < 400; i++) schedule.tick(keys, 20, seen::add);
+        assertThat(seen).containsExactlyElementsOf(keys);
+        schedule.changed(0);
+        schedule.clear();
+        schedule.tick(List.of(), 20, seen::add);
+        assertThat(seen).hasSize(100);
+    }
+
+    // Simulated 5-minute window. One offer per shop. Timings exclude Minecraft and SQL.
+    @Test
+    void compareInventoryWorkForIdleShopsAndOneBurst() {
+        for (int count : new int[] {100, 1000, 5000}) {
+            var keys = IntStream.range(0, count).boxed().toList();
+            int[][] inventories = new int[count][54];
+            for (int[] inventory : inventories) Arrays.fill(inventory, 1);
+            for (boolean legacy : new boolean[] {true, false}) {
+                var schedule = new StockSchedule<Integer>();
+                int[] stock = new int[count];
+                Arrays.fill(stock, 54);
+                inventories[0][0] = 1;
+                int[] scans = {0}, writes = {0}, latency = {-1};
+                long[] nanos = new long[6000];
+                int peak = 0;
+                var queue = new java.util.ArrayDeque<Integer>();
+                int budget = Math.ceilDiv(count, 400);
+                for (int tick = 0; tick < nanos.length; tick++) {
+                    long start = System.nanoTime();
+                    if (tick == 10) {
+                        inventories[0][0]++;
+                        if (!legacy) for (int n = 0; n < 100; n++) schedule.changed(0);
+                    }
+                    int before = scans[0];
+                    int now = tick;
+                    java.util.function.Consumer<Integer> scan = key -> {
+                        scans[0]++;
+                        int sum = 0;
+                        for (int slot : inventories[key]) sum += slot;
+                        if (legacy || stock[key] != sum) writes[0]++;
+                        if (stock[key] != sum) latency[0] = now - 10;
+                        stock[key] = sum;
+                    };
+                    if (!legacy) schedule.tick(keys, 300, scan);
+                    else {
+                        // Previous scheduler in steady state, starting on a sweep boundary.
+                        if (tick % 400 == 0) queue.addAll(keys);
+                        for (int i = 0; i < budget && !queue.isEmpty(); i++) scan.accept(queue.removeFirst());
+                    }
+                    nanos[tick] = System.nanoTime() - start;
+                    peak = Math.max(peak, scans[0] - before);
+                }
+                Arrays.sort(nanos);
+                System.out.printf("shops=%d legacy=%s scans=%d peak=%d rows=%d lagTicks=%d maxNs=%d%n",
+                        count, legacy, scans[0], peak, writes[0], latency[0], nanos[5999]);
+                if (legacy) assertThat(scans[0]).isEqualTo(count * 15);
+                else assertThat(scans[0]).isBetween(count, count + 1);
+                assertThat(writes[0]).isEqualTo(legacy ? count * 15 : 1);
+                assertThat(latency[0]).isEqualTo(legacy ? 390 : 0);
+                assertThat(peak).isLessThanOrEqualTo(legacy ? budget : 2);
+            }
+        }
+    }
+}

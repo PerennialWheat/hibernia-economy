@@ -1,0 +1,174 @@
+package io.paradaux.treasury.elements;
+
+import com.google.gson.Gson;
+import io.paradaux.treasury.api.market.ChestShopSaleRecord;
+import io.paradaux.treasury.internal.api.MarketApiImpl;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper.StockWrite;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Only immutable data crosses to the writer. Game events stay on the server thread. */
+final class MarketWriter implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(MarketWriter.class);
+    private static final Gson JSON = new Gson();
+    private static final int BATCH = 64;
+    private final ChestShopMarketMapper mapper;
+    private final Path directory;
+    private final ConcurrentHashMap<UUID, StockWrite> pending = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<Sale> sales = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<ChestShopSaleRecord> notifications = new ConcurrentLinkedQueue<>();
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("Treasury-market").daemon().factory());
+
+    record Sale(UUID id, long time, ChestShopSaleRecord record) {}
+
+    MarketWriter(ChestShopMarketMapper mapper, Path directory) {
+        this.mapper = mapper;
+        this.directory = directory;
+    }
+
+    void start() {
+        worker.execute(this::restore);
+        worker.scheduleWithFixedDelay(this::flush, 100, 100, TimeUnit.MILLISECONDS);
+    }
+
+    private Path path(UUID id) {
+        return directory.resolve(id + ".json");
+    }
+
+    void restore() {
+        if (!Files.isDirectory(directory)) return;
+        try (var files = Files.newDirectoryStream(directory, "*.json")) {
+            for (Path file : files) {
+                try {
+                    Sale sale = JSON.fromJson(Files.readString(file), Sale.class);
+                    if (sale.record() == null || !file.equals(path(sale.id()))) throw new IOException("Invalid sale");
+                    sales.add(sale);
+                } catch (IOException | RuntimeException failure) {
+                    LOG.error("Cannot replay sale file {}, retaining it", file, failure);
+                }
+            }
+        } catch (IOException failure) {
+            LOG.error("Cannot scan pending shop sales", failure);
+        }
+    }
+
+    // Persist before returning to Elements. A retry never replays the actual trade.
+    void enqueue(Sale sale) {
+        try {
+            Files.createDirectories(directory);
+            Path temp = directory.resolve(sale.id() + ".tmp");
+            Files.writeString(temp, JSON.toJson(sale));
+            Files.move(temp, path(sale.id()), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException failure) {
+            LOG.error("Could not journal sale {}, retaining in memory", sale.id(), failure);
+        }
+        sales.add(sale);
+    }
+
+    void queue(StockWrite write) {
+        pending.put(write.token(), write);
+    }
+
+    void forget(UUID token) {
+        pending.remove(token);
+    }
+
+    void dispatch() {
+        ChestShopSaleRecord next;
+        while ((next = notifications.poll()) != null) MarketApiImpl.dispatchSaleEvent(next);
+    }
+
+    private long retrySales, retryStock;
+
+    void flush() {
+        if (ready(retryStock)) {
+            try {
+                flushStock();
+                retryStock = 0;
+            } catch (RuntimeException failure) {
+                retryStock = failed(failure);
+            }
+        }
+        if (!ready(retrySales)) return;
+        retrySales = 0;
+        for (int i = 0; i < BATCH; i++) {
+            Sale sale = sales.poll();
+            if (sale == null) break;
+            try {
+                var parameters = MarketApiImpl.saleParameters(sale.record());
+                parameters.put("tradeId", sale.id());
+                parameters.put("occurredAt", new Timestamp(sale.time()));
+                try {
+                    mapper.insertSale(parameters);
+                    notifications.add(sale.record());
+                } catch (RuntimeException failure) {
+                    // Includes a crash after commit and before file removal.
+                    if (!mapper.saleRecorded(sale.id())) throw failure;
+                }
+                Files.deleteIfExists(path(sale.id()));
+            } catch (IOException | RuntimeException failure) {
+                sales.add(sale);
+                retrySales = failed(failure);
+                break;
+            }
+        }
+    }
+
+    private static boolean ready(long deadline) {
+        return deadline == 0 || System.nanoTime() - deadline >= 0;
+    }
+
+    private long failed(Exception failure) {
+        LOG.warn("Market persistence failed. Retrying in five seconds", failure);
+        return System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    }
+
+    void flushStock() {
+        if (pending.isEmpty()) return;
+        List<StockWrite> batch = new ArrayList<>(BATCH);
+        for (StockWrite write : pending.values()) {
+            batch.add(write);
+            if (batch.size() == BATCH) break;
+        }
+        if (batch.isEmpty()) return;
+        mapper.writeStock(batch);
+        // Preserve a newer snapshot that arrived during the SQL call.
+        for (StockWrite write : batch) pending.remove(write.token(), write);
+    }
+
+    @Override
+    public void close() {
+        worker.execute(() -> {
+            retrySales = retryStock = 0;
+            do {
+                flush();
+            } while ((retrySales == 0 && !sales.isEmpty()) || (retryStock == 0 && !pending.isEmpty()));
+        });
+        worker.shutdown();
+        try {
+            if (!worker.awaitTermination(10, TimeUnit.SECONDS)) {
+                worker.shutdownNow();
+                LOG.warn("Market writer timed out. Pending sale files will replay on startup");
+            }
+        } catch (InterruptedException interrupted) {
+            worker.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        dispatch();
+    }
+}

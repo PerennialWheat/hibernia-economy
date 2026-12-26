@@ -270,6 +270,8 @@ salaries:
 
 # Elements: Economy shop integration.
 elements:
+  # Recovery for inventory edits that bypass events. Minimum 20 seconds.
+  stock-recovery-seconds: 300
   # Sales-tax percentage on player shop sales and server shop sales (0 = no tax).
   tax-amount: 0
   server-tax-amount: 0
