@@ -7,6 +7,98 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6D worker and storage measurements
+
+Isolated NeoForge 21.1.268, Java 21, local Docker MariaDB 10.11, Treasury
+`b18f878a`, Elements Vault `ada5015`, Economy `2874a6d`. A test-only mod used
+the same bounded submission, asynchronous Treasury transfer body, SQL and
+server-thread completion dispatch for all lane counts. It substituted FIFO
+executors for the shared executor and called the backend directly. These are
+backend figures without Vault event dispatch, player traffic or shop delivery.
+Eight seeded personal accounts with no redirects formed four fixed pairs.
+Both directions for each pair always used the same executor. Each short run
+offered 15 seconds of one-cent transfers at 20 TPS, plus drain time.
+
+| Workers | Offered/s | Completed | Rejected | p95 completion ms | Peak outstanding |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 160 | 1640 | 760 | 1250.68 | 128 |
+| 2 | 160 | 2400 | 0 | 50.91 | 18 |
+| 4 | 160 | 2400 | 0 | 51.60 | 16 |
+| 4 | 240 | 3600 | 0 | 51.30 | 24 |
+| 2 | 120 | 1800 | 0 | 51.02 | 12 |
+
+Two workers are worth investigating for independent transfers. Keep the
+production FIFO until a scheduler can sequence both resolved ledger IDs,
+including aliases and shared destinations, with barriers for routing changes,
+settlements, recovery and shutdown. UUID partitioning alone can reorder
+operations on redirected accounts. Database row locks prevent concurrent
+writes but do not guarantee submission order.
+
+### Sustained load and ordering
+
+Each cycle removed and restored force loading for 16 chunks containing the
+400 player shops. The far corner's loaded state changed on all eight cycles.
+No clients were connected. MSPT measures the previous tick. Outstanding
+includes accepted work through completion dispatch.
+
+| Run | Transfers | Cycles | p95 latency ms | p95 / max MSPT | Ticks over 50 ms | Peak outstanding | Peak active / total DB connections |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 workers, 160/s, 120 s | 19200 | 5 | 51.42 | 0.25 / 211.00 | 3 | 46 | 4 / 14 |
+| 2 workers, 120/s, 72 s, new scan | 8640 | 3 | 51.27 | 0.27 / 62.61 | 1 | 18 | 2 / 10 |
+
+Both completed without rejection. No waiting borrowers were sampled and
+neither gameplay trace showed a server-thread SQL checkout. The largest
+spikes coincided with chunk restoration and 368 pending dirty listings.
+Different offered loads and JVM warmups preclude attributing the difference
+in maximum MSPT to the scan optimization.
+
+A separate ring of 1,200 public Vault API calls at 60/s on the production FIFO
+overlapped senders and recipients across eight accounts. All completed, with
+51.69 ms p95 latency. Per-account sequences of signed counterparties in
+transaction ID order matched the successful submission sequences for 40,888
+payments across the eight accounts, including warmup. Two additional warmup
+payments used separate accounts. All 40,890 payments had unique keys, two
+balanced postings apiece and matching materialized balances. This checks the
+tested routes only. It does not prove arbitrary overlapping graphs safe for
+parallel execution.
+
+### Inventory cost and recovery
+
+A flat test world held 400 single-offer, loaded player shops and a server
+listing. The probe measured registry.stock on the server thread once per
+tick per inventory, 368 samples before and 400 after Economy `3f17765`.
+Times below are microseconds. Runs had separate JVM warmups, so small
+differences should be treated as noise.
+
+| Storage | Slots | Mean before | Mean after | p95 before | p95 after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Create 6.0.10 item vault | 20 | 16.61 | 13.71 | 30.60 | 31.70 |
+| AE2 19.2.20 sky stone chest | 36 | 20.79 | 10.64 | 28.80 | 22.40 |
+| Sophisticated Storage 1.6.32.2295 netherite barrel | 132 | 211.47 | 15.09 | 234.70 | 47.60 |
+| AE2 interface | 9 | 28.74 | 25.64 | 61.20 | 62.10 |
+| Vanilla barrel | 27 | 10.23 | 3.99 | 13.30 | 6.10 |
+
+Guarded capability inserts of 7, 9, 11 and 13 diamonds respectively reached
+the four modded stock rows. Each attempted extraction of three moved zero.
+Stock and estimated capacity survived reload. These were real mod blocks,
+without a powered ME network, moving contraption or storage upgrades.
+
+The old capacity simulation repeatedly visited the same slots for each full
+stack. The replacement counts full stacks and the final partial stack in
+one pass. A seeded in-game comparison matched 20,000 cases across stack sizes
+1, 16 and 64, count-dependent filters, oversized stacks and slot limits.
+Newer versions retain their native transactional insertion overrides.
+
+For a hypothetical 400 netherite barrels, mean snapshot cost projects to
+6.04 ms per sweep, or 0.005 ms per tick at 60 seconds and 20 TPS. This
+excludes lookup, publication, GC and chunk costs. Even the slowest measured
+post-change p95 projects to about 0.021 ms per tick at 60 seconds for
+400 identical shops. A controller targeting 0.1 ms per tick would choose
+a 60-second floor for every tested mix. No adaptive policy was enabled.
+Retain the configured interval and measure full refresh cost on larger
+networks before using it to change cadence. Slowing recovery cannot prevent
+spikes from chunk-load events.
+
 ## Batch 6C load and inventory checks
 
 Baseline `6ceb559d`, Elements Economy `e436971`, Vault `ada5015`. Isolated
