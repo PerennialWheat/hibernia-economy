@@ -107,7 +107,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
         if (serverShop != null && serverShopAccounts.changes().blocked(serverShop)) {
             return java.util.Optional.of(java.util.concurrent.CompletableFuture.completedFuture(currency.zero()));
         }
-        return java.util.Optional.of(displayWorker.submitAsync(() -> spendingLimit(serverShop, owner)));
+        return java.util.Optional.of(displayWorker.preview(() -> spendingLimit(serverShop, owner)));
     }
 
     @Override
@@ -128,7 +128,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
                 }
                 Object key = serverShop == null ? owner : serverShop;
                 if (visible.add(key) && pending.add(key)) {
-                    displayWorker.submit(() -> spendingLimit(serverShop, owner), (value, failure) -> {
+                    displayWorker.preview(() -> spendingLimit(serverShop, owner)).whenComplete((value, failure) -> {
                         pending.remove(key);
                         if (failure == null) displayLimits.put(key, value);
                         else displayLimits.remove(key);

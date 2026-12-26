@@ -33,7 +33,7 @@ import java.util.Optional;
  * Public wallets accept player UUIDs only. Shop identities resolve separately.
  * Amounts are whole cents; the ledger stores DECIMAL(19,2).
  */
-public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyBackend.AsyncTransfers {
+public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyBackend.AsyncTransfers, CurrencyBackend.AsyncBalances {
 
     private static final Logger log = LoggerFactory.getLogger(ElementsCurrencyBackend.class);
 
@@ -168,7 +168,12 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
     @Override
     public Optional<java.util.concurrent.CompletionStage<BigInteger>> previewBalance(UUID player) {
         if (worker == null) return Optional.empty();
-        return Optional.of(worker.submitAsync(() -> balance(player)));
+        return Optional.of(worker.preview(() -> balance(player)));
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<BigInteger> balanceAsync(UUID player) {
+        return worker.submitAsync(() -> balance(player));
     }
 
     @Override

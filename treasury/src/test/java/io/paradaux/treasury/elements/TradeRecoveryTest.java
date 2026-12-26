@@ -123,7 +123,12 @@ class TradeRecoveryTest {
     void shutdownDeclinesWaitingReservationWithoutExecutingIt(@TempDir Path dir) throws Exception {
         var writer = new MarketWriter(null, dir.resolve("sales"));
         var touched = new AtomicBoolean();
-        var result = writer.submitAsync(() -> writer.reserve(() -> touched.compareAndSet(false, true)));
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var result = writer.submitAsync(() -> {
+            entered.countDown();
+            return writer.reserve(() -> touched.compareAndSet(false, true));
+        });
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         writer.close();
         assertThat(result.toCompletableFuture().join()).isFalse();
         assertThat(touched).isFalse();

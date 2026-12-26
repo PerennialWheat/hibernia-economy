@@ -293,7 +293,7 @@ public final class ElementsBridge {
                 base.quantity(), base.unitPrice(), base.totalPrice(), tax, base.world(), base.signX(), base.signY(),
                 base.signZ(), postTradeStock(sale, receipt));
         try {
-            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), completed, paid != null, lookup));
+            writer.record(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), completed, paid != null, lookup));
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(ElementsBridge.class).error("Cannot queue sale {}", sale.tradeId(), failure);
         }

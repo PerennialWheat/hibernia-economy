@@ -15,7 +15,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -32,6 +38,11 @@ final class MarketWriter implements AutoCloseable {
     private final java.util.Set<UUID> restoredPayments = new java.util.HashSet<>();
     private final ConcurrentLinkedQueue<Sale> sales = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<ChestShopSaleRecord> notifications = new ConcurrentLinkedQueue<>();
+    static final int REQUEST_LIMIT = 128;
+    private final Semaphore interactiveSlots = new Semaphore(REQUEST_LIMIT);
+    private final Semaphore previewSlots = new Semaphore(REQUEST_LIMIT);
+    private final ExecutorService previews = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("Treasury-preview").daemon().factory());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("Treasury-market").daemon().factory());
 
@@ -109,7 +120,14 @@ final class MarketWriter implements AutoCloseable {
         }
     }
 
-    // Persist before returning to Elements. A retry never replays the actual trade.
+    // Paid trades already have the ledger, sale and a durable inventory intent. This task
+    // precedes delivered() on the same FIFO. Free trades still need their first durable record.
+    void record(Sale sale) {
+        if (sale.paid() && !closing()) worker.execute(() -> enqueue(sale));
+        else enqueue(sale);
+    }
+
+    // A retry never replays the actual trade.
     void enqueue(Sale sale) {
         // Unlimited, untaxed paid trades already have their complete row. No file or SQL update.
         if (sale.paid() && sale.record().shopStock() == null && sale.record().taxAmount().signum() == 0) {
@@ -155,12 +173,45 @@ final class MarketWriter implements AutoCloseable {
         });
     }
 
-    <T> java.util.concurrent.CompletionStage<T> submitAsync(java.util.function.Supplier<T> work) {
-        var result = new java.util.concurrent.CompletableFuture<T>();
-        submit(work, (value, failure) -> {
-            if (failure == null) result.complete(value);
-            else result.completeExceptionally(failure);
-        });
+    // Display reads may lag writes. Never use this lane to authorize a payment.
+    <T> CompletionStage<T> preview(Supplier<T> read) {
+        return bounded(previews, previewSlots, read);
+    }
+
+    <T> CompletionStage<T> submitAsync(Supplier<T> work) {
+        return bounded(worker, interactiveSlots, work);
+    }
+
+    // Bound both the queue and undelivered completions. Never run rejected SQL on the caller.
+    // Only expire work that has not started. An in-flight commit must report its actual outcome.
+    private <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots, Supplier<T> work) {
+        if (closing() || !slots.tryAcquire()) {
+            return CompletableFuture.failedFuture(new RejectedExecutionException("Market busy"));
+        }
+        var result = new CompletableFuture<T>();
+        long submitted = System.nanoTime();
+        try {
+            executor.execute(() -> {
+                try {
+                    if (closing() || System.nanoTime() - submitted > TimeUnit.SECONDS.toNanos(5)) {
+                        throw new RejectedExecutionException("Market request expired before start");
+                    }
+                    T value = work.get();
+                    completions.add(() -> {
+                        slots.release();
+                        result.complete(value);
+                    });
+                } catch (RuntimeException failure) {
+                    completions.add(() -> {
+                        slots.release();
+                        result.completeExceptionally(failure);
+                    });
+                }
+            });
+        } catch (RejectedExecutionException stopped) {
+            slots.release();
+            result.completeExceptionally(stopped);
+        }
         return result;
     }
 
@@ -252,17 +303,23 @@ final class MarketWriter implements AutoCloseable {
                 flush();
             } while ((retrySales == 0 && !sales.isEmpty()) || (retryStock == 0 && !pending.isEmpty()));
         });
+        previews.shutdown();
         worker.shutdown();
         // Release any waiting reservation while closing() prevents it from touching inventory.
         for (var task : completions) {
             if (task instanceof java.util.concurrent.FutureTask<?> && completions.remove(task)) task.run();
         }
         try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             if (!worker.awaitTermination(10, TimeUnit.SECONDS)) {
                 worker.shutdownNow();
                 LOG.warn("Market writer timed out. Pending sale files will replay on startup");
             }
+            if (!previews.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                previews.shutdownNow();
+            }
         } catch (InterruptedException interrupted) {
+            previews.shutdownNow();
             worker.shutdownNow();
             Thread.currentThread().interrupt();
         }

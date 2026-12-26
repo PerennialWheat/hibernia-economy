@@ -16,6 +16,40 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ElementsTransferIT extends IntegrationTestBase {
     @Test
+    void balanceCheckoutsNeverRunOnTheSubmittingThread(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var api = injector.getInstance(TreasuryApiImpl.class);
+        var ledger = injector.getInstance(LedgerService.class);
+        var player = UUID.randomUUID();
+        ledger.bootstrapGovernmentAccounts();
+        ledger.resolveOrCreatePersonal(player);
+        var caller = Thread.currentThread();
+        var reads = new java.util.concurrent.ConcurrentLinkedQueue<Thread>();
+        var real = injector.getInstance(AccountService.class);
+        var accounts = org.mockito.Mockito.mock(AccountService.class, call -> {
+            reads.add(Thread.currentThread());
+            return call.getMethod().invoke(real, call.getArguments());
+        });
+        var backend = new ElementsCurrencyBackend(api, accounts, ledger, injector.getInstance(TaxApi.class),
+                null, new ElementsCurrency(api, "$0.00"));
+        try (var writer = new MarketWriter(null, dir.resolve("sales"))) {
+            backend.attach(writer, injector.getInstance(ShopPayments.class));
+            var balance = backend.balanceAsync(player).toCompletableFuture();
+            var preview = backend.previewBalance(player).orElseThrow().toCompletableFuture();
+            var done = java.util.concurrent.CompletableFuture.allOf(balance, preview);
+            var limit = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (!done.isDone() && System.nanoTime() < limit) {
+                writer.dispatch();
+                Thread.sleep(5);
+            }
+            assertThat(done).isCompleted();
+            assertThat(balance.join()).isEqualTo(preview.join());
+            assertThat(reads).isNotEmpty().doesNotContain(caller);
+            assertThat(reads).extracting(Thread::getName).contains("Treasury-market", "Treasury-preview");
+        }
+    }
+
+    @Test
     void asyncTransfersCompleteInOrderWithCommittedBalances(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
             throws Exception {
         exerciseTransfers(dir, injector.getInstance(ShopPayments.class));

@@ -51,14 +51,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Vault
-          ref: d0301aeb12ef3ff2634db4013cb44055b3379b61
+          ref: ada5015414ceac5e1bd5665582d304ef1f652caf
           path: Elements-Vault
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Economy
-          ref: d7064be806cf2d3e2551b609f58b37cdabe77796
+          ref: e436971bc8283d2716cc1bbef177867697dfba76
           path: Elements-Economy
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
         run: |
           sh gradlew build :hibernia-framework:test release
           python3 -m unittest discover -s ops/plugin-deploy -p 'test_*.py'
-          node --test .github/scripts/release-metadata.test.mjs economy-flyway/scripts/check-migrations.test.mjs
+          node --test .github/scripts/check-server-sql.test.mjs .github/scripts/release-metadata.test.mjs economy-flyway/scripts/check-migrations.test.mjs
           RELEASE_VERSION=1.0.0-neoforge node .github/scripts/release-metadata.mjs manifest
       - name: Build Realty and its web distribution with database tests
         working-directory: hibernia-economy/realty

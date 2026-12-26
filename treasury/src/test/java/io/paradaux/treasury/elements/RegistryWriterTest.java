@@ -11,6 +11,51 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
     @Test
+    void stalledWriterBoundsTrafficButAllowsPreviewsAndDurableWork(@TempDir Path directory) throws Exception {
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var previewRead = new CountDownLatch(1);
+        var drained = new CountDownLatch(1);
+        try (var writer = new MarketWriter(null, directory)) {
+            writer.submit(() -> {
+                started.countDown();
+                try {
+                    return release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }, (ignored, error) -> {});
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            var accepted = new ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+            for (int i = 0; i < MarketWriter.REQUEST_LIMIT; i++) {
+                accepted.add(writer.submitAsync(() -> 1).toCompletableFuture());
+            }
+            for (int i = 0; i < 1000; i++) {
+                assertThat(writer.submitAsync(() -> { throw new AssertionError("ran rejected work"); })
+                        .toCompletableFuture()).isCompletedExceptionally();
+            }
+            var preview = writer.preview(() -> {
+                previewRead.countDown();
+                return Thread.currentThread().getName();
+            }).toCompletableFuture();
+            assertThat(previewRead.await(3, TimeUnit.SECONDS)).isTrue();
+            writer.submit(() -> { drained.countDown(); return true; }, (ignored, error) -> {});
+            release.countDown();
+            assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
+            writer.dispatch();
+            assertThat(accepted).allSatisfy(f -> assertThat(f).isCompletedWithValue(1));
+            for (int i = 0; i < 100 && !preview.isDone(); i++) {
+                Thread.sleep(5);
+                writer.dispatch();
+            }
+            assertThat(preview).isCompletedWithValue("Treasury-preview");
+            assertThat(writer.submitAsync(() -> 2).toCompletableFuture().isCompletedExceptionally()).isFalse();
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     void previewCompletesOnlyAtDispatchAndPreservesUnlimitedAndFailure(@TempDir Path directory) throws Exception {
         var ready = new CountDownLatch(1);
         try (var writer = new MarketWriter(null, directory)) {

@@ -7,6 +7,60 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6B server-thread SQL and storage
+
+Baseline `9e2e3b29`. Elements Vault `ada5015`, Economy `e436971`, Realty
+`375f5e64`. No schema or version changes. The review follows connection factories,
+MyBatis mappers and their entry points, command annotations, event handlers,
+scheduler handoffs and file writers. A caller can invoke a synchronous public API
+on any thread. Passing the sampled gameplay checks cannot rule out every such call.
+
+### Source findings
+
+| Area | Threading and outstanding exposure |
+| --- | --- |
+| Treasury and common | DataSourceProvider installs LocalTimeDataSource. Login recording and tax, command database handlers, search preparation and balance refreshes use workers. Help and syntax routes need no query. Shop commands delegate to the market writer. Triggered tax runs through an async command and scheduled cycles use HiberniaScheduler's scheduled executor. JdbcFeatureFlagReader uses a background refresh. Startup, migrations and administrative config reload remain lifecycle work. |
+| Treasury public API | TreasuryApiImpl account, balance and ledger calls and the Vault compatibility adapter are synchronous. Their callers determine the thread. In particular, account redirects, collision checks and personal account resolution can involve distinct queries. The command and display caches cannot authorize payments. |
+| Business | The command classes for accounts, firms, requests, roles, direct debits, staff, tax, chat, menus and sales use async database handlers, including shared aliases. Help and reload are separate. FirmSalesNotificationServiceImpl.record buffers on the event thread and flushes on a scheduler. FirmBalanceTaxListener runs on the tax cycle's posting thread. Direct service calls and externally posted events do not acquire their own worker. |
+| Realty | SessionPool covers MariaDatabase sessions. RegionOps world registration, chunk sign reads, tag and sign writes, teleport sign lists, party resolution and purchase, rent and instalment operations use dbExec or ordered workers. RegistryIndex and migration reads run during backend setup. PropertyTaxService follows Treasury's tax thread. QueryService is separate from the game loop. Administrative backend reload can block. |
+| Realty display risk | PartyNames.accountName uses a 60-second cache and calls TreasuryApi.getAccountById inline on a miss. A message or sign rendered on the game thread can hit SQL. Preserve the correct first label until the calling flows can preload it. No live coverage of cold account-backed region labels. |
+| Elements default | The public balanceAsync path previously invoked balance on the server. It now uses an opt-in authoritative read. Transfer events remain on the server. Independent preview reads only populate display values. Stock, sale and recovery work remains ordered. Shop settlement still revalidates the account, player, items and capacity. |
+| Optional Elements | With the overlap guard deliberately overridden, balance, balance-other and pay use the new capabilities. MoneyCommands.baltop still calls top. Administrative give, take, set and reset can synchronously mutate and reread balances. Auction menus, bids, collection, shop till funding and collection, shop removal, bank and exchange operations and third-party bridges can call synchronous backends. Item and internal digital balances need not involve SQL. Exposure depends on the chosen provider. |
+| Compatibility | Vault supplies interfaces. Ordinary balance, withdrawal, deposit, checks, set, top and transfer retain their contracts. ApiFacade withdrawAsync, depositAsync and setAsync still schedule synchronous operations on the server. Transfer and balance retain the original path without provider opt-in. Command acceptance for a deferred payment precedes its final result. |
+| Storage | Elements DataStore periodic and quick saves and TransactionLog already use workers. SqlBackend load, reload, switching and conversion can block the caller. The direct SQLite and MariaDB drivers bypass Hibernia tracing. Pre-conversion backups must finish before mutation. Free-sale journaling stays synchronous because it is the first durable record. Paid receipt files now queue before delivery acknowledgment. Realty snapshots immutable notices under the inbox lock and writes outside it. Reload and shutdown still flush synchronously. |
+
+### Measurement and tests
+
+- Local MariaDB 10.11, persistent JDBC connections, one leading 500 ms sleep
+  followed by 128 SELECT 1 requests. Across two runs p95 completion from enqueue
+  was 536–541 ms with one worker, 34–36 ms with two and 19 ms with three.
+  Without the stall it was 36–45, 19–22 and 13–14 ms respectively. This is a
+  queue experiment, not a production throughput estimate. Use one extra reader
+  for displays. Parallel payments would complicate reservation and account ordering.
+- The saturation test blocks the writer, admits 128 requests, rejects 1,000 more,
+  serves a preview, drains required work and then accepts new requests. Interactive
+  limits exclude registry writes, receipt retries, delivery acknowledgments and
+  other non-droppable work. A long outage can still accumulate maintenance work.
+  The five-second age check runs when dequeued. It cannot interrupt JDBC.
+- Two Fabric clients used an isolated NeoForge 1.21.1 server with WorldGuard.
+  An old Economy jar produced four traced checkouts from balanceAsync. The new
+  jar produced zero in the marked window covering login, Treasury balance, pay,
+  leaderboard, Business firm list, Realty list and info, an API transfer and a
+  server-shop purchase. A second window forced Elements commands on and used
+  a temporary command prefix to test them independently of competing roots.
+  Both balance routes worked. An event changed $1 to $1.25 and the payment
+  message, balance events and ledger agreed. Insufficient funds were rejected.
+- During a nine-second ledger delay the other client saw a live shop balance
+  and /list responded. A queued request expired before execution. Pausing
+  the test database for about eight seconds did not stall /list. No late
+  payment appeared and balance reads recovered after resume.
+- The [trace check](NEOFORGE.md#queue-limits-and-sql-regression-testing)
+  failed the old window and passed both new ones. It detects checkouts at
+  the instrumented pools, not statements on borrowed connections.
+  Treasury build and release passed with 915 tests, Business with 797 and
+  Realty NeoForge with 37. No skips or failures. The additional Elements
+  versions assembled against an isolated Maven repository.
+
 ## Batch 6A financial reliability
 
 Baseline `c19eefd5`. Treasury build and release passed with 913 tests, zero failures

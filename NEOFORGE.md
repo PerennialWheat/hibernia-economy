@@ -106,7 +106,7 @@ through a queued refresh when the redirect cache changes.
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault d0301ae and Elements Economy d7064be
+Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy e436971
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
@@ -138,6 +138,33 @@ NeoForge dimensions after a complete player shop load. Ownerless rows also requi
 server shop load because admin containers share the player store. For file storage, keep
 an explicit empty map (`{}`) when removing the last shop offline. Missing or unreadable
 files cannot authorize a sweep. Deploy Elements Economy and Vault together with Treasury.
+
+### Queue limits and SQL regression testing
+
+Use the bundled Treasury commands. Keep the Elements overlap guard enabled.
+Elements providers may opt into authoritative async balances separately from
+display previews. Previews run on a single independent reader. Financial requests
+run in order with registry changes and recovery. Each of the two request queues
+admits 128 interactive operations including results waiting for game-thread
+dispatch. A queued request older than five seconds is rejected when dequeued.
+An active database operation can take longer. Never repeat a payment until
+its outcome is known. The limits do not discard receipt or registry maintenance.
+
+On a disposable server set `-Dhibernia.traceServerSql=true` on its own line in
+`user_jvm_args.txt` before launching. Capture full console output including Java
+logging. Issue `say B6_SQL_BEGIN`, join with two players, exercise the affected
+commands and shops, verify the results, wait for callbacks and issue
+`say B6_SQL_END`. Use one window per log. From the economy root run
+
+```powershell
+node .github/scripts/check-server-sql.mjs ../server/realty-live-test.log ../server/user_jvm_args.txt
+```
+
+The check fails on a traced checkout or a missing test window. It cannot verify
+that the running JVM used the supplied file. As a positive control, use a separate
+run with a known synchronous Treasury balance read. CI tests the checker and
+worker behavior. It does not launch Minecraft. See [the audit](NEOFORGE-AUDIT.md)
+for paths outside the shared data sources and intentionally synchronous work.
 
 ### Interrupted financial operations
 
