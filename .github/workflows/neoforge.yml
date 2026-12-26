@@ -90,7 +90,8 @@ jobs:
         working-directory: hibernia-economy
         run: |
           sh gradlew build :hibernia-framework:test release
-          node --test .github/scripts/release-metadata.test.mjs
+          python3 -m unittest discover -s ops/plugin-deploy -p 'test_*.py'
+          node --test .github/scripts/release-metadata.test.mjs economy-flyway/scripts/check-migrations.test.mjs
           RELEASE_VERSION=1.0.0-neoforge node .github/scripts/release-metadata.mjs manifest
       - name: Build Realty and its web distribution with database tests
         working-directory: hibernia-economy/realty

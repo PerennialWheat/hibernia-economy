@@ -18,8 +18,11 @@ import io.paradaux.treasuryapi.model.economy.KeyType;
 import io.paradaux.treasuryapi.services.ApiKeyService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.mybatis.guice.transactional.Transactional;
@@ -31,6 +34,7 @@ public class ApiKeyServiceImpl implements ApiKeyService {
 
     private final ApiKeyMapper apiKeyMapper;
     private final ApiConfiguration apiConfig;
+    private volatile SecretKey signingKey;
     private final BusinessApi businessApi;
     private final TreasuryApi treasuryApi;
     private final FeatureFlagApi flags;
@@ -223,8 +227,28 @@ public class ApiKeyServiceImpl implements ApiKeyService {
         if (existing == null) {
             throw new NotFoundException("treasuryapi.key.not-found");
         }
-        requireCanManage(existing, actingUuid);
+        requireCanRevoke(existing, actingUuid);
         apiKeyMapper.revoke(keyId);
+    }
+
+    /**
+     * Revocation is open to everyone who may manage the key and, for a GOVERNMENT key, to a
+     * current authorizer of its account. Rotation stays with the key's owner, so it uses
+     * {@link #requireCanManage} alone.
+     */
+    private void requireCanRevoke(ApiKey key, UUID actingUuid) {
+        if (key.getKeyType() == KeyType.GOVERNMENT
+                && !actingUuid.equals(key.getOwnerUuid())
+                && isDirectAuthorizer(key.getAccountId(), actingUuid)) {
+            return;
+        }
+        requireCanManage(key, actingUuid);
+    }
+
+    /** Whether the player holds a current AUTHORIZER row on the account (direct access only). */
+    private boolean isDirectAuthorizer(Integer accountId, UUID playerUuid) {
+        if (accountId == null || playerUuid == null) return false;
+        return treasuryApi.getAuthorizers(accountId).stream().anyMatch(m -> playerUuid.equals(m.getMemberUuid()));
     }
 
     /**
@@ -258,6 +282,22 @@ public class ApiKeyServiceImpl implements ApiKeyService {
     }
 
     @Override
+    public List<ApiKey> listGovernmentKeys(UUID playerUuid) {
+        Map<Integer, ApiKey> byId = new TreeMap<>();
+        for (ApiKey key : apiKeyMapper.findByOwnerAndType(playerUuid, KeyType.GOVERNMENT)) {
+            byId.put(key.getKeyId(), key);
+        }
+        for (var account : treasuryApi.getAccountsByMember(playerUuid)) {
+            if (account.getAccountType() != AccountType.GOVERNMENT) continue;
+            if (!isDirectAuthorizer(account.getAccountId(), playerUuid)) continue;
+            for (ApiKey key : apiKeyMapper.findGovernmentByAccount(account.getAccountId())) {
+                byId.putIfAbsent(key.getKeyId(), key);
+            }
+        }
+        return new ArrayList<>(byId.values());
+    }
+
+    @Override
     public List<ApiKey> listBusinessKeysForProprietor(UUID proprietorUuid) {
         return apiKeyMapper.findBusinessForProprietor(proprietorUuid);
     }
@@ -276,7 +316,7 @@ public class ApiKeyServiceImpl implements ApiKeyService {
             UUID ownerUuid,
             Instant issuedAt,
             Instant expiresAt) {
-        SecretKey key = JwtKeys.deriveHmacKey(apiConfig.getJwtSecret());
+        SecretKey key = signingKey();
         var builder = Jwts.builder()
                 .header()
                 .add("kid", String.valueOf(keyId))
@@ -291,5 +331,15 @@ public class ApiKeyServiceImpl implements ApiKeyService {
         if (firmId != null) builder.claim("firm", firmId);
 
         return builder.signWith(key, Jwts.SIG.HS256).compact();
+    }
+
+    /** Derived once and reused: the derivation is deterministic and the legacy KDF logs a warning. */
+    private SecretKey signingKey() {
+        SecretKey key = signingKey;
+        if (key == null) {
+            key = JwtKeys.deriveHmacKey(apiConfig.jwtSecret());
+            signingKey = key;
+        }
+        return key;
     }
 }

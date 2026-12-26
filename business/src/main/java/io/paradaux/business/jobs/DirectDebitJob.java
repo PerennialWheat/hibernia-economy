@@ -4,6 +4,7 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.business.services.DirectDebitService;
 import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -14,6 +15,7 @@ public class DirectDebitJob implements Runnable {
 
     private final DirectDebitService debits;
     private final HiberniaScheduler scheduler;
+    private final AtomicBoolean running = new AtomicBoolean();
 
     @Inject
     public DirectDebitJob(DirectDebitService debits, HiberniaScheduler scheduler) {
@@ -23,6 +25,8 @@ public class DirectDebitJob implements Runnable {
 
     @Override
     public void run() {
+        // A pass that outlasts the interval must not overlap the next one (ADT-304).
+        if (!running.compareAndSet(false, true)) return;
         try {
             DirectDebitService.JobResult result = debits.runJob();
             if (!result.isEmpty()) {
@@ -35,6 +39,8 @@ public class DirectDebitJob implements Runnable {
             }
         } catch (RuntimeException e) {
             log.warn("[Business] Direct debit job failed: {}", e.getMessage(), e);
+        } finally {
+            running.set(false);
         }
     }
 

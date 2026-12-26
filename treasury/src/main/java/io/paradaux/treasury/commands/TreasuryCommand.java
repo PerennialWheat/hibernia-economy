@@ -124,7 +124,7 @@ public class TreasuryCommand implements CommandHandler {
                     report.totalIngestedAmount(),
                     "millis",
                     report.durationMillis());
-        } catch (RuntimeException t) {
+        } catch (Exception t) {
             log.error("Ingest from source '{}' failed", wanted, t);
             message.send(
                     sender,

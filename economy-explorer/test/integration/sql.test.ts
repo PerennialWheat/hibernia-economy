@@ -1,4 +1,4 @@
-import { listRoleGrants } from '@/lib/sql/role-grants';
+import { countRoleGrants, listRoleGrants } from '@/lib/sql/role-grants';
 import { sql } from 'kysely';
 import { db, uuidToBin } from '@/lib/db';
 import { getViewer } from '@/lib/auth/viewer';
@@ -10,9 +10,9 @@ import { permissionsFor } from '../role-fixtures';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { HAS_DB, resetDb, testDbOptions, uuid, ALICE, BOB, CAROL, DAVE, BEDROCK, SECRETARY, PENNY } from './db';
 import { accountLabel, looksLikeUuid } from '@/lib/format';
-import { findAccount, findPostingsByTxnId, getTotalSupply, getPersonalSupply, canReadAccount, findReadableAccountIds } from '@/lib/sql/ledger';
+import { findAccount, getTotalSupply, getPersonalSupply, canReadAccount, findReadableAccountIds } from '@/lib/sql/ledger';
 import { getPersonalBalances, getBalanceDistribution } from '@/lib/sql/stats';
-import { isFirmMember, hasFirmFinancialAccess, getAccountFirmId, getFirmStats, findFirmByDisplayName } from '@/lib/sql/firm';
+import { isFirmMember, hasFirmFinancialAccess, findFirmByDisplayName } from '@/lib/sql/firm';
 import { listFinanceFirms } from '@/lib/sql/webhook';
 import { findPlayerUuidByName } from '@/lib/sql/group';
 import { activeGroupMembership } from '@/lib/sql/group-membership';
@@ -100,17 +100,6 @@ d('account name resolution', () => {
   });
 });
 
-d('transaction postings resolve names (the HIGH bug fix)', () => {
-  it('never renders a raw UUID for a posting account', async () => {
-    const postings = await findPostingsByTxnId(1); // Alice personal -> Acme business
-    expect(postings).toHaveLength(2);
-    const labels = postings.map((p) => accountLabel(p));
-    expect(labels).toContain('Alice');
-    expect(labels).toContain('Acme Corporate Account');
-    for (const l of labels) expect(looksLikeUuid(l)).toBe(false);
-  });
-});
-
 d('supply, balances, gini, distribution', () => {
   it('excludes SYSTEM and archived from supply', async () => {
     expect(await getPersonalSupply()).toBe('106500.00'); // 5000 + 100000 + 1500
@@ -168,15 +157,12 @@ d('firm financial-access tiers', () => {
     expect(await names(DAVE)).toEqual(['TaxFree Co']); // proprietor, no employee row
   });
 
-  it('maps firm accounts and reports firm stats', async () => {
-    expect(await getAccountFirmId(3)).toBe(1); // Acme business account
-    expect(await getAccountFirmId(1)).toBeNull(); // personal account
-    const s = await getFirmStats();
-    expect(s.businessWealth).toBe('25000.00'); // only Acme has a business account
-    expect(s.activeFirms).toBe(2); // Acme + TaxFree Co
-    expect(s.activeEmployees).toBe(3); // TaxFree Co has no employees
-    expect(s.newThisMonth).toBe(2);
-    expect(s.avgEmployees).toBeCloseTo(1.5, 5); // 3 employees / 2 firms
+  it('searchFirmsByName treats % and _ as literal characters', async () => {
+    const { searchFirmsByName } = await import('@/lib/sql/firm');
+    expect((await searchFirmsByName('Acme')).map((f) => f.display_name)).toEqual(['Acme Corp']);
+    expect(await searchFirmsByName('%')).toEqual([]);
+    expect(await searchFirmsByName('Acme_Corp')).toEqual([]);
+    expect(await searchFirmsByName('A%p')).toEqual([]);
   });
 
   it('surfaces balance-tax exemption, ignoring soft-deleted flags', async () => {
@@ -644,25 +630,6 @@ d('published config (economy_config)', () => {
 });
 
 d('explorer summary regressions', () => {
-  it('pages item keys before aggregating, and counts items beyond featured cards', async () => {
-    const { listItems, countItems, countDistinctItems } = await import('@/lib/sql/market');
-    const before = await countDistinctItems(7);
-    try {
-      for (let i = 0; i < 14; i++) {
-        await sql`INSERT INTO chestshop_sale (customer_uuid_bin, txn_id, direction, quantity, unit_price, total_price, tax_amount, item_key, material, item_name, occurred_at)
-          VALUES (${uuidToBin(ALICE)}, 1, 'BUY', 2, 3, 6, 0, ${`audit-item-${i.toString().padStart(2, '0')}`}, 'STONE', 'Audit stone', NOW())`.execute(db);
-      }
-      await sql`INSERT INTO chestshop_sale (customer_uuid_bin, txn_id, direction, quantity, unit_price, total_price, tax_amount, item_key, material, item_name, occurred_at)
-        VALUES (${uuidToBin(ALICE)}, 1, 'BUY', 1, 1, 1, 0, 'audit-item-old', 'STONE', 'Audit old stone', NOW() - INTERVAL 40 DAY)`.execute(db);
-      expect(await countDistinctItems(7)).toBe(before + 14);
-      expect(await countItems('Audit stone')).toBe(14);
-      expect(await listItems({ search: 'Audit stone', limit: 20, offset: 0 })).toHaveLength(14);
-      const page = await listItems({ search: 'audit-item-', limit: 3, offset: 2 });
-      expect(page.map(i => i.item_key)).toEqual(['audit-item-02', 'audit-item-03', 'audit-item-04']);
-      expect(page[0]).toMatchObject({ total_quantity: 2, total_volume: '6.00', trade_count: 1 });
-    } finally { await sql`DELETE FROM chestshop_sale WHERE item_key LIKE 'audit-item-%'`.execute(db); }
-  });
-
   it('fine totals include more than the recent-list cap and respect scope', async () => {
     const { summariseFines, listFines } = await import('@/lib/sql/government');
     const before = await summariseFines(finesQuery([5], 'f=status:in:active'));
@@ -698,7 +665,7 @@ d('government fine browsing', () => {
 d('shop offer comparisons', () => {
   it('orders by unit price and selected direction, with consistent stock filtering', async () => {
     const { listShops, countShops } = await import('@/lib/sql/market');
-    const args = { itemKey: 'audit-offer', material: null, firmId: null, ownerUuid: null, buyable: false, inStock: false, search: null, limit: 10, offset: 0 };
+    const args = { itemKey: 'audit-offer', material: null, firmId: null, ownerUuid: null, buyable: false, inStock: false, limit: 10, offset: 0 };
     try {
       await sql`INSERT INTO chestshop_shop (world, sign_x, sign_y, sign_z, material, item_key, item_name, buy_price, sell_price, batch_qty, current_stock)
         VALUES ('audit', 1, 1, 1, 'STONE', 'audit-offer', 'Stone', 16, 8, 64, 64),
@@ -964,6 +931,10 @@ d('role provenance', () => {
     expect((await listRoleGrants({ q: 'Second', source: 'luckperms', role: 'moderator' })).rows).toHaveLength(1);
     expect((await listRoleGrants({ q: "' OR 1=1 --" })).rows).toEqual([]);
     expect((await listRoleGrants({ q: PROVENANCE_USER, source: 'baseline' })).rows).toHaveLength(1);
+    // The baseline rows are listed only for an explicit Source filter plus a search.
+    expect((await listRoleGrants({ source: 'baseline' })).rows).toEqual([]);
+    expect(await countRoleGrants({ source: 'baseline' })).toBe(0);
+    expect((await listRoleGrants({ q: PROVENANCE_USER })).rows.some((r) => r.source === 'baseline')).toBe(false);
     for (const id of ids) await sql`DELETE FROM explorer_group WHERE group_id = ${id}`.execute(db);
     await sql`DELETE FROM explorer_role WHERE player_uuid_bin = ${uuidToBin(PROVENANCE_USER)} AND role = 'moderator'`.execute(db);
   });

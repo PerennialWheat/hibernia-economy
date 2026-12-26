@@ -12,6 +12,8 @@ the code.
 
 - **[Release feature flags](feature-flags.md)** — guard incomplete mechanics and Explorer features, manage rollout and disable safely.
 
+- **[Firm access rollout](firm-access-rollout.md)** — the staged rollout of granular firm permissions and the three flags that control it.
+- **[Browser password recovery](password-recovery.md)** — Java and Bedrock recovery through the Explorer.
 - **[Government API keys](government-api-keys.md)** — issue scoped tokens, verify access and check paused webhook deliveries.
 - **[Business direct debits](direct-debits.md)** — verify collection rules, trace payments and handle pauses.
 
@@ -28,7 +30,7 @@ the code.
 - **[Tenant documentation notes](explorer-doc-notes.md)** — configure public page-top notes per deployment.
 - **[Explorer verification](explorer-verification.md)** — redesign budgets, browser checks, analytics and deployment evidence.
 - **[Explorer coverage](explorer-coverage.md)** — Vitest 5 migration evidence, coverage baselines and regression gates.
-- **[Release runbook](release-runbook.md)** — the order of operations for a
+- **[Release runbook](release-runbook.md)** (historic, V42 cutover) — the order of operations for a
   release that changes the schema: backup, stop, migrate, deploy, verify, rollback.
 - **Elements shops (NeoForge):** `treasury` mirrors Elements: Economy shops into `chestshop_shop` / `chestshop_sale`; `/find`, toggles, WorldGuard and server-shop account routing live in Treasury's `elements` and `find` packages. See [architecture](architecture.md) and [database](database.md).
 - **Historical Paper ChestShop notes (not built in the NeoForge port):** [shop registry backfill](shop-registry-backfill.md), [sale links](chestshop-sale-backfill.md), [staging parity](chestshop-staging-parity.md), [add-on compatibility](chestshop-add-on-compatibility.md), [hopper updates](chestshop-hopper-updates.md).

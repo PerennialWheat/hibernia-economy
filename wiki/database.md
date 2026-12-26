@@ -16,8 +16,10 @@ API, the explorer — points at the same MariaDB and agrees on that schema.
   ([`check-migrations.mjs`](../economy-flyway/scripts/check-migrations.mjs)) and
   upgrade-tests every change from the previous schema (see
   [ci-cd.md](ci-cd.md#migration-safety)).
-- Flyway runs with `mysql-connector-j` on its classpath (wire-compatible with
-  MariaDB).
+- Treasury applies the migrations at startup with the MariaDB driver
+  (`jdbc:mariadb://`, `SchemaMigrator`). Only the Gradle Flyway tasks and the
+  manual workflows run with `mysql-connector-j` on their classpath
+  (wire-compatible with MariaDB).
 
 ## Migrations must be safe to merge
 
@@ -259,6 +261,52 @@ log, so `/treasury wrapped` reads one row by primary key and does no ledger work
 - **Runbook and format.** `ops/wrapped/README.md` is the operator runbook. The
   `recap` format is described at the top of `ops/wrapped/lib/recap.mjs`.
 
+## Tax side table (V75, ADT-248)
+
+`ledger_txns.tax_kind` is a virtual column that classifies a txn as tax by
+matching its plugin system and message text (V38, redefined by V51). Changing
+an indexed virtual column's expression rebuilds `ledger_txns` while Treasury
+applies migrations at server start, so the column is frozen:
+`economy-flyway/scripts/check-migrations.mjs` rejects a migration after V71
+that alters it.
+
+`ledger_txn_tax` records the classification when the tax is collected instead:
+`txn_id` (primary key, foreign key to `ledger_txns`), `tax_kind` (`personal`,
+`corporate`, `income` or `sales`, the values the virtual column produces),
+`bracket_key` (`floor:ceiling:rate`, NULL when the tax has no bracket) and
+`settlement_time`, with an index on `(tax_kind, settlement_time)`.
+
+- **Writer.** `TaxApiImpl.collectTax` passes the kind to
+  `LedgerService.transferTaxChecked`, which inserts the row in the same
+  transaction as the transfer. The kind comes from the `taxType` and plugin
+  system of the `TaxCollection`, never from the message. `TaxCollection.bracketKey`
+  carries the bracket; the personal and corporate balance taxes set it.
+  A `taxType` outside the four below records nothing.
+
+  | `taxType` | plugin system | `tax_kind` |
+  |---|---|---|
+  | `personal-balance-tax` | `treasury` | `personal` |
+  | `balance_tax` | `business` | `corporate` |
+  | `source-income-tax` | `treasury` | `income` |
+  | `chestshop-sales-tax` | `ChestShop` | `sales` |
+
+- **Release.** V75 registers `treasury.tax_side_table`, disabled. While it is
+  off nothing is written and nothing reads the table, so applying V75 changes no
+  behaviour. A replayed collection (same dedup key) writes no second row.
+- **Copied time.** `settlement_time` is copied from `ledger_txns` when the tax is
+  collected. A hand correction to `ledger_txns.settlement_time` must update
+  `ledger_txn_tax` too; there is no trigger.
+- **A failed insert never fails the tax.** If the row cannot be written, the tax
+  still commits, the failure is logged at ERROR with the txn id and kind, and the
+  backfill fills the missing row. A `bracket_key` over 255 characters is stored as
+  NULL with a WARN.
+- **Not done yet.** The table starts empty. Backfilling history (from
+  `idx_ledger_tax_kind_time`, in chunks inside the Explorer rollup worker) and
+  moving the Explorer readers to the table come after the flag is on, as do
+  dropping `tax_kind` and lifting the freeze in the migration that drops it.
+  Rows written before the flag is on do not exist, so turn the flag on before
+  the backfill, then backfill what is missing.
+
 ## Deploying a schema change
 
 Normal plugin releases are staged on `main` merges and **migrated by Treasury on
@@ -331,13 +379,49 @@ branding.
 "Who may read an account's history/balance" is decided over the `account_access`
 table (the ordered scale `VIEWER < MEMBER < AUTHORIZER`, soft-deleted via
 `removed_at`). That rule used to be hand-restated in every client and had drifted,
-so it lives in two **named SQL views** (`V22`) that all consumers read instead of
-re-writing the level filter:
+so it lives in two **named SQL views** (created in `V22`, last rebuilt in `V61`)
+that all consumers read instead of re-writing the level filter:
 
 | View | Rule | Consumed by |
 |---|---|---|
-| `account_read_access_api` | `MEMBER` / `AUTHORIZER` only | `treasury-rest-api`, `treasury` plugin |
-| `account_read_access_web` | `VIEWER` too | `economy-explorer` |
+| `account_read_access_api` | `effective_account_access` rows at `MEMBER` / `AUTHORIZER` | `treasury-rest-api`, `treasury` plugin |
+| `account_read_access_web` | every `effective_account_access` row (`VIEWER` too), plus the two branches below | `economy-explorer` |
+
+`effective_account_access` is the mode switch. While the
+`business.permissions.enabled` flag is off (the `firm_permission_mode` view) it is
+the stored, non-removed `account_access` grants. While it is on, stored grants on
+firm accounts are replaced by `firm_treasury_access`, which is derived from the
+firm's proprietor and its employees' role permissions (`money.authorize`,
+`money.spend`, `finance.read`); `VIEWER` grants and grants on non-firm accounts
+are kept. The web view adds two more branches on top of that:
+
+- **LuckPerms groups** (V30): members of a group with an `account_group_access`
+  row, from `explorer_lp_group_member` rows synced within the last hour.
+- **Firm finance** (V30, V48, V61): the proprietor and the employees allowed to read
+  the firm's finances (`firm_financial_access_web`) see every account still linked
+  to the firm; links with `removed_at` set are excluded (V48). With the flag off,
+  that means employees whose role has the legacy `FINANCIAL` or `ADMIN`
+  permission; with it on, the `firm_treasury_access` subjects.
+
+Comments in applied migrations that no longer match the schema (they are not
+edited, because applied scripts never change):
+
+- `V1` says every foreign key into accounts and ledger transactions is
+  `ON DELETE RESTRICT`. `ledger_postings.fk_post_txn`, `account_balances_mat`,
+  `account_access` (V18) and the `api_keys` account and firm links cascade
+  instead. `V74` adds triggers that refuse `DELETE` on `ledger_txns` and
+  `ledger_postings`, and a change to a posting's account, transaction or amount
+  (SQLSTATE `45000`), while the feature flag `treasury.ledger_append_only` is on.
+  The flag is registered off. Turn it off before a hand correction of the ledger.
+  Deleting a taxed txn by hand also needs its `ledger_txn_tax` row deleted first
+  (V75), because of the foreign key.
+- `V18` says the `level` ENUM supports `>=` checks. A comparison against a
+  level name does not rank the levels (it compares the names as strings), so
+  select levels with an explicit `IN` list or use the views.
+- `V13` says revoking a key cascades its subscriptions away. Revocation sets the
+  `revoked` flag; only deleting the `api_keys` row cascades.
+- `api_keys.token` has been `NULL` for every row since `V23`; dropping the column
+  would be a new migration.
 
 The two surfaces are **deliberately different**: the public REST API and in-game
 plugin are strict (a read-only `VIEWER` is not a member), while the web explorer

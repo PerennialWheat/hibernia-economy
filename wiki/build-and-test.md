@@ -3,7 +3,7 @@
 ## One build to rule them all
 
 Every JVM project is part of a **single root Gradle build**. There is one Gradle
-wrapper (Gradle **9.8.1**) and one settings file at the repo root; the individual
+wrapper (Gradle **9.9.4**, see `gradle/wrapper/gradle-wrapper.properties`) and one settings file at the repo root; the individual
 projects have no wrapper or settings of their own.
 
 - **Group/version:** `io.paradaux` · Java toolchain **25**.
@@ -142,8 +142,8 @@ Things worth knowing if you touch it:
 - **Tests** get the provided APIs at *compile* time but only the server API on the
   *runtime* classpath — mixing two Bukkit APIs at runtime breaks Bukkit-backed
   static initializers under test.
-- **Vendored jars** live in `chestshop/repo/` (a Maven-layout local repository) and
-  are committed.
+- **No vendored jars** are committed: `chestshop/` holds `src/`, `build.gradle.kts`
+  and the licence, and its dependencies resolve from the declared repositories.
 
 ## Testing
 
@@ -178,6 +178,25 @@ Things worth knowing if you touch it:
 > "ready for connections" within its 30 s window. It's environmental, not a code
 > issue. Use `-PskipIT` for fast iteration, or point the tests at a real MariaDB
 > the way CI does.
+
+### Cross-module contract tests (ADT-299)
+
+Some rules are written once per module with nothing tying the copies together.
+These tests do that, and fail with the name of the copy that drifted:
+
+- `economy-explorer/test/unit/pluginContracts.test.ts`: every `plugin_system`
+  value a Java writer uses (constants and literal arguments) is a key of
+  `PLUGIN_CATEGORIES` or listed in `DELIBERATELY_OTHER`.
+- `economy-explorer/test/unit/taxKindContract.test.ts`: each tax writer's message
+  and `plugin_system`, read from its Java source, still match the `tax_kind`
+  patterns of the newest migration that defines the column.
+- `business/.../FirmActionCatalogueIT` and
+  `economy-explorer/test/unit/firmPermissionsContract.test.ts`: the `firm_action`
+  rows equal `RolePermission` plus its bundles, and `grantSources` equals the
+  `firm_treasury_access` tiers.
+- `common/.../HttpClientUsageTest`: no production source calls
+  `HttpClient.newHttpClient()`; build clients with `io.paradaux.common.Http`,
+  which always sets a connect timeout.
 
 ## Static analysis
 
@@ -244,6 +263,21 @@ externally initialised (MyBatis/Jackson fill them), but a nullable column still
 needs `@Nullable` on its field. To widen the scope, add the project to
 `nullAwayScope` in the convention plugin and fix what it reports.
 
+### Command permission and gate tests
+
+The command classes of Treasury and Business stay outside the coverage and
+mutation scopes, so two reflective test families stand in for them:
+
+- `TreasuryPermissionDefaultsTest` and `BusinessPermissionDefaultsTest` read the
+  processed `plugin.yml` and check that every `@Permission` node on a route is
+  declared, that privileged nodes (`treasury.eco*`, `treasury.admin.*`,
+  `business.admin.*`) are `op`, and that the set of nodes with `default: true`
+  is an explicit list in the test. Opening a node means editing that list.
+- `TreasuryCommandGateTableTest` and `BusinessCommandGateTableTest` require every
+  `@Route` method to be classified as node-only, relationship checked in the
+  command, or relationship checked in the service. A new route fails the test
+  until it is classified.
+
 ### Layering (ArchUnit)
 
 Each plugin module and `treasury-rest-api` has an `ArchitectureTest` (plain
@@ -277,7 +311,13 @@ runs the tests and tears everything down. Work files and logs go to
 
 - **Needs:** JDK 25, `curl`, and either a local `mariadbd` (a scratch
   instance is started on port 33306) or `IT_DB_EXTERNAL=1` plus `IT_DB_*` pointing at
-  a running server whose `IT_DB_NAME` database may be dropped.
+  a running server whose `IT_DB_NAME` database (default `economy_it`) may be dropped.
+  The host must be loopback and the name must contain an `it`, `test`, `upgrade` or
+  `scratch` word; otherwise `run.sh` exits before doing anything
+  (`ops/integration/disposable-db.sh`, tested by `disposable-db.test.mjs`).
+  Test harnesses that clean or truncate a database from `*_TEST_JDBC_URL` or
+  `DB_*` (test-support, Explorer integration and e2e) apply the same kind of check:
+  loopback host and a name containing `test`.
 - **Ports:** 25565 (game), 25575 (RCON), 8080 (REST) and 8099 (the tests' webhook
   receiver) by default; override with `IT_MC_PORT`, `IT_RCON_PORT`, `IT_REST_PORT`,
   `IT_WEBHOOK_PORT`, `IT_BYTEBIN_PORT`, `IT_DB_PORT` to run several stacks side by side, each
@@ -290,7 +330,10 @@ runs the tests and tears everything down. Work files and logs go to
 - **Treasury limits:** the server runs with `limits.leaderboard-cache-seconds` and
   `limits.export-cooldown-seconds` set to `0`, because the suite reads `/baltop` and
   `/economy` straight after each change and exports several times in a row. Treasury's
-  unit tests cover the cache and the cooldown.
+  unit tests cover the cache and the cooldown. ChestShop's `FIND_SEARCH_COOLDOWN_MILLIS` is `0`
+  there as well, because the suite runs `/find` several times in a row for one player, and
+  `FIND_QUEUE_WAIT_MILLIS` is `30000`, so a search that follows a burst of shop changes waits for
+  every queued registry write. Their unit tests cover the defaults, custom values and `0`.
 - **Download cache in CI:** the live shards cache `~/.cache/hibernia-it` under a key that is
   the hash of `ops/integration/run.sh`. A change to the script changes the key, and the cache
   step then starts from the newest earlier cache (`restore-keys`), so only a file the cache
@@ -311,8 +354,8 @@ runs the tests and tears everything down. Work files and logs go to
   `Await`, and before asserting that something did *not* happen use a positive barrier
   (`Barrier.sync` / `Barrier.settle`) — see the suite README.
 - **In CI:** the `Integration (live server)` jobs in `ci.yml` run the same script
-  on every push to `develop`/`main`, nightly, and on pull requests that touch a
-  plugin, the REST API, `common`, the migrations, the build files or the suite.
+  on pull requests to `main` and `stack/**`, on every push to `main`, nightly, and
+  on demand; pull requests run it only when they touch a plugin, the REST API, `common`, the migrations, the build files or the suite.
   The suite is split across parallel runners there
   ([Split suites](ci-cd.md#split-suites)).
 

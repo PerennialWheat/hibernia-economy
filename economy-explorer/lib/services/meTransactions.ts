@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Viewer } from '@/lib/auth/viewer';
+import { readableAccountIds } from '@/lib/auth/access';
 import type { Category } from '@/lib/categories';
 import { accountLabel } from '@/lib/format';
 import { encodeCursor } from '@/lib/pagination/cursor';
@@ -7,20 +8,22 @@ import { selectAccountLabels, selectFirstTxnIdsAtOrAfter, selectPostings, meTran
 import { compileTableState } from '@/lib/sql/tableState';
 import { dateBounds, stateCursor, type EntityOption } from '@/lib/tables/core';
 import type { MeTransactionsState } from '@/lib/tables/me';
-import { isMine, type MyAccount } from './meGroups';
+import type { MyAccount } from './meGroups';
 import { toFeedRow, type FeedRow } from './meFlows';
-import { myAccounts, subjectOf } from './me';
+import { personalAccounts, subjectOf } from './me';
 
 // /me/transactions (spec §8.2): the full history of the accounts the player can
 // read, newest first, keyset-paged by txn_id.
 //
 // Bounded plans. Each page is one UNION ALL of per-account ranges on the
-// (account_id, txn_id, amount) index, LIMITed per account, so it reads at most
-// `limit` postings per account when only index filters are set (account, date,
-// direction, amount). Category, counterparty and memo text are checked row by
-// row, so with any of them the search covers one 31-day window per page (spec
-// §11): if the window holds fewer matches than a page, the page ends early and
-// "Older" continues from the window's start.
+// (account_id, txn_id, amount) index, LIMITed per account. With no filter, or only
+// an account or a date range that is itself a txn_id range, a branch stops after
+// `limit` postings. Any other condition (category, counterparty, memo text,
+// direction, amount) is checked on each posting the branch walks, which for a rare
+// match reads the whole history back to `limit` matches. So with any of them the
+// search covers one 31-day window per page (spec §11): if the window holds fewer
+// matches than a page, the page ends early and "Older" continues from the window's
+// start (ADT-271).
 
 export const SEARCH_WINDOW_DAYS = 31;
 const DAY_MS = 86_400_000;
@@ -52,17 +55,21 @@ function valuesOf(state: MeTransactionsState, field: string): string[] {
 
 /** One page of the player's transactions. 2–4 queries (relationships are cached; txn bounds; the page; chip names). */
 export async function getMyTransactions(viewer: Viewer, uuid: string, state: MeTransactionsState, now: Date = new Date()): Promise<MyTransactionsPage> {
-  const accounts = await myAccounts(viewer, uuid);
+  const { all: accounts, accounts: personal } = await personalAccounts(viewer, uuid);
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const chosen = valuesOf(state, 'account').map(Number);
   const usingDefault = chosen.length === 0;
-  const ignoredAccounts = chosen.filter((id) => !byId.has(id));
-  const selected = (usingDefault ? accounts.filter((a) => isMine(a, uuid)) : chosen.flatMap((id) => byId.get(id) ?? [])).slice(0, MAX_ACCOUNTS);
+  const candidates = (usingDefault ? personal : chosen.flatMap((id) => byId.get(id) ?? [])).slice(0, MAX_ACCOUNTS);
+  // The relationship set is cached for display and may be a minute old. What is read
+  // (and exported) is checked against the database now, as /accounts/[id] does.
+  const live = viewer.minecraftUuid === uuid ? await readableAccountIds(viewer, candidates.map((a) => a.id)) : null;
+  const selected = live ? candidates.filter((a) => live.has(a.id)) : candidates;
+  const ignoredAccounts = chosen.filter((id) => !byId.has(id) || (live !== null && !live.has(id)));
 
   const counterpartyIds = valuesOf(state, 'counterparty').map(Number);
   const categories = valuesOf(state, 'category') as Category[];
   const texts = [state.q, ...valuesOf(state, 'memo')].filter((t) => t.length > 0);
-  const rowByRow = categories.length > 0 || counterpartyIds.length > 0 || texts.length > 0;
+  const rowByRow = categories.length > 0 || counterpartyIds.length > 0 || texts.length > 0 || state.filters.some((f) => f.field === 'amount' || f.field === 'direction');
 
   const dateFilter = state.filters.find((f) => f.field === 'date');
   const { from: dateFrom, to: dateTo } = dateFilter ? dateBounds(dateFilter, now) : { from: null, to: null };

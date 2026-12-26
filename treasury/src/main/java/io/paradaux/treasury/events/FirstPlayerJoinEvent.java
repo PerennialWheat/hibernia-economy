@@ -24,6 +24,14 @@ public class FirstPlayerJoinEvent {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        scheduler.runAsync(() -> ledgerService.resolveOrCreatePersonal(player.getUUID()));
+        var uuid = player.getUUID();
+        scheduler.runAsync(() -> {
+            try {
+                ledgerService.resolveOrCreatePersonal(uuid);
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(FirstPlayerJoinEvent.class)
+                        .warn("Could not create the personal account for {}", uuid, failure);
+            }
+        });
     }
 }

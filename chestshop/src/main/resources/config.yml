@@ -200,9 +200,26 @@ GOVERNMENT_SHOP_BLOCKED_ACCOUNTS:
 # Native result locations and optional preview names (plain text).
 FIND_LOCATION_FORMAT: '%x%, %y%, %z%'
 PREVIEW_NAME_FORMAT: ''
+# Minimum time in milliseconds between two /find searches started by one player. 0 turns the pause off;
+# a player still has only one search running at a time.
+FIND_SEARCH_COOLDOWN_MILLIS: 2500
+# Longest time in milliseconds a /find search waits for queued shop registry writes before it reads.
+# After that it reads the rows as they are. 0 or less means it does not wait.
+FIND_QUEUE_WAIT_MILLIS: 2000
 # Historical names retained for BoltChestShop's lock lifecycle integration.
 PROTECT_CHEST_WITH_LWC: false
 PROTECT_SIGN_WITH_LWC: false
 LWC_CHEST_PROTECTION_TYPE: PRIVATE
 LWC_SIGN_PROTECTION_TYPE: PRIVATE
 REMOVE_LWC_PROTECTION_AUTOMATICALLY: false
+
+# Item codes. An item with custom data (a named, enchanted or container item) gets a stored code the first
+# time it is written onto a sign or shown by /iteminfo. These two limits apply to codes that do not exist yet;
+# looking up a code that exists is always free. Sales, custom-item integrations and add-on calls are not limited.
+# Most new codes one player can store per minute, shared by /iteminfo, shop creation and the ? sign fill.
+# Counted in fixed one-minute windows, so a short burst across a window boundary can reach twice the value.
+# 0 or less turns the limit off.
+ITEM_REGISTRATION_MAX_NEW_PER_MINUTE: 20
+# Longest stored item code, in characters of stored text, that may be added. An item over it is refused.
+# Codes already stored are never changed. 0 or less means no cap.
+ITEM_REGISTRATION_MAX_CODE_LENGTH: 0

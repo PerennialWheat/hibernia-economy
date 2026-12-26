@@ -60,6 +60,7 @@ public final class ElementsShopSync {
     private final StockSchedule<ShopKey> schedule = new StockSchedule<>();
     private long redirectRevision;
     private int retryTicks;
+    private final Set<ShopPosition> pendingRemovals = new HashSet<>();
     private final Set<ShopKey> retries = new HashSet<>();
     private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
     private final Map<ShopKey, ShopPosition> lastPositions = new ConcurrentHashMap<>();
@@ -89,6 +90,9 @@ public final class ElementsShopSync {
         // Clear stale position hints before processing moves or swaps. A failed
         // load cannot prove absence, even for shops remembered from this session.
         schedule.clear();
+        // A reload invalidates position-based retries. Only a complete snapshot
+        // can authorize retiring an absent listing from a previous registry.
+        pendingRemovals.clear();
         retries.clear();
         snapshots.values().forEach(rows -> rows.values().forEach(row -> writer.forget(row.token())));
         snapshots.clear();
@@ -151,6 +155,7 @@ public final class ElementsShopSync {
             boolean changed = revision != redirectRevision;
             redirectRevision = revision;
             retryTicks = 0;
+            for (ShopPosition pos : Set.copyOf(pendingRemovals)) retirePosition(pos);
             retries.forEach(schedule::changed);
             retries.clear();
             if (changed) owners.forEach((key, owner) -> {
@@ -199,19 +204,30 @@ public final class ElementsShopSync {
     public void syncShop(ShopInfo shop, ShopRegistry registry) {
         ShopKey shopKey = key(shop);
         invalidate(shopKey);
+        try {
+            writeListing(shopKey, shop, registry);
+        } catch (RuntimeException failure) {
+            lastRedirects.remove(shopKey);
+            retries.add(shopKey);
+            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
+                    .warn("Will retry registry update for {}", shopKey, failure);
+        }
+    }
+
+    private void writeListing(ShopKey shopKey, ShopInfo shop, ShopRegistry registry) {
         if (shop.positions().isEmpty()) {
             ShopPosition previous = lastPositions.remove(shopKey);
             if (previous != null) {
-                market.deactivateShop(ElementsIds.worldName(previous.dimension()),
-                        previous.pos().getX(), previous.pos().getY(), previous.pos().getZ());
+                retirePosition(previous);
             }
             return;
         }
         ShopPosition main = shop.positions().get(0);
+        // Never let a delayed removal deactivate a replacement at the same position.
+        pendingRemovals.remove(main);
         ShopPosition previous = lastPositions.put(shopKey, main);
         if (previous != null && !previous.equals(main)) {
-            market.deactivateShop(ElementsIds.worldName(previous.dimension()),
-                    previous.pos().getX(), previous.pos().getY(), previous.pos().getZ());
+            retirePosition(previous);
         }
         String world = ElementsIds.worldName(main.dimension());
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
@@ -273,13 +289,7 @@ public final class ElementsShopSync {
                     buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));
             UUID token = UUID.randomUUID();
             parameters.put("stockToken", token);
-            try {
-                marketMapper.upsertShop(parameters);
-            } catch (RuntimeException failure) {
-                org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class).warn("Registry upsert failed for {}", shopKey, failure);
-                retries.add(shopKey);
-                return;
-            }
+            marketMapper.upsertShop(parameters);
             snapshots.computeIfAbsent(shopKey, k -> new HashMap<>())
                     .put(offer.key(), new StockWrite(token, currentStock, capacity));
         }
@@ -329,9 +339,19 @@ public final class ElementsShopSync {
                 ? lastPositions.remove(shopKey)
                 : shop.positions().get(0);
         if (!shop.positions().isEmpty()) lastPositions.remove(shopKey);
-        if (pos == null) return;
-        market.deactivateShop(ElementsIds.worldName(pos.dimension()),
-                pos.pos().getX(), pos.pos().getY(), pos.pos().getZ());
+        if (pos != null) retirePosition(pos);
+    }
+
+    private void retirePosition(ShopPosition pos) {
+        try {
+            market.deactivateShop(ElementsIds.worldName(pos.dimension()),
+                    pos.pos().getX(), pos.pos().getY(), pos.pos().getZ());
+            pendingRemovals.remove(pos);
+        } catch (RuntimeException failure) {
+            pendingRemovals.add(pos);
+            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
+                    .warn("Will retry listing removal at {}", pos, failure);
+        }
     }
 
     private List<ShopResult> existingRows(String world, int x, int y, int z) {

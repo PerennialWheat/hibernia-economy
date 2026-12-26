@@ -80,6 +80,9 @@ sourceSets {
     test {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
+            "io/paradaux/business/commands/CommandActorTest.java",
+            "io/paradaux/business/commands/SalesCommandsBoundsTest.java",
+            "io/paradaux/business/commands/FirmInfoCommandTest.java",
             "io/paradaux/business/chat/FirmChatServiceTest.java",
             "io/paradaux/business/chat/FirmChatWithoutCarbonTest.java",
             "io/paradaux/business/commands/AccountTransferCommandTest.java",

@@ -17,10 +17,13 @@ final class PersonalAccountPayment {
     static boolean pay(ServerPlayer sender, int senderAccountId, IntSupplier targetAccountId, String targetLabel,
                        BigDecimal amount, String memoLine, String pluginSystem,
                        AccountService accountService, LedgerService ledgerService, Message message) {
+        if (memoLine.length() > TransferRequest.MAX_MESSAGE_LENGTH) {
+            message.send(sender, "treasury.pay.memo-too-long");
+            return false;
+        }
         BigDecimal senderBalance = accountService.getBalanceReadOnly(senderAccountId);
         if (senderBalance.compareTo(amount) < 0) {
-            message.send(sender, "treasury.pay.insufficient",
-                    "balance", accountService.formatAmount(senderBalance));
+            message.send(sender, "treasury.pay.insufficient", "balance", accountService.formatAmount(senderBalance));
             return false;
         }
 
@@ -36,14 +39,12 @@ final class PersonalAccountPayment {
                     null));
         } catch (IllegalStateException e) {
             BigDecimal current = accountService.getBalanceReadOnly(senderAccountId);
-            message.send(sender, "treasury.pay.insufficient",
-                    "balance", accountService.formatAmount(current));
+            message.send(sender, "treasury.pay.insufficient", "balance", accountService.formatAmount(current));
             return false;
         }
 
-        message.send(sender, "treasury.pay.success",
-                "target", targetLabel,
-                "amount", accountService.formatAmount(amount));
+        message.send(
+                sender, "treasury.pay.success", "target", targetLabel, "amount", accountService.formatAmount(amount));
         return true;
     }
 }

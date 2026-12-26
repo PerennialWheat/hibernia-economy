@@ -238,6 +238,41 @@ export async function listAccounts(
   return result.rows.map(toExplorerAccountRow);
 }
 
+/**
+ * The ids of the first `limit` matching accounts in directory order, from the
+ * start of the result (no OFFSET). The accounts export reads this list once and
+ * fetches the display columns per batch with listAccountsByIds.
+ */
+export async function listAccountIds(args: { state: AccountsTableState; limit: number; now?: Date; includeArchived?: boolean }): Promise<number[]> {
+  const b = buildAccountsWhere(args);
+  const result = await sql<{ account_id: number }>`
+    SELECT a.account_id
+    FROM accounts a
+    ${b.needsBalance || b.sortsByBalance ? BALANCE_JOIN : sql``}
+    ${b.needsPlayers || b.sortsByName ? PLAYER_JOIN : sql``}
+    ${b.where}
+    ${b.orderBy}
+    LIMIT ${args.limit}
+  `.execute(db);
+  return result.rows.map((r) => Number(r.account_id));
+}
+
+/** Display rows for the given account ids, in the order of `ids`. Unknown ids are skipped. */
+export async function listAccountsByIds(ids: readonly number[]): Promise<ExplorerAccountRow[]> {
+  if (ids.length === 0) return [];
+  const result = await sql<RawAccountRow>`
+    SELECT a.account_id, a.account_type, a.display_name, a.owner_uuid_bin, fp.current_name AS owner_name,
+           a.is_archived AS archived, a.requires_authorization, a.allow_overdraft,
+           a.credit_limit, a.created_at, COALESCE(abm.balance, 0.00) AS balance
+    FROM accounts a
+    ${BALANCE_JOIN}
+    ${PLAYER_JOIN}
+    WHERE a.account_id IN (${sql.join(ids)})
+  `.execute(db);
+  const byId = new Map(result.rows.map((r) => [Number(r.account_id), toExplorerAccountRow(r)]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
 /** Matching accounts for the directory summary. Mirrors LedgerExplorerMapper.countAccounts (line 77-92). */
 export async function countAccounts(args: Omit<AccountsQuery, 'limit' | 'offset'> | LegacyAccountsArgs): Promise<number> {
   const query = isAccountsQuery(args) ? args : fromLegacy(args);
@@ -311,21 +346,6 @@ export async function findReadableAccountIds(accountIds: readonly number[], view
   return result.rows.map((r) => Number(r.account_id));
 }
 
-// ── Activity calendars ────────────────────────────────────────────────────
-
-/** Mirrors LedgerExplorerMapper.getEconomyActivityCalendar (line 586-592). */
-export async function getEconomyActivityCalendar(days: number): Promise<CalendarDayRow[]> {
-  const result = await sql<{ date: string; count: string | number }>`
-    SELECT DATE_FORMAT(DATE(settlement_time), '%Y-%m-%d') AS date,
-           COUNT(*) AS count
-    FROM ledger_txns
-    WHERE settlement_time >= NOW() - INTERVAL ${days} DAY
-    GROUP BY DATE(settlement_time)
-    ORDER BY date ASC
-  `.execute(db);
-  return result.rows.map((r) => ({ date: r.date, count: Number(r.count) }));
-}
-
 // ── Transaction explorer (/transactions, spec §9.4) ───────────────────────
 //
 // Keyset pages over 9.3M ledger_txns with no COUNT(*) and no OFFSET. Each query
@@ -384,6 +404,13 @@ export interface TxnExplorerQuery {
   /** Half-open settlement window [from, to). */
   from?: Date | null;
   to?: Date | null;
+  /**
+   * The window as a txn_id range (txnIdRangeForWindow), for the account and player
+   * drivers, which walk txn_id: it bounds the walk to the window. Always a superset
+   * of the window: the settlement_time checks still decide.
+   */
+  txnIdFrom?: number | null;
+  txnIdBefore?: number | null;
   amount?: readonly MoneyBound[] | null;
   fromTypes?: readonly AccountTypeValue[] | null;
   toTypes?: readonly AccountTypeValue[] | null;
@@ -402,6 +429,32 @@ export const TAX_KINDS = ['personal', 'corporate', 'income', 'sales'] as const;
 export type TxnDriver = 'txn' | 'account' | 'player' | 'category' | 'plugin' | 'amount' | 'time';
 
 const has = <T,>(v: readonly T[] | null | undefined): v is readonly T[] => Array.isArray(v) && v.length > 0;
+
+/** A day of slack either side of a window, for transactions that settled slightly out of txn_id order. */
+const TXN_RANGE_SLACK = sql.raw("INTERVAL 1 DAY");
+
+/**
+ * A settlement window as a txn_id range: one LIMIT 1 read of idx_ledger_settle_time
+ * per bound. The range is widened by a day each side, so it always contains every
+ * transaction in the window; callers keep the settlement_time check for exactness.
+ * With a `from` after the newest transaction nothing can match and `txnIdFrom` is
+ * past every id.
+ */
+export async function txnIdRangeForWindow(from: Date | null, to: Date | null): Promise<{ txnIdFrom: number | null; txnIdBefore: number | null }> {
+  const probe = (at: Date | null, dir: "-" | "+") => at
+    ? sql`(SELECT txn_id FROM ledger_txns WHERE settlement_time >= ${at} ${sql.raw(dir)} ${TXN_RANGE_SLACK} ORDER BY settlement_time, txn_id LIMIT 1)`
+    : sql`NULL`;
+  const r = await sql<{ first: number | string | null; after: number | string | null }>`
+    SELECT ${probe(from, "-")} AS first, ${probe(to, "+")} AS after
+  `.execute(db);
+  const row = r.rows[0];
+  const num = (v: number | string | null | undefined) => (v === null || v === undefined ? null : Number(v));
+  const first = num(row?.first);
+  return {
+    txnIdFrom: from && first === null ? Number.MAX_SAFE_INTEGER : first,
+    txnIdBefore: num(row?.after),
+  };
+}
 
 /** The index a query is driven from. Most selective first. */
 export function txnDriver(q: TxnExplorerQuery): TxnDriver {
@@ -498,6 +551,10 @@ function txnBranches(q: TxnExplorerQuery, page: KeysetPage | null, limit: number
   const residual = txnResiduals(q, driver);
   const timeKeys = { time: sql`lt.settlement_time`, id: sql`lt.txn_id` };
   const timeCursor = page?.cursor ? [afterCursor(timeKeys.time, timeKeys.id, page.cursor, dir)] : [];
+  const idRange = (column: RawBuilder<unknown>): RawBuilder<SqlBool>[] => [
+    ...(q.txnIdFrom != null ? [sql<SqlBool>`${column} >= ${q.txnIdFrom}`] : []),
+    ...(q.txnIdBefore != null ? [sql<SqlBool>`${column} < ${q.txnIdBefore}`] : []),
+  ];
 
   switch (driver) {
     case 'txn':
@@ -511,7 +568,7 @@ function txnBranches(q: TxnExplorerQuery, page: KeysetPage | null, limit: number
         branches: (q.accounts ?? []).map((accountId) => sql`
           SELECT lp.txn_id, MAX(lt.settlement_time) AS settlement_time
           FROM ledger_postings lp STRAIGHT_JOIN ledger_txns lt ON lt.txn_id = lp.txn_id
-          ${whereAll([sql<SqlBool>`lp.account_id = ${accountId}`, ...idCursor, ...residual])}
+          ${whereAll([sql<SqlBool>`lp.account_id = ${accountId}`, ...idRange(sql`lp.txn_id`), ...idCursor, ...residual])}
           GROUP BY lp.txn_id ${orderById(sql`lp.txn_id`, dir)} LIMIT ${limit}`),
         distinct: true,
       };
@@ -522,7 +579,7 @@ function txnBranches(q: TxnExplorerQuery, page: KeysetPage | null, limit: number
       for (const uuid of q.players ?? []) {
         for (const column of [sql`lt.initiator_uuid_bin`, sql`lt.authorizer_uuid_bin`]) {
           branches.push(sql`SELECT lt.txn_id, lt.settlement_time FROM ledger_txns lt
-            ${whereAll([sql<SqlBool>`${column} = ${uuidToBin(uuid)}`, ...idCursor, ...residual])}
+            ${whereAll([sql<SqlBool>`${column} = ${uuidToBin(uuid)}`, ...idRange(timeKeys.id), ...idCursor, ...residual])}
             ${orderById(timeKeys.id, dir)} LIMIT ${limit}`);
         }
       }
@@ -793,7 +850,6 @@ export async function countTxnsByPlugin(plugins: readonly (string | null)[], sin
   return new Map(r.rows.map((row) => [row.plugin_system, Number(row.c)]));
 }
 
-
 /** Minimal resource identifiers for authorization before loading transaction details. */
 export async function findTransactionAccountIds(txnId: number): Promise<number[]> {
   const result = await sql<{ account_id: number }>`
@@ -817,38 +873,6 @@ export async function findTransaction(txnId: number): Promise<ExplorerTxnRow | n
   return row ? toExplorerTxnRow(row) : null;
 }
 
-/** Mirrors LedgerExplorerMapper.findPostingsByTxnId (line 177-181). */
-export async function findPostingsByTxnId(txnId: number): Promise<ExplorerPostingRow[]> {
-  const result = await sql<{
-    posting_id: number;
-    txn_id: number;
-    account_id: number;
-    display_name: string | null;
-    owner_name: string | null;
-    owner_uuid_bin: Buffer | null;
-    amount: string;
-    memo: string | null;
-  }>`
-    SELECT lp.posting_id, lp.txn_id, lp.account_id, a.display_name,
-           fp.current_name AS owner_name, a.owner_uuid_bin, lp.amount, lp.memo
-    FROM ledger_postings lp
-    LEFT JOIN accounts a ON a.account_id = lp.account_id
-    LEFT JOIN economy_players fp ON fp.player_uuid_bin = a.owner_uuid_bin
-    WHERE lp.txn_id = ${txnId}
-    ORDER BY lp.posting_id
-  `.execute(db);
-  return result.rows.map((r) => ({
-    posting_id: r.posting_id,
-    txn_id: r.txn_id,
-    account_id: r.account_id,
-    display_name: r.display_name,
-    owner_name: r.owner_name,
-    owner_uuid: r.owner_uuid_bin ? binToUuid(r.owner_uuid_bin) : null,
-    amount: r.amount,
-    memo: r.memo,
-  }));
-}
-
 // ── Economy stats ─────────────────────────────────────────────────────────
 
 export interface EconomyStats {
@@ -859,43 +883,6 @@ export interface EconomyStats {
   totalTransactions: number;
   byType: BalanceByTypeRow[];
   topAccounts: TopAccountRow[];
-}
-
-/** Every transaction ever (the economy overview's headline; it caches the result). */
-async function countAllTransactions(): Promise<number> {
-  const result = await sql<{ c: string | number }>`SELECT COUNT(*) AS c FROM ledger_txns`.execute(db);
-  return Number(result.rows[0]?.c ?? 0);
-}
-
-export async function getEconomyStats(): Promise<EconomyStats> {
-  const [active, archived, supply, personal, txnTotal, byType, top] = await Promise.all([
-    countActiveAccounts(),
-    countArchivedAccounts(),
-    getTotalSupply(),
-    getPersonalSupply(),
-    countAllTransactions(),
-    getBalanceByType(),
-    getTopAccounts(10),
-  ]);
-  return {
-    totalAccounts: active,
-    archivedAccounts: archived,
-    totalSupply: supply,
-    personalSupply: personal,
-    totalTransactions: txnTotal,
-    byType,
-    topAccounts: top,
-  };
-}
-
-export async function countActiveAccounts(): Promise<number> {
-  const r = await sql<{ c: string | number }>`SELECT COUNT(*) AS c FROM accounts WHERE is_archived = 0`.execute(db);
-  return Number(r.rows[0]?.c ?? 0);
-}
-
-export async function countArchivedAccounts(): Promise<number> {
-  const r = await sql<{ c: string | number }>`SELECT COUNT(*) AS c FROM accounts WHERE is_archived = 1`.execute(db);
-  return Number(r.rows[0]?.c ?? 0);
 }
 
 export async function getTotalSupply(): Promise<string> {
@@ -963,7 +950,6 @@ export async function getTopAccounts(limit: number): Promise<TopAccountRow[]> {
 }
 
 // ── Internal builders + row converters ────────────────────────────────────
-
 
 interface RawAccountRow {
   account_id: number;

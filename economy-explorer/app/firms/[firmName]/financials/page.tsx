@@ -20,6 +20,7 @@ import { FirmHeader, loadFirm } from '../shared';
 import { exportHrefs } from '@/lib/export/href';
 import { firmTxnsExportTable } from '@/lib/tables/accountTxns';
 import { parseTableState } from '@/lib/tables/core';
+import { decodeParam } from '@/lib/util/decodeParam';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ params }: { params: Params }) {
   const { firmName } = await params;
-  const name = decodeURIComponent(firmName);
+  const name = decodeParam(firmName);
   return buildMetadata({ title: `${name} financials`, description: `Revenue, costs and monthly statements for ${name}.`, path: `/firms/${encodeURIComponent(name)}/financials` });
 }
 
@@ -48,7 +49,7 @@ export default async function FirmFinancialsPage({ params, searchParams }: { par
     return <>
       <FirmHeader loaded={loaded} tab="financials" />
       <AccessGate kind={loaded.viewer.anon ? 'login' : 'request'} title="Financials are private to the firm"
-        description={<p>Revenue, costs, payroll and statements for {loaded.firm.display_name} are visible to the people who run its money. Its balances and 30-day totals are public on the overview.</p>}
+        description={<p>Revenue, costs, payments to staff and statements for {loaded.firm.display_name} are visible to the people who run its money. Its balances and 30-day totals are public on the overview.</p>}
         grants={['The firm’s proprietor', 'An employee whose role has the Financial or Admin permission', 'Staff with permission to read every firm’s financials']}
         action={loaded.viewer.anon ? <LoginButton returnTo={`${base}/financials`} label="Log in" /> : <Link href={base} className="btn">Back to overview</Link>} />
     </>;
@@ -86,7 +87,7 @@ export default async function FirmFinancialsPage({ params, searchParams }: { par
     </Section>
 
     <div className="entity-pair">
-      <Section title="Payroll" description={`Paid to current staff, ${range.label.toLowerCase()} (by whole months)`} divider>
+      <Section title="Payments to staff" description={`Every payment from the firm to a current staff member's personal account, ${range.label.toLowerCase()} (by whole months): wages, refunds and purchases alike. Staff outside the firm's 200 largest counterparties are not listed.`} divider>
         <CoverageNote coverage={fin.payrollCoverage} />
         <Payroll rows={fin.payroll} />
       </Section>
@@ -112,9 +113,9 @@ function Payroll({ rows }: { rows: FirmFinancials['payroll'] }) {
   const columns: Column<FirmFinancials['payroll'][number]>[] = [
     { key: 'who', header: 'Employee', cell: (p) => <Player name={p.name} uuid={p.uuid} /> },
     { key: 'role', header: 'Role', secondary: true, cell: (p) => p.role },
-    { key: 'paid', header: 'Paid', numeric: true, cell: (p) => <Money value={p.amount} /> },
+    { key: 'paid', header: 'Received', numeric: true, cell: (p) => <Money value={p.amount} /> },
   ];
-  return <DataTable id="firm-payroll" label="Payroll" columns={columns} rows={rows} rowKey={(p) => p.uuid} density="compact"
+  return <DataTable id="firm-payroll" label="Payments to staff" columns={columns} rows={rows} rowKey={(p) => p.uuid} density="compact"
     empty={<p className="dt-empty-text">No payments to current staff in this range.</p>} />;
 }
 

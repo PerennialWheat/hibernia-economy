@@ -2,6 +2,8 @@ package io.paradaux.treasuryapi.commands;
 
 import com.google.inject.Inject;
 import com.google.inject.Singleton;
+import io.paradaux.hibernia.framework.exceptions.ConflictException;
+import io.paradaux.hibernia.framework.exceptions.NoPermissionException;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasuryapi.model.economy.ApiKey;
@@ -39,7 +41,7 @@ public class GovernmentKeyHandler {
     }
 
     public void doList(ServerPlayer sender) {
-        List<ApiKey> keys = apiKeyService.listKeys(sender.getUUID(), KeyType.GOVERNMENT);
+        List<ApiKey> keys = apiKeyService.listGovernmentKeys(sender.getUUID());
         if (keys.isEmpty()) {
             message.send(sender, "treasuryapi.government.list.empty");
             return;
@@ -67,20 +69,22 @@ public class GovernmentKeyHandler {
             message.send(sender, "treasuryapi.government.reissue.not-found");
             return;
         }
-        if (!key.getOwnerUuid().equals(sender.getUUID())) {
+        // The service decides who may rotate the key and rejects a revoked one
+        // (ADT-110); a refusal is reported with a key-specific message.
+        ApiKey updated;
+        try {
+            updated = apiKeyService.reissueKey(keyId, sender.getUUID());
+        } catch (NoPermissionException e) {
+            // A refusal for the key's owner comes from the account checks and carries
+            // its own message; only a non-owner is told the key is not theirs.
+            if (sender.getUUID().equals(key.getOwnerUuid())) throw e;
             message.send(sender, "treasuryapi.government.reissue.no-access");
             return;
-        }
-        // Revocation is terminal (ADT-110); the service rejects reissue of a
-        // revoked key. Pre-check so the owner gets a clear message rather than an
-        // error from the thrown exception.
-        if (key.isRevoked()) {
+        } catch (ConflictException e) {
+            if (!key.isRevoked()) throw e;
             message.send(sender, "treasuryapi.government.reissue.revoked");
             return;
         }
-        // The service re-checks ownership as the authoritative boundary (pa/0005);
-        // these handler branches are the fast path for a clear, key-specific message.
-        ApiKey updated = apiKeyService.reissueKey(keyId, sender.getUUID());
         message.send(
                 sender,
                 "treasuryapi.government.reissue.success",
@@ -96,11 +100,14 @@ public class GovernmentKeyHandler {
             message.send(sender, "treasuryapi.government.revoke.not-found");
             return;
         }
-        if (!key.getOwnerUuid().equals(sender.getUUID())) {
+        // The service decides who may revoke (owner or a current authorizer of the account)
+        // and is the authoritative check; a refusal is reported with the same message.
+        try {
+            apiKeyService.revokeKey(keyId, sender.getUUID());
+        } catch (NoPermissionException e) {
             message.send(sender, "treasuryapi.government.revoke.no-access");
             return;
         }
-        apiKeyService.revokeKey(keyId, sender.getUUID());
         message.send(sender, "treasuryapi.government.revoke.success", "keyId", String.valueOf(keyId));
     }
 

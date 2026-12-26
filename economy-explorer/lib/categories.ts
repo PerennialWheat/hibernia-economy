@@ -58,6 +58,7 @@ const PLAYERS: readonly AccountType[] = ['PERSONAL', 'BUSINESS'];
 /** Keys are lower case; lookups are case-insensitive like the ledger's collation. */
 export const PLUGIN_CATEGORIES: Readonly<Record<string, Rule>> = {
   'treasury-salary': 'wages',
+  elements: 'transfers',
   chestshop: { in: 'shop_sales', out: 'shop_purchases' },
   realty: 'property',
   'realty-auction': { in: 'auction_proceeds', out: 'property' },

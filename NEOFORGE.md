@@ -132,6 +132,10 @@ files cannot authorize a sweep. Deploy Elements Economy and Vault together with 
 
 ## Database clocks
 
+Explorer integration checks use UTC for both Node and MariaDB. Mixed offsets can shift
+statement, rollup and reporting windows. Prefer UTC across Explorer, the database and JVMs
+for a new installation. Review existing timestamp conventions before changing a live system.
+
 Set the same JVM time zone for all economy and REST processes that share a database.
 Pooled connections align SQL time to the current JVM offset on checkout, including after
 daylight saving transitions. Realty also aligns explicit `connectionTimeZone=LOCAL` URLs.
@@ -148,7 +152,8 @@ This fork and Paper share the economy migrations through V67. NeoForge databases
 use V68 for multi-offer shops and V69 for Elements server accounts. Keep their filenames
 and checksums intact. The incoming Paper migrations V68 (Wrapped), V69 (name claims)
 and V70 (Explorer link username) are V70, V71 and V72 here, in that order. V73 is reserved
-for NeoForge market delivery.
+for NeoForge market delivery. Paper V71 (ledger append-only guard) and V72 (tax side
+table) are V74 and V75 on NeoForge. Both flags start disabled.
 
 For each subsequent merge, compare incoming SQL by filename and content against the
 last merged upstream revision. Assign the next free consecutive fork version to each

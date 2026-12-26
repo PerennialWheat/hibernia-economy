@@ -165,6 +165,29 @@ public class LedgerServiceImpl implements LedgerService {
         return transferInternal(req, false);
     }
 
+    /** Width of {@code ledger_txn_tax.bracket_key}. */
+    private static final int MAX_BRACKET_KEY_LENGTH = 255;
+
+    @Override
+    @Transactional
+    public TransferResult transferTaxChecked(TransferRequest req, String taxKind, @Nullable String bracketKey) {
+        TransferResult result = transferInternal(req, false);
+        if (result.created()) {
+            String key = bracketKey;
+            if (key != null && key.length() > MAX_BRACKET_KEY_LENGTH) {
+                log.warn("Bracket key of txn={} is {} characters; recording none", result.txnId(), key.length());
+                key = null;
+            }
+            try {
+                ledgerMapper.insertTxnTax(result.txnId(), taxKind, key);
+            } catch (RuntimeException e) {
+                // The tax itself has moved money and must stand: a missing side row is filled by the backfill.
+                log.error("Could not record the tax kind of txn={} kind={}", result.txnId(), taxKind, e);
+            }
+        }
+        return result;
+    }
+
     private TransferResult transferInternal(TransferRequest req, boolean bypassAuthorization) {
         Objects.requireNonNull(req, "transfer request");
         Money.requirePositive(req.amount(), "amount > 0");
@@ -304,6 +327,13 @@ public class LedgerServiceImpl implements LedgerService {
         return false;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Trusted-caller contract: this does not check that either account exists, nor their
+     * {@code requires_authorization} or archive state. The caller decides which accounts may
+     * be swept.
+     */
     @Override
     @Transactional
     public java.util.OptionalLong sweepAll(
@@ -495,9 +525,23 @@ public class LedgerServiceImpl implements LedgerService {
 
     // ---- Transaction history ----
 
+    /** Last history page that is served, matching the in-game command's page limit. */
+    static final int MAX_HISTORY_PAGE = 10_000;
+
+    /** History page size used by the in-game commands. */
+    static final int HISTORY_PAGE_SIZE = 10;
+
+    /** Largest page size a history read honours. */
+    static final int MAX_HISTORY_LIMIT = 100;
+
+    /** Largest offset a history read honours; deeper requests return this page. */
+    static final int MAX_HISTORY_OFFSET = (MAX_HISTORY_PAGE - 1) * HISTORY_PAGE_SIZE;
+
     @Override
     @Transactional
     public Page<TransactionEntry> getTransactionHistory(int accountId, int offset, int limit) {
+        offset = Math.min(offset, MAX_HISTORY_OFFSET);
+        limit = Math.min(limit, MAX_HISTORY_LIMIT);
         List<TransactionEntry> items = ledgerMapper.findTransactionsByAccount(accountId, limit, offset);
         int total = ledgerMapper.countTransactionsByAccount(accountId);
         return new Page<>(items, total, offset, limit);
@@ -509,7 +553,9 @@ public class LedgerServiceImpl implements LedgerService {
         if (accountIds == null || accountIds.isEmpty()) {
             return new Page<>(List.of(), 0, offset, limit);
         }
-        List<Integer> ids = new ArrayList<>(accountIds);
+        offset = Math.min(offset, MAX_HISTORY_OFFSET);
+        limit = Math.min(limit, MAX_HISTORY_LIMIT);
+        List<Integer> ids = new ArrayList<>(new java.util.LinkedHashSet<>(accountIds));
         List<TransactionEntry> items = ledgerMapper.findTransactionsByAccounts(ids, limit, offset);
         int total = ledgerMapper.countTransactionsByAccounts(ids);
         return new Page<>(items, total, offset, limit);

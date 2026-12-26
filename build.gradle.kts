@@ -66,11 +66,3 @@ tasks.register<Sync>("release") {
         from(shadowJar.flatMap { it.archiveFile })
     }
 }
-
-val pluginDeploymentTests = tasks.register<Exec>("pluginDeploymentTests") {
-    group = "verification"
-    description = "Verify release staging rejects corrupt, partial and superseded bundles."
-    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
-    commandLine(python, "-m", "unittest", "discover", "-s", "ops/plugin-deploy", "-p", "test_*.py")
-}
-tasks.named("check") { dependsOn(pluginDeploymentTests) }

@@ -4,6 +4,7 @@ import static io.paradaux.treasuryrestapi.service.DirectDebitApi.*;
 
 import io.paradaux.treasuryrestapi.dto.TransferRequest;
 import io.paradaux.treasuryrestapi.mapper.AccountMapper;
+import io.paradaux.treasuryrestapi.security.KeyType;
 import io.paradaux.treasuryrestapi.security.VerifiedToken;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,7 +37,7 @@ public class DepartmentService {
 
     private long department(VerifiedToken token) {
         flags.requireEnabled("treasury.government_api_keys");
-        if (!"GOVERNMENT".equals(token.keyType()) || token.accountId() == null) throw forbidden();
+        if (token.keyType() != KeyType.GOVERNMENT || token.accountId() == null) throw forbidden();
         validateAccount(token.accountId());
         return token.accountId();
     }
@@ -173,11 +174,27 @@ public class DepartmentService {
     public Map<String, Object> report(VerifiedToken token, LocalDate from, LocalDate until) {
         if (!until.isAfter(from) || until.isAfter(from.plusDays(366))) throw invalid();
         long account = department(token);
-        return db.queryForMap("""
+        // ledger_postings has no time column, so the settlement window is first turned into
+        // a txn_id range with two index-only probes of idx_ledger_settle_time. The range is
+        // widened by a day each side: settlement_time is written at insert time, so txn ids
+        // settle out of order only by seconds. The settlement_time predicate below keeps the
+        // result exact for everything inside the range.
+        Long first = firstTxnAtOrAfter(from.minusDays(1));
+        Long after = first == null ? Long.valueOf(0) : firstTxnAtOrAfter(until.plusDays(1)); // no txns: empty range
+        return db.queryForMap(
+                """
                 SELECT COALESCE(SUM(GREATEST(p.amount,0)),0) AS revenue,
                     COALESCE(SUM(GREATEST(-p.amount,0)),0) AS expenditure,COALESCE(SUM(p.amount),0) AS net
                 FROM ledger_postings p JOIN ledger_txns t ON t.txn_id=p.txn_id
-                WHERE p.account_id=? AND t.settlement_time>=? AND t.settlement_time<?
-                """, account, from, until);
+                WHERE p.account_id=? AND p.txn_id>=? AND p.txn_id<? AND t.settlement_time>=? AND t.settlement_time<?
+                """, account, first == null ? 0L : first, after == null ? Long.MAX_VALUE : after, from, until);
+    }
+
+    private Long firstTxnAtOrAfter(LocalDate day) {
+        var ids = db.queryForList(
+                "SELECT txn_id FROM ledger_txns WHERE settlement_time>=? ORDER BY settlement_time,txn_id LIMIT 1",
+                Long.class,
+                day);
+        return ids.isEmpty() ? null : ids.getFirst();
     }
 }

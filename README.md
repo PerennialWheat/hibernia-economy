@@ -66,8 +66,9 @@ each other's database.
 ```
 
 > \* The explorer never writes the ledger/balances/accounts, but it is not
-> strictly read-only over the whole DB — it writes a few control tables
-> (webhooks, key revocation, rate-limit overrides) directly today. See
+> strictly read-only over the whole DB — it writes its own `explorer_*` tables and
+> the `feature_flags` rows directly. Webhooks, key revocation and rate-limit
+> overrides go through the REST admin API. See
 > [`wiki/architecture.md`](wiki/architecture.md#the-read-side).
 
 The public APIs live in dedicated `*-api` subprojects (`treasury-api`,
@@ -85,7 +86,7 @@ internals.
 | **`treasury-api-plugin/`** | Paper plugin | Issues and manages **JWT API keys** that authenticate callers of the REST API. (Not the same as the `treasury-api` jar.) |
 | **`treasury-rest-api/`** | Spring Boot service | A REST/HTTP surface over the ledger for tooling and integrations, with API-key auth and rate limiting. Ships as a Docker image. |
 | **`economy-flyway/`** | Flyway migrations | The **authoritative shared database schema**. All schema changes are versioned migrations here; Treasury bundles and applies them before economy startup. |
-| **`common/`** | Library jar | Framework-free shared kernel used by the MariaDB-writing modules: `UuidBin` (UUID↔BINARY(16)), `JwtKeys` (the single source of the mint/verify HMAC key derivation), `DataSourceProvider`, `BalanceTaxBrackets`. |
+| **`common/`** | Library jar | Framework-free shared kernel used by the MariaDB-writing modules: `UuidBin` and its MyBatis `UuidBinaryTypeHandler` (UUID↔BINARY(16)), `Http.client()` (the HTTP client factory; always sets a connect timeout), `JwtKeys` (the single source of the mint/verify HMAC key derivation), `DataSourceProvider`, `BalanceTaxBrackets`. |
 | **`chestshop/`** | Paper plugin (fork, legacy) | Upstream sign-based ChestShop fork, **not built in the NeoForge port** (excluded in `settings.gradle.kts`). On NeoForge, Elements: Economy + Elements: Vault replace it; Treasury's `elements` / `find` packages integrate them. |
 | **`treasury/` (Elements bridge)** | NeoForge integration | Binds the Elements currency backend, sale settlement handler, shop registry mirror, `/find` chest menus, visibility/hologram/preview toggles, server-shop account routing and the WorldGuard companion. |
 | **`economy-explorer/`** | Next.js app | The public, read-side web explorer (balances, prices, money flow) **and** the player/admin documentation site served at `/docs`. |

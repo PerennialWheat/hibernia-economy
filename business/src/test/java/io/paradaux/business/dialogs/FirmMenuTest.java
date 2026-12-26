@@ -56,7 +56,36 @@ class FirmMenuTest {
         verify(player, never()).performCommand(anyString());
         assertThat(menu.money(flow).inputs().getFirst().options())
                 .extracting(o -> o.id())
-                .containsExactly("PAY_INTO");
+                .containsExactly("DEPOSIT", "PAY_INTO");
+    }
+
+    @Test
+    void depositFollowsThePayPermissionRatherThanTheFinancePermission() {
+        when(player.hasPermission("business.pay")).thenReturn(false);
+        assertThat(menu.money(flow).inputs().getFirst().options())
+                .extracting(o -> o.id())
+                .doesNotContain("DEPOSIT", "PAY_INTO")
+                .contains("WITHDRAW");
+        assertThatThrownBy(() -> menu.submit("DEPOSIT", "", null, "10", null, state, flow))
+                .isInstanceOf(NoPermissionException.class);
+        verify(player, never()).performCommand(anyString());
+    }
+
+    @Test
+    void commandRejectedByTheParser_isReportedAsInvalidInputAndTheSessionIsConsumed() {
+        doThrow(new org.bukkit.command.CommandException("Unhandled exception executing command"))
+                .when(player)
+                .performCommand(anyString());
+
+        assertThatThrownBy(() -> menu.submit("HIRE", "Alex", null, null, null, state, flow))
+                .isInstanceOf(BadCommandException.class)
+                .hasMessage("business.menu.invalid");
+
+        verify(player, times(1)).performCommand("firm hire 42 Alex");
+        verify(flow, times(1)).close();
+        // The session is spent: a repeated callback does not run the command again.
+        menu.submit("HIRE", "Alex", null, null, null, state, flow);
+        verify(player, times(1)).performCommand(anyString());
     }
 
     @Test

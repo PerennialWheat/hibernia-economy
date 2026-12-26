@@ -128,7 +128,7 @@ section list on the left (a menu at the top on a phone):
 - **Transactions**: your full history, newest first. Filter by category,
   direction, counterparty, amount, account, memo text and date. Add an
   **Account** filter to include accounts shared with you. Category,
-  counterparty and memo filters search 31 days at a time, and **Older** keeps
+  counterparty, memo, direction and amount filters search 31 days at a time, and **Older** keeps
   searching further back. **Export** downloads every matching row as CSV or JSON.
 - **Direct debits**: your payment agreements and the requests still waiting for
   your answer (see [Direct debits](/docs/guides/direct-debits)). This section is
@@ -150,7 +150,9 @@ between you and a firm, such as wages or an owner's draw, does count.
 Charts and statements are built from daily summaries that update every few
 minutes, shown as "Updated 14:05". Right after an Explorer release, older history
 is prepared in the background, newest first. Until it is ready, those sections
-say how far back they are covered.
+say how far back they are covered. Statement balances are the balance as of that
+same update, so a payment made since then appears in the next one and never
+changes a past month.
 
 > [!TIP]
 > Linking identifies your own data. Authorized investigators and administrators
@@ -176,8 +178,8 @@ the accounts directory, and the transaction and sales lists for staff) download 
 or JSON, and can fetch **all results**: every row your current search and filters
 select, not just the page on screen. A download stops at
 100,000 rows; the last line of the file says so when that happens, so narrow
-the filters to get the rest. You can start 10 exports a minute, and each export
-is recorded in the access log.
+the filters to get the rest. You can start 10 exports a minute and have 2 running at once; a third
+starts once one of them has finished. Each export is recorded in the access log.
 
 ## Changing the look
 
@@ -340,7 +342,7 @@ A firm's page shows its proprietor, staff count, headquarters, its accounts and
 their balances, 30 days of money in and out across those accounts (moves between
 the firm's own accounts are left out) and the items its shops sell most.
 **Members** lists staff and roles, for the firm's own people. **Financials**
-shows revenue and costs by category, payroll, shop performance by item and a
+shows revenue and costs by category, payments to staff (every payment from the firm to a current staff member, not only wages), shop performance by item and a
 printable monthly statement with CSV export, for the people who run the firm's
 money.
 
@@ -349,7 +351,10 @@ money.
 **Market** opens with a search box, this week's price movers, the most traded
 items and the newest shops. **Items** lists everything traded in the last 30 days
 with its average price, trades and volume; search by name and filter or sort by
-any of them. Average prices come from real trades, not shop quotes.
+any of them. Average prices come from real trades, not shop quotes. The rising and falling
+lists on the market overview compare what customers paid (purchases) this week
+against last week, so a change in how many people sell to a shop does not read as
+a price move.
 
 An item's page shows daily price candles, trades per day, the average price
 shops charge and pay with the spread between them, and where to buy or sell it

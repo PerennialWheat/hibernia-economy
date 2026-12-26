@@ -94,7 +94,8 @@ public class StockCounterServiceImpl implements StockCounterService {
                                 PRICE_LINE_WITH_COUNT, quantity, wildcardCount(pattern, container.getInventory())));
             return;
         }
-        ItemStack itemTradedByShop = determineItemTradedByShop(pattern);
+        ItemStack itemTradedByShop =
+                event.getPendingItem() != null ? event.getPendingItem() : determineItemTradedByShop(pattern);
         if (itemTradedByShop != null) {
             Container container = shopBlockService.findConnectedContainer(event.getSign());
             if (container != null) {
@@ -105,7 +106,7 @@ public class StockCounterServiceImpl implements StockCounterService {
         }
     }
 
-    // Invoked directly by TransactionService#process (was a @HIGH Transaction listener).
+    // Invoked directly by TransactionService#submit (was a @HIGH Transaction listener).
     @Override
     public void onTransaction(final Transaction event) {
         String quantityLine = SignService.getQuantityLine(event.getSign());

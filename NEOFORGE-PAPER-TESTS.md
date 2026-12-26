@@ -6,6 +6,22 @@ platform dependency or replacement that still needs coverage. A listed test is n
 Use the module and filename to locate each fixture under src/test/java. Keep upstream test changes
 when merging and apply the same assertions to the NeoForge adapter where the behavior still exists.
 
+## Upstream 87eff964
+
+Both modules run the new command gate tables and permission defaults tests. They read the
+retained Paper descriptors with the framework YAML loader. Treasury also checks its actual
+NeoForge default grants and classifies the Elements aliases and Wrapped pagination.
+The previous inventory below describes the batch one baseline. This merge adds five
+excluded Paper fixtures, bringing the count to 68.
+
+| Fixture | Remaining platform work |
+|---|---|
+| Business CommandActorTest | Replace Bukkit actor, player and offline account fixtures. |
+| Business FirmInfoCommandTest | Render missing proprietor and nullable archive state through a NeoForge source. |
+| Business SalesCommandsBoundsTest | Exercise the new page and summary caps with a player command source. |
+| Treasury FirstPlayerJoinEventTest | Simulate a NeoForge login and scheduler failure. |
+| Treasury SalaryTaskTest | Supply NeoForge online players and a framework scheduler. |
+
 ## treasury
 
 | Fixture | Review and disposition |

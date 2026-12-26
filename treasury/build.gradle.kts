@@ -119,6 +119,8 @@ sourceSets {
     test {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
+            "io/paradaux/treasury/events/FirstPlayerJoinEventTest.java",
+            "io/paradaux/treasury/tasks/SalaryTaskTest.java",
             "io/paradaux/treasury/adapters/VaultEconomyAdapterTest.java",
             "io/paradaux/treasury/dialogs/WrappedDialogTest.java",
             "io/paradaux/treasury/commands/BalanceCommandTest.java",

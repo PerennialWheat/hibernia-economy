@@ -176,7 +176,9 @@ Both scripts run locally the same way, e.g.
 `node economy-flyway/scripts/check-migrations.mjs origin/main` and
 `DB_PORT=3306 DB_PASSWORD=… economy-flyway/scripts/upgrade-test.sh origin/main`
 (it drops and recreates `DB_NAME`, default `economy_upgrade`, and drops
-`<DB_NAME>_dirty` and `<DB_NAME>_seed`).
+`<DB_NAME>_dirty` and `<DB_NAME>_seed`). It refuses a `DB_HOST` that is not
+loopback and any name without an `it`, `test`, `upgrade` or `scratch` word
+(`ops/integration/disposable-db.sh`), so the Explorer's `DB_NAME=economy` cannot reach it.
 
 The pre-cutover `main` migration tree at `36d7d90` is a pinned exception:
 production's release baseline is **V15**, although that tree contains pending
@@ -212,7 +214,8 @@ build both production images. `ci.yml` continues to run `check` on everything.
   together (`.github/dependabot.yml`).
 - JVM jobs share [`.github/actions/setup-jvm`](../.github/actions/setup-jvm/action.yml)
   after `actions/checkout`: wrapper validation, Temurin 25, `setup-gradle`.
-  Invoke the wrapper as `sh ./gradlew` — it is committed without the exec bit.
+  Invoke the wrapper as `sh ./gradlew`; the committed file is executable, and `sh`
+  also works on a checkout that loses the mode.
 - Every job has a `timeout-minutes`, and permissions are least-privilege: the
   workflow default is `contents: read`, and jobs that write (checks, PR comments,
   releases) ask for it themselves.
@@ -256,6 +259,15 @@ fails to enable, it puts the previous jars back (migrations stay applied). Each
 deploy shows up as a GitHub deployment to the `democracycraft-dev` environment.
 The agent also restarts the server if it crashes.
 
+The agent validates `manifest.json` before it touches a file (a 40-hex commit, plain
+`.jar` names, a version and a SHA-256 for every jar), downloads only the jars it lists,
+and checks each against its SHA-256 before installing. The migration build runs with a
+minimal environment (no staging secrets). Jars are copied to `plugins/.incoming/` and
+renamed into place; if installing fails the build is marked failed and the previous jars
+are restored and started with the same health check. `refresh-staging.py` stops if the
+economy schema holds a table that is in neither its `COPIED_TABLES` nor `CLEARED_TABLES`
+set, so a new table is reviewed before it is copied to staging.
+
 - Console and agent logs: `journalctl -u hibernia-dev-server -f`
 - `node ~/democracycraft-clone/dev-deploy/agent.mjs ctl status | console <cmd> | deploy | pause | resume`
 - Pause before running `clone.sh`, then `ctl deploy` after resuming to put the
@@ -267,14 +279,13 @@ The agent also restarts the server if it crashes.
 
 The development `treasury-rest-api` and `economy-explorer` in the cluster use
 the same sandbox database, so the dev API, explorer and server all see the same
-data. `start-local.sh` relays the database to srv3's `cilium_host` address,
-`10.0.1.37:33306` (pods only), which the gitops development overlays use
-directly (a selectorless Service would need an EndpointSlice, and Argo CD
-excludes those from sync). The `economy-dev-server` Secret holds the
-`economy_dev` login, the dev server plugin's JWT secret and the explorer's
-admin token.
+data. `start-local.sh` relays the database to the node's pod-network address
+(reachable from pods only), which the deployment repository's development
+overlays use directly (a selectorless Service would need an EndpointSlice, and
+Argo CD excludes those from sync). A cluster Secret holds the dev database
+login, the dev server plugin's JWT secret and the explorer's admin token.
 [`setup-cluster-secret.sh`](../ops/dev-server/setup-cluster-secret.sh) creates
-or refreshes that Secret; run it on srv3 when the token nears expiry (180
+or refreshes that Secret; run it on the dev node when the token nears expiry (180
 days) or the dev server's secrets change.
 
 ## Select a development deployment

@@ -88,6 +88,14 @@ public interface LedgerMapper {
         return row.getId();
     }
 
+    /** Records the tax classification of a txn; settlement_time is copied from the txn row. */
+    @Insert("""
+      INSERT INTO ledger_txn_tax (txn_id, tax_kind, bracket_key, settlement_time)
+      SELECT txn_id, #{taxKind}, #{bracketKey,jdbcType=VARCHAR}, settlement_time FROM ledger_txns WHERE txn_id = #{txnId}
+      """)
+    int insertTxnTax(
+            @Param("txnId") long txnId, @Param("taxKind") String taxKind, @Param("bracketKey") String bracketKey);
+
     @Insert(
             "INSERT INTO ledger_postings(txn_id, account_id, amount, memo) VALUES(#{txnId}, #{accountId}, #{amount}, #{memo})")
     int insertPosting(LedgerPosting posting);
@@ -152,19 +160,40 @@ public interface LedgerMapper {
       SELECT p.posting_id, p.txn_id, p.account_id, p.amount, p.memo,
              t.settlement_time, t.message, t.initiator_uuid_bin,
              t.authorizer_uuid_bin, t.plugin_system
-        FROM ledger_postings p
-        JOIN ledger_txns t ON p.txn_id = t.txn_id
-       WHERE p.account_id IN
-       <foreach item='id' collection='ids' open='(' separator=',' close=')'>#{id}</foreach>
-       -- posting_id (PK, auto-increment) is globally monotonic, so DESC merges the
-       -- accounts in reverse-chronological order served by idx_postings_account.
+        FROM (
+          SELECT u.posting_id
+            FROM (
+              <foreach item='id' collection='ids' separator=' UNION ALL '>
+              (SELECT posting_id FROM ledger_postings
+                WHERE account_id = #{id}
+                ORDER BY posting_id DESC
+                LIMIT #{bound})
+              </foreach>
+            ) u
+           -- posting_id (PK, auto-increment) is globally monotonic, so DESC merges the
+           -- accounts in reverse-chronological order. Each account contributes at most
+           -- offset + limit ids from idx_postings_account (account_id, posting_id); the
+           -- page rows alone are then joined to the postings and ledger_txns.
+           ORDER BY u.posting_id DESC
+           LIMIT #{limit} OFFSET #{offset}
+        ) pg
+        JOIN ledger_postings p ON p.posting_id = pg.posting_id
+        JOIN ledger_txns t ON t.txn_id = p.txn_id
        ORDER BY p.posting_id DESC
-       LIMIT #{limit} OFFSET #{offset}
       </script>
       """)
     @ResultMap("txnEntryMap")
-    List<TransactionEntry> findTransactionsByAccounts(
-            @Param("ids") List<Integer> ids, @Param("limit") int limit, @Param("offset") int offset);
+    List<TransactionEntry> findTransactionsByAccountsBounded(
+            @Param("ids") List<Integer> ids,
+            @Param("limit") int limit,
+            @Param("offset") int offset,
+            @Param("bound") int bound);
+
+    /** Merged history page; each account contributes at most {@code offset + limit} ids. */
+    default List<TransactionEntry> findTransactionsByAccounts(List<Integer> ids, int limit, int offset) {
+        int bound = (int) Math.min((long) offset + limit, Integer.MAX_VALUE);
+        return findTransactionsByAccountsBounded(ids, limit, offset, bound);
+    }
 
     @Select("""
       <script>

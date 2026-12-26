@@ -24,7 +24,6 @@ import { getMeOverview, meGate, myAccounts, subjectOf } from '@/lib/services/me'
 import { exportMyTransactionsBatch, getMyTransactions } from '@/lib/services/meTransactions';
 import { getStatement, getStatementIndex } from '@/lib/services/meStatements';
 import { getMyTaxes } from '@/lib/services/meTaxes';
-import { getMyFirms } from '@/lib/services/meFirms';
 import { getMyMarket } from '@/lib/services/meMarket';
 import { addMonths, monthFirstDay, monthOf } from '@/lib/services/meFlows';
 import { parseTableState } from '@/lib/tables/core';
@@ -339,6 +338,33 @@ d('/me/transactions', () => {
     expect(acme.rows.length).toBeGreaterThanOrEqual(3);
   });
 
+  it('searches amount and direction filters one window at a time, reaching the same rows as the full history', async () => {
+    const all = await getMyTransactions(alice, ALICE, state('limit=100'));
+    const cases: [string, (r: (typeof all.rows)[number]) => boolean][] = [
+      ['f=amount:gte:60', (r) => Math.abs(Number(r.amount)) >= 60],
+      ['f=direction:in:out', (r) => Number(r.amount) < 0],
+      ['f=direction:in:in&f=amount:gte:60', (r) => Number(r.amount) >= 60],
+      ['f=amount:gte:99999', () => false],
+    ];
+    for (const [qs, keep] of cases) {
+      const first = await getMyTransactions(alice, ALICE, state(`limit=2&${qs}`));
+      expect(first.window, qs).not.toBeNull();
+      const seen: number[] = [];
+      let page = first;
+      for (let i = 0; i < 200; i++) {
+        seen.push(...page.rows.map((r) => r.postingId));
+        if (!page.nextCursor) break;
+        page = await getMyTransactions(alice, ALICE, state(`limit=2&${qs}&cursor=${page.nextCursor}`));
+      }
+      expect(page.nextCursor, qs).toBeNull();
+      expect(seen, qs).toEqual(all.rows.filter(keep).map((r) => r.postingId));
+    }
+    // A filter that matches nothing still ends the page with a cursor into older history.
+    const none = await getMyTransactions(alice, ALICE, state('f=amount:gte:99999'));
+    expect(none.rows).toEqual([]);
+    expect(none.window).not.toBeNull();
+  });
+
   it('export batches step past empty search windows and end with the history', async () => {
     const first = await exportMyTransactionsBatch(alice, ALICE, state('f=category:in:shop_sales'), null, 100);
     expect(first.rows.map((r) => r.amount)).toEqual(['100.00']);
@@ -353,6 +379,21 @@ d('/me/transactions', () => {
     const foreign = await getMyTransactions(alice, ALICE, state('f=account:in:7'));
     expect(foreign.rows).toEqual([]);
     expect(foreign.ignoredAccounts).toEqual([7]);
+  });
+
+  it('stops reading an account as soon as access ends, while the cached relationship set is still warm', async () => {
+    resetCacheForTests();
+    expect((await getMyTransactions(alice, ALICE, state('f=account:in:2'))).rows.length).toBeGreaterThan(0);
+    await sql`UPDATE account_access SET removed_at = NOW() WHERE account_id = 2 AND subject_uuid_bin = ${uuidToBin(ALICE)}`.execute(db);
+    try {
+      const after = await getMyTransactions(alice, ALICE, state('f=account:in:2'));
+      expect(after.rows).toEqual([]);
+      expect(after.ignoredAccounts).toEqual([2]);
+      expect((await exportMyTransactionsBatch(alice, ALICE, state('f=account:in:2'), null, 100)).rows).toEqual([]);
+    } finally {
+      await sql`UPDATE account_access SET removed_at = NULL WHERE account_id = 2 AND subject_uuid_bin = ${uuidToBin(ALICE)}`.execute(db);
+      resetCacheForTests();
+    }
   });
 
   it('keeps every page plan on the (account_id, txn_id, amount) index', async () => {
@@ -402,15 +443,20 @@ d('statements, taxes, firms, developer, market', () => {
     expect((await selectFinesForPlayer(BOB, 10)).every((f) => f.reason !== 'speeding on the high street')).toBe(true);
   });
 
-  it('lists firms with role, permissions, hire date, and the firm’s own money only with finance access', async () => {
-    const firms = await getMyFirms(alice, ALICE);
-    const acme = firms.find((f) => f.firmId === 1)!;
-    const taxfree = firms.find((f) => f.firmId === 2)!;
-    expect(acme.finance).not.toBeNull();
-    expect(acme.finance!.balance).toBe((await sql<{ b: string }>`SELECT balance AS b FROM account_balances_mat WHERE account_id = 3`.execute(db)).rows[0]!.b);
-    expect(taxfree.finance).toBeNull();
-    expect(taxfree.permissions).toEqual(['CHESTSHOP', 'DEFAULT']);
-    expect(taxfree.hiredAt?.toISOString().slice(0, 10)).toBe('2026-03-01');
+  it('totals every fine in SQL, not only the ones the list shows', async () => {
+    // Net-zero ledger legs: the fines need transactions of their own (one fine per txn).
+    const older = await txn(LAST_TS, 'treasury', 'Fine: older', [[2, '-0.01'], [5, '0.01']]);
+    const revoked = await txn(LAST_TS, 'treasury', 'Fine: revoked', [[5, '-0.01'], [2, '0.01']]);
+    await sql`INSERT INTO government_fines (player_uuid_bin, gov_account_id, amount, reason, txn_id, issued_by_uuid_bin, issued_at, revoked)
+      VALUES (${uuidToBin(ALICE)}, 5, 20.00, 'older fine', ${older}, ${uuidToBin(BOB)}, '2025-01-01 00:00:00', 0),
+             (${uuidToBin(ALICE)}, 5, 5.00, 'revoked fine', ${revoked}, ${uuidToBin(BOB)}, '2025-01-02 00:00:00', 1)`.execute(db);
+    try {
+      const t = await getMyTaxes(alice, ALICE, new Date(), 1);
+      expect(t.fines).toHaveLength(1);
+      expect(t).toMatchObject({ finesTotal: '75.00', finesCount: 3, activeFinesTotal: '70.00', activeFinesCount: 2 });
+    } finally {
+      await sql`DELETE FROM government_fines WHERE reason IN ('older fine', 'revoked fine')`.execute(db);
+    }
   });
 
   it('reads API keys without tokens, with the issuer limit', async () => {
@@ -465,3 +511,57 @@ d('statements, taxes, firms, developer, market', () => {
     expect(new Set(rows.map((r) => r.month))).toEqual(new Set([THIS_MONTH]));
   });
 });
+
+d('statement balances and the account_day mark', () => {
+  const figures = (s: Awaited<ReturnType<typeof getStatement>>) => [s.opening, s.closing];
+
+  it('does not move past months when postings settle after the last rollup run, or when days are re-run', async () => {
+    // The mark is whole seconds apart from the setup's last rebuild of today.
+    await new Promise((r) => setTimeout(r, 1100));
+    const before = await Promise.all([LAST_MONTH, THIS_MONTH].map((m) => getStatement(alice, ALICE, m, null)));
+    const indexBefore = await getStatementIndex(alice, ALICE);
+
+    // Newer than the mark: the live balance moves, the rollups do not.
+    await txn(toMysqlTime(new Date()), 'treasury', 'later transfer', [[1, '-33.00'], [2, '33.00']]);
+    resetCacheForTests();
+    const during = await Promise.all([LAST_MONTH, THIS_MONTH].map((m) => getStatement(alice, ALICE, m, null)));
+    expect(during.map(figures)).toEqual(before.map(figures));
+    expect((await getStatementIndex(alice, ALICE)).months.map((m) => [m.month, m.opening, m.closing]))
+      .toEqual(indexBefore.months.map((m) => [m.month, m.opening, m.closing]));
+
+    // An older day rebuilt while the posting is still unrolled leaves the mark, and so every figure, where it was.
+    await recomputeDay(rollupDb(), 'account_day', addDays(TODAY, -3));
+    resetCacheForTests();
+    expect((await Promise.all([LAST_MONTH, THIS_MONTH].map((m) => getStatement(alice, ALICE, m, null)))).map(figures)).toEqual(before.map(figures));
+
+    // Rebuild today: the mark moves past the posting, which is now in the rollup.
+    await recomputeDay(rollupDb(), 'account_day', TODAY);
+    resetCacheForTests();
+    const afterToday = await Promise.all([LAST_MONTH, THIS_MONTH].map((m) => getStatement(alice, ALICE, m, null)));
+    expect(afterToday[0]!.opening).toBe(before[0]!.opening);
+    expect(afterToday[0]!.closing).toBe(before[0]!.closing);
+    expect(afterToday[1]!.opening).toBe(before[1]!.opening);
+    expect(BigInt(Math.round(Number(afterToday[1]!.closing) * 100))).toBe(BigInt(Math.round(Number(before[1]!.closing) * 100)) - 3300n);
+
+    await recomputeDay(rollupDb(), 'account_day', addDays(TODAY, -4));
+    resetCacheForTests();
+    const afterOlder = await Promise.all([LAST_MONTH, THIS_MONTH].map((m) => getStatement(alice, ALICE, m, null)));
+    expect(afterOlder.map(figures)).toEqual(afterToday.map(figures));
+    expect((await getMeOverview(alice, ALICE, { from: addDays(TODAY, -89), to: TODAY })).myBalance).toBe(afterOlder[1]!.closing);
+  });
+
+  it('keeps the mark for today only, in its own coverage row', async () => {
+    const mark = async () => (await sql<{ d: string }>`SELECT updated_at AS d FROM explorer_rollup_coverage WHERE job = 'account_day_today'`.execute(db)).rows[0]?.d;
+    const first = await mark();
+    expect(first).toBeDefined();
+    await new Promise((r) => setTimeout(r, 20));
+    await recomputeDay(rollupDb(), 'account_day', addDays(TODAY, -2));
+    expect(await mark()).toEqual(first);
+    await recomputeDay(rollupDb(), 'account_day', TODAY);
+    expect(await mark()).not.toEqual(first);
+  });
+});
+
+function toMysqlTime(d: Date): string {
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}

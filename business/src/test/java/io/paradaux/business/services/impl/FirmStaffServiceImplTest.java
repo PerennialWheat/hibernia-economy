@@ -58,6 +58,7 @@ class FirmStaffServiceImplTest {
         org.mockito.Mockito.lenient().when(scheduler.isMainThread()).thenReturn(true);
         svc = new FirmStaffServiceImpl(
                 firms, roles, staff, accounts, () -> chat, new io.paradaux.business.threading.MainThreadAccess(scheduler));
+        org.mockito.Mockito.lenient().when(firms.getAnyFirmById(1)).thenReturn(acme());
     }
 
     private Firm acme() {
@@ -93,8 +94,8 @@ class FirmStaffServiceImplTest {
         // Proprietor is the actor → hasPermission returns true → body runs
         Firm firm = acme();
         when(firms.getFirmById(1)).thenReturn(firm);
-        // hasPermission checks firms.isProprietor first
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        // hasPermission checks firms.isActiveProprietor first
+        when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(false);
         when(roles.findLowestRole(1)).thenReturn("Employee");
         when(staff.insertEmployment(1, target.toString(), "Employee", actor.toString()))
@@ -187,7 +188,8 @@ class FirmStaffServiceImplTest {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
         // actor is not proprietor and not employed -> no perms
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(false);
 
         assertThatThrownBy(() -> svc.fireEmployee("Acme", target, actor)).isInstanceOf(NoPermissionException.class);
@@ -197,7 +199,8 @@ class FirmStaffServiceImplTest {
     void fireEmployee_cannotFireProprietor() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true); // actor is proprietor
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true); // actor is proprietor
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(firms.isProprietor(1, target)).thenReturn(true); // target also proprietor
 
         assertThatThrownBy(() -> svc.fireEmployee("Acme", target, actor)).isInstanceOf(BadCommandException.class);
@@ -207,7 +210,8 @@ class FirmStaffServiceImplTest {
     void fireEmployee_cannotFireSelf() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
 
         assertThatThrownBy(() -> svc.fireEmployee("Acme", actor, actor)).isInstanceOf(BadCommandException.class);
     }
@@ -216,7 +220,8 @@ class FirmStaffServiceImplTest {
     void fireEmployee_endsEmploymentAndSyncs() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(firms.isProprietor(1, target)).thenReturn(false);
         when(staff.endCurrentEmployment(1, target.toString(), actor.toString())).thenReturn(1);
 
@@ -232,7 +237,8 @@ class FirmStaffServiceImplTest {
     void fireEmployee_notEmployed_isABadCommand() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(firms.isProprietor(1, target)).thenReturn(false);
         when(staff.endCurrentEmployment(1, target.toString(), actor.toString())).thenReturn(0);
 
@@ -243,7 +249,8 @@ class FirmStaffServiceImplTest {
     void fireEmployee_throwsInternalWhenEndTouchesSeveralRows() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(firms.isProprietor(1, target)).thenReturn(false);
         when(staff.endCurrentEmployment(1, target.toString(), actor.toString())).thenReturn(2);
 
@@ -269,7 +276,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_requiresAdminPermission() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(false);
         assertThatThrownBy(() -> svc.promoteEmployee("Acme", target, actor)).isInstanceOf(NoPermissionException.class);
     }
@@ -278,7 +286,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_failsIfTargetNotEmployed() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(false);
         assertThatThrownBy(() -> svc.promoteEmployee("Acme", target, actor)).isInstanceOf(BadCommandException.class);
     }
@@ -287,7 +296,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_failsAtTopRank() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Manager");
         when(roles.getRank(1, "Manager")).thenReturn(2);
@@ -299,7 +309,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_movesToNextRole() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Employee");
         when(roles.getRank(1, "Employee")).thenReturn(5);
@@ -316,7 +327,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_blankCurrentRole_throwsInternal() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("   ");
         assertThatThrownBy(() -> svc.promoteEmployee("Acme", target, actor)).isInstanceOf(InternalException.class);
@@ -326,7 +338,8 @@ class FirmStaffServiceImplTest {
     void promoteEmployee_missingRankInDb_throwsInternal() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Manager");
         when(roles.getRank(1, "Manager")).thenReturn(null);
@@ -339,7 +352,8 @@ class FirmStaffServiceImplTest {
     void demoteEmployee_movesDown() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Manager");
         when(roles.getRank(1, "Manager")).thenReturn(3);
@@ -354,7 +368,8 @@ class FirmStaffServiceImplTest {
     void demoteEmployee_failsAtBottomRank() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Employee");
         when(roles.getRank(1, "Employee")).thenReturn(5);
@@ -379,7 +394,8 @@ class FirmStaffServiceImplTest {
     void demoteEmployee_targetNotEmployed_throws() {
         Firm firm = acme();
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(false);
         assertThatThrownBy(() -> svc.demoteEmployee("Acme", target, actor)).isInstanceOf(BadCommandException.class);
     }
@@ -416,20 +432,31 @@ class FirmStaffServiceImplTest {
 
     @Test
     void hasPermission_proprietorAlwaysTrue() {
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         assertThat(svc.hasPermission(1, actor, RolePermission.ADMIN)).isTrue();
     }
 
     @Test
     void hasPermission_notEmployedFalse() {
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(false);
         assertThat(svc.hasPermission(1, actor, RolePermission.ADMIN)).isFalse();
     }
 
     @Test
+    void hasPermission_isFalseForAnArchivedFirm() {
+        Firm archived = acme();
+        archived.setArchived(true);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(false);
+        when(staff.isEmployedBy(1, actor.toString())).thenReturn(true);
+        when(firms.getAnyFirmById(1)).thenReturn(archived);
+        assertThat(svc.hasPermission(1, actor, RolePermission.FINANCIAL)).isFalse();
+        verify(roles, never()).listPermissionsByRole(anyInt(), anyString());
+    }
+
+    @Test
     void hasPermission_blankRoleFalse() {
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, actor.toString())).thenReturn("  ");
         assertThat(svc.hasPermission(1, actor, RolePermission.ADMIN)).isFalse();
@@ -437,7 +464,7 @@ class FirmStaffServiceImplTest {
 
     @Test
     void hasPermission_returnsTrueIfRoleHasPerm() {
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, actor.toString())).thenReturn("Manager");
         when(roles.listPermissionsByRole(1, "Manager"))
@@ -447,7 +474,7 @@ class FirmStaffServiceImplTest {
 
     @Test
     void hasPermission_returnsFalseIfRoleLacksPerm() {
-        when(firms.isProprietor(1, actor)).thenReturn(false);
+        when(firms.isActiveProprietor(1, actor)).thenReturn(false);
         when(staff.isEmployedBy(1, actor.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, actor.toString())).thenReturn("Manager");
         when(roles.listPermissionsByRole(1, "Manager"))
@@ -514,7 +541,8 @@ class FirmStaffServiceImplTest {
     @Test
     void fireEmployee_byId_resolvesByIdAndEnds() {
         when(firms.getFirmById(1)).thenReturn(acme());
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(firms.isProprietor(1, target)).thenReturn(false);
         when(staff.endCurrentEmployment(1, target.toString(), actor.toString())).thenReturn(1);
 
@@ -526,7 +554,8 @@ class FirmStaffServiceImplTest {
     @Test
     void promoteEmployee_byId_movesToNextRole() {
         when(firms.getFirmById(1)).thenReturn(acme());
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Employee");
         when(roles.getRank(1, "Employee")).thenReturn(5);
@@ -539,7 +568,8 @@ class FirmStaffServiceImplTest {
     @Test
     void demoteEmployee_byId_movesDown() {
         when(firms.getFirmById(1)).thenReturn(acme());
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(staff.isEmployedBy(1, target.toString())).thenReturn(true);
         when(staff.getCurrentRole(1, target.toString())).thenReturn("Manager");
         when(roles.getRank(1, "Manager")).thenReturn(3);
@@ -621,7 +651,8 @@ class FirmStaffServiceImplTest {
         when(firms.getFirmByNameOrId("Acme")).thenReturn(acme());
         when(roles.granularEnabled()).thenReturn(true);
         when(roles.lockAccess(1)).thenReturn(1);
-        when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isProprietor(1, actor)).thenReturn(true);
+        org.mockito.Mockito.lenient().when(firms.isActiveProprietor(1, actor)).thenReturn(true);
         when(roles.getRank(1, "Owner")).thenReturn(1);
         when(roles.findMinRankOrder(1)).thenReturn(1);
         assertThatThrownBy(() -> svc.assignRole("Acme", target, "Owner", actor))

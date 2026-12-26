@@ -1,5 +1,7 @@
 # Release runbook — `develop` → `main` (through V42)
 
+> **Status: Historic. The V42 cutover procedure, which refers to the former `develop` branch. For current releases see [ci-cd.md](ci-cd.md#production-plugin-staging-on-merge) and [database.md](database.md#deploying-a-schema-change).**
+
 > Historical V42 cutover procedure. Current work targets `main`; follow the
 > [feature-flag rollout guide](feature-flags.md) for migration-dependent releases.
 
@@ -244,7 +246,9 @@ with `openssl rand -base64 48`.
 
 ## 7. After the release
 
-- Run `ops/backfill-firm-account-owners.sql` **once** per tenant. It repairs firm
+- Run `ops/backfill-firm-account-owners.sql` **once** per tenant. The file starts
+  with a read-only preview and stops unless the session confirms the database name
+  (see its header for the command). It repairs firm
   accounts stranded by proprietor changes made before this release; the new code
   keeps them aligned from here on. It is idempotent — a second run changes nothing.
 - Observe Explorer latency and estimated bridge volume (PAR-159). Historical sale

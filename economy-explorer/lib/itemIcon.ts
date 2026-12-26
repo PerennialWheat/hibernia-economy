@@ -24,6 +24,8 @@ export function itemIconBase(): URL {
 }
 
 export function itemIconUrl(material: string | null | undefined, _itemCustom?: number): string | null {
+  // Preserve the upstream call signature. Component variants share the base texture.
+  void _itemCustom;
   if (!material) return null;
   let id = material.toLowerCase().trim();
   const hash = id.indexOf('#');

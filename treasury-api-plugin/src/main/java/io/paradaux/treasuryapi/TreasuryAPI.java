@@ -111,7 +111,7 @@ public final class TreasuryAPI {
             throw new IllegalStateException("DatabaseConfiguration not found.");
         }
         ApiConfiguration apiCfg = hibernia.configuration(ApiConfiguration.class);
-        String jwtSecret = apiCfg != null ? apiCfg.getJwtSecret() : null;
+        String jwtSecret = apiCfg != null ? apiCfg.jwtSecret() : null;
         if (jwtSecret == null
                 || jwtSecret.isBlank()
                 || jwtSecret.equals("change-me-please-use-a-long-random-secret-key")
