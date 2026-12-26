@@ -12,7 +12,6 @@ import io.paradaux.treasury.api.MarketApi;
 import io.paradaux.treasury.api.ShopQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.mappers.ShopQueryMapper;
-import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.services.GroupResolver;
 import net.minecraft.core.BlockPos;
@@ -69,20 +68,53 @@ public final class ShopToggleService {
                         ShopToggleService.this.preview(player, visible);
                     }
                 });
-                settings.setPreviewPreferenceStore(new ShopSettings.PreviewPreferenceStore() {
-                    @Override
-                    public Boolean get(java.util.UUID player) {
-                        return shopQuery.previewPreference(player);
-                    }
-
-                    @Override
-                    public void set(java.util.UUID player, boolean visible) {
-                        market.setPreviewPreference(player, visible);
-                    }
-                });
+                settings.setPreviewPreferenceStore(new Preferences(settings));
             });
         } catch (RuntimeException ignored) {
             // Elements API disabled; /chestshop toggle still works against its own storage
+        }
+    }
+
+    /** Elements caches the immediate default. Apply a stored override only if no newer toggle won. */
+    private final class Preferences implements ShopSettings.PreviewPreferenceStore {
+        private final ShopSettings settings;
+        private final java.util.Set<UUID> loading = new java.util.HashSet<>();
+        private UUID applying;
+
+        Preferences(ShopSettings settings) {
+            this.settings = settings;
+        }
+
+        @Override
+        public Boolean get(UUID player) {
+            if (loading.add(player)) {
+                bridge.registryWriter().submit(() -> shopQuery.previewPreference(player), (value, failure) -> {
+                    if (!loading.remove(player) || failure != null || value == null) return;
+                    applying = player;
+                    try {
+                        settings.setPreviewEnabled(player, value);
+                    } finally {
+                        applying = null;
+                    }
+                });
+            }
+            return null;
+        }
+
+        @Override
+        public void set(UUID player, boolean visible) {
+            if (player.equals(applying)) return;
+            loading.remove(player);
+            bridge.registryWriter().submit(() -> {
+                market.setPreviewPreference(player, visible);
+                return true;
+            }, (saved, failure) -> {
+                if (failure != null) {
+                    var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+                    var online = server == null ? null : server.getPlayerList().getPlayer(player);
+                    if (online != null) send(online, "find.no-search");
+                }
+            });
         }
     }
 
@@ -110,11 +142,33 @@ public final class ShopToggleService {
                 || groups.hasPermission(player.getUUID(), "ChestShop.admin")
                 || groups.hasPermission(player.getUUID(), "economy.shop.others")
                 || groups.hasPermission(player.getUUID(), "economy.shop.admin");
-        boolean owner = canManageShop(player, shop);
-        if (!owner && !admin) {
+        UUID owner = shop.owner();
+        UUID actor = player.getUUID();
+        if (!admin && owner != null && !actor.equals(owner) && ElementsIds.isAccountUuid(owner)) {
+            var dimension = player.level().dimension();
+            bridge.registryWriter().submit(() -> accountAccess(actor, owner), (access, failure) -> {
+                if (player.hasDisconnected()) return;
+                var current = EconomyAPI.get().flatMap(EconomyService::shopRegistry)
+                        .flatMap(r -> r.at(dimension, pos)).orElse(null);
+                boolean allowed = access != null && (access.direct() || (access.permission() != null
+                        && groups.hasPermission(actor, access.permission())));
+                if (failure != null || !allowed || current == null || !current.id().equals(shop.id())
+                        || current.source() != shop.source() || !owner.equals(current.owner())) {
+                    send(player, "shop.sign-no-access");
+                    return;
+                }
+                applyToggle(player, current, value, visibility);
+            });
+            return;
+        }
+        if (!admin && !actor.equals(owner)) {
             send(player, "shop.sign-no-access");
             return;
         }
+        applyToggle(player, shop, value, visibility);
+    }
+
+    private void applyToggle(ServerPlayer player, ShopInfo shop, boolean value, boolean visibility) {
         Optional<ShopSettings> settings = EconomyAPI.get().flatMap(EconomyService::shopSettings);
         if (settings.isEmpty()) {
             send(player, "find.no-search");
@@ -148,33 +202,21 @@ public final class ShopToggleService {
         send(player, "shop.preview-set", "value", visible ? "shown" : "hidden");
     }
 
-    /** Owner (player UUID, firm member/proprietor, or government account permission holder). */
-    private boolean canManageShop(ServerPlayer player, ShopInfo shop) {
-        UUID owner = shop.owner();
-        if (owner == null) return false;
-        if (owner.equals(player.getUUID())) return true;
-        if (!ElementsIds.isAccountUuid(owner)) return false;
+    private record Access(boolean direct, String permission) {}
+
+    private Access accountAccess(UUID actor, UUID owner) {
         int accountId = ElementsIds.accountIdFromUuid(owner);
-        Account account;
-        try {
-            account = api.getAccountById(accountId);
-        } catch (RuntimeException ex) {
-            return false;
-        }
-        if (account == null || account.isArchived()) return false;
-        if (account.getOwnerUuid() != null && account.getOwnerUuid().equals(player.getUUID())) return true;
+        var account = api.getAccountById(accountId);
+        if (account == null || account.isArchived()) return null;
+        if (actor.equals(account.getOwnerUuid())) return new Access(true, null);
         if (account.getAccountType() == AccountType.GOVERNMENT) {
             String name = account.getDisplayName() == null ? "" : account.getDisplayName().toLowerCase(Locale.ROOT);
-            return !name.isEmpty() && groups.hasPermission(player.getUUID(), "ChestShop.government." + name);
+            return name.isEmpty() ? null : new Access(false, "ChestShop.government." + name);
         }
-        if (account.getAccountType() == AccountType.BUSINESS) {
-            try {
-                return shopQueryMapper.countFirmAccess(accountId, player.getUUID()) > 0;
-            } catch (RuntimeException ex) {
-                return false;
-            }
+        if (account.getAccountType() == AccountType.BUSINESS && shopQueryMapper.countFirmAccess(accountId, actor) > 0) {
+            return new Access(true, null);
         }
-        return false;
+        return null;
     }
 
     private static BlockPos target(ServerPlayer player) {

@@ -69,6 +69,26 @@ public final class FindController {
         if (!message.getString().isEmpty()) player.sendSystemMessage(message);
     }
 
+    public void cancelPending(ServerPlayer player) {
+        latestSearch.remove(player.getUUID());
+    }
+
+    public <T> void prepare(ServerPlayer player, java.util.function.Supplier<T> read,
+                            java.util.function.Consumer<T> apply) {
+        long searchId = searchIds.incrementAndGet();
+        UUID id = player.getUUID();
+        latestSearch.put(id, searchId);
+        var menu = player.containerMenu;
+        java.util.concurrent.CompletableFuture.supplyAsync(read).whenCompleteAsync((value, failure) -> {
+            if (!latestSearch.remove(id, searchId) || player.hasDisconnected() || player.containerMenu != menu) return;
+            if (failure == null) apply.accept(value);
+            else {
+                log.warn("Shop lookup failed", failure);
+                send(player, "find.no-search");
+            }
+        }, player.server);
+    }
+
     public void openMain(ServerPlayer player, FindState state) {
         new FindMainMenu(player, state, this).open(player);
     }

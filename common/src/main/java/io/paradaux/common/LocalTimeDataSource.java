@@ -21,8 +21,17 @@ public final class LocalTimeDataSource extends HikariDataSource {
         super(config);
     }
 
+    private static final boolean TRACE_SERVER_SQL = Boolean.getBoolean("hibernia.traceServerSql");
+
     @Override
     public Connection getConnection() throws SQLException {
+        if (TRACE_SERVER_SQL && "Server thread".equals(Thread.currentThread().getName())) {
+            System.getLogger("Hibernia.SQL")
+                    .log(
+                            System.Logger.Level.WARNING,
+                            "Server thread database checkout",
+                            new Throwable("Checkout call site"));
+        }
         Connection connection = super.getConnection();
         try {
             // A new Hikari proxy is allocated on every borrow. Cache only the physical

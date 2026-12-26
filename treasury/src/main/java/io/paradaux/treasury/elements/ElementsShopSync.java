@@ -57,6 +57,8 @@ public final class ElementsShopSync {
     private final StockSchedule<ShopKey> schedule = new StockSchedule<>();
     private long redirectRevision;
     private int retryTicks;
+    private final Map<ShopPosition, Object> removals = new HashMap<>();
+    private final Map<ShopKey, Object> publishing = new ConcurrentHashMap<>();
     private final Set<ShopPosition> pendingRemovals = new HashSet<>();
     private final Set<ShopKey> retries = new HashSet<>();
     private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
@@ -88,6 +90,8 @@ public final class ElementsShopSync {
         schedule.clear();
         // A reload invalidates position-based retries. Only a complete snapshot
         // can authorize retiring an absent listing from a previous registry.
+        publishing.clear();
+        removals.clear();
         pendingRemovals.clear();
         retries.clear();
         snapshots.values().forEach(rows -> rows.values().forEach(row -> writer.forget(row.token())));
@@ -116,12 +120,14 @@ public final class ElementsShopSync {
             active.add(new ShopLocation(ElementsIds.worldName(main.dimension()), ElementsIds.worldUuid(main.dimension()),
                     main.pos().getX(), main.pos().getY(), main.pos().getZ()));
         }
-        try {
-            retireMissing(worlds, active, registry.snapshotComplete(ShopSource.SERVER));
-        } catch (RuntimeException failure) {
-            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
+        boolean includeServer = registry.snapshotComplete(ShopSource.SERVER);
+        writer.submit(() -> {
+            retireMissing(worlds, active, includeServer);
+            return true;
+        }, (ignored, failure) -> {
+            if (failure != null) org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
                     .warn("Could not reconcile shop locations. Retry on the next registry reload.", failure);
-        }
+        });
     }
 
     void retireMissing(Map<String, UUID> worlds, Set<ShopLocation> active, boolean includeServer) {
@@ -170,6 +176,7 @@ public final class ElementsShopSync {
     }
 
     private void refresh(ShopKey key) {
+        if (publishing.containsKey(key)) return; // Completion always schedules a fresh inventory read.
         var registry = EconomyAPI.get().flatMap(EconomyService::shopRegistry).orElse(null);
         if (registry == null) return;
         var current = key.source() == ShopSource.SERVER
@@ -177,7 +184,7 @@ public final class ElementsShopSync {
         if (current.isEmpty()) return;
         var shop = current.get();
         try {
-            if (lastRedirects.getOrDefault(key, -2) != redirectFor(shop)) syncShop(shop, registry);
+            if (!lastRedirects.containsKey(key) || lastRedirects.get(key) != redirectFor(shop)) syncShop(shop, registry);
             else syncStock(shop, registry);
         } catch (RuntimeException failure) {
             retries.add(key);
@@ -186,6 +193,7 @@ public final class ElementsShopSync {
     }
 
     private void invalidate(ShopKey key) {
+        publishing.remove(key);
         retries.remove(key);
         owners.remove(key);
         lastRedirects.remove(key);
@@ -227,6 +235,7 @@ public final class ElementsShopSync {
         }
         ShopPosition main = shop.positions().get(0);
         // Never let a delayed removal deactivate a replacement at the same position.
+        removals.remove(main);
         pendingRemovals.remove(main);
         schedule.track(shopKey);
         ShopPosition previous = lastPositions.put(shopKey, main);
@@ -238,19 +247,8 @@ public final class ElementsShopSync {
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
         StockSnapshot stock = registry.stock(shop).orElse(null);
         if (!shop.server() && shop.owner() != null) owners.put(shopKey, shop.owner());
-        int redirect = redirectFor(shop);
-        OwnerFields owner = ownerFields(shop);
-        if (!shop.server() && shop.owner() != null && owner.accountId() == null) {
-            market.deactivateShop(world, x, y, z);
-            retries.add(shopKey);
-            return;
-        }
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
-        boolean adminShop = shop.server() && owner.accountId() == null;
-        List<OfferStockRow> existingRows = shopQueryMapper.activeOffersAt(world, x, y, z);
-        Map<String, OfferStockRow> existingByKey = new HashMap<>();
-        for (OfferStockRow row : existingRows) existingByKey.putIfAbsent(row.itemKey(), row);
-
+        var offers = new java.util.ArrayList<Listing>();
         Set<String> currentKeys = new HashSet<>();
         for (ShopOffer offer : shop.offers()) {
             if (!ElementsSaleHandler.treasuryPrice(offer.buyPrice())
@@ -278,37 +276,71 @@ public final class ElementsShopSync {
                     capacity = os.capacity() == Integer.MAX_VALUE ? null : os.capacity();
                 }
             }
-            if (!measured) {
-                // Unloaded player shop: preserve the last known stock instead of wiping it to NULL.
-                OfferStockRow existing = existingByKey.get(id.itemKey());
-                if (existing != null) {
-                    currentStock = existing.currentStock();
-                    capacity = existing.estimatedCapacity();
-                }
+            offers.add(new Listing(offer.key(), id, buyPrice, sellPrice, Math.max(1, offer.per()),
+                    measured, currentStock, capacity));
+        }
+        boolean complete = shop.offers().stream().noneMatch(offer -> offer.item().isEmpty());
+        var listing = new ShopListing(shopKey, world, worldUuid, x, y, z, shop.server(), shop.owner(),
+                shop.visible(), shop.hologram(), complete, List.copyOf(offers));
+        var revision = new Object();
+        publishing.put(shopKey, revision);
+        record Published(int redirect, Map<String, StockWrite> rows) {}
+        writer.submit(() -> {
+            if (publishing.get(shopKey) != revision) return null;
+            // The first redirect lookup loads the whole table. Only compare warm entries on tick.
+            int redirect = listing.server() || listing.owner() == null || ElementsIds.isAccountUuid(listing.owner())
+                    ? -1 : redirectId(listing.owner());
+            return new Published(redirect, publish(listing));
+        }, (published, failure) -> {
+            if (!publishing.remove(shopKey, revision)) return;
+            if (failure != null || published == null || published.rows() == null) {
+                retries.add(shopKey);
+                return;
             }
+            snapshots.put(shopKey, published.rows());
+            lastRedirects.put(shopKey, published.redirect());
+            schedule.changed(shopKey);
+        });
+    }
+
+    private record Listing(String key, ElementsItemMapper.Identity item, BigDecimal buy, BigDecimal sell,
+                           int per, boolean measured, Integer stock, Integer capacity) {}
+
+    private record ShopListing(ShopKey key, String world, UUID worldUuid, int x, int y, int z, boolean server,
+                               UUID owner, boolean visible, boolean hologram, boolean complete, List<Listing> offers) {}
+
+    private Map<String, StockWrite> publish(ShopListing shop) {
+        var owner = ownerFields(shop);
+        String world = shop.world();
+        int x = shop.x(), y = shop.y(), z = shop.z();
+        if (!shop.server() && shop.owner() != null && owner.accountId() == null) {
+            market.deactivateShop(world, x, y, z);
+            return null;
+        }
+        var previous = new HashMap<String, OfferStockRow>();
+        for (var row : shopQueryMapper.activeOffersAt(world, x, y, z)) previous.put(row.itemKey(), row);
+        var rows = new HashMap<String, StockWrite>();
+        for (var offer : shop.offers()) {
+            var id = offer.item();
+            var old = previous.remove(id.itemKey());
+            Integer stock = !offer.measured() && old != null ? old.currentStock() : offer.stock();
+            Integer capacity = !offer.measured() && old != null ? old.estimatedCapacity() : offer.capacity();
             var parameters = MarketApiImpl.shopParameters(new ChestShopShopRecord(
-                    world, x, y, z, adminShop,
+                    world, x, y, z, shop.server() && owner.accountId() == null,
                     owner.accountId(), owner.accountType(), owner.firmId(), owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
-                    buyPrice, sellPrice, Math.max(1, offer.per()), currentStock, capacity, worldUuid));
+                    offer.buy(), offer.sell(), offer.per(), stock, capacity, shop.worldUuid()));
             UUID token = UUID.randomUUID();
             parameters.put("stockToken", token);
             marketMapper.upsertShop(parameters);
-            snapshots.computeIfAbsent(shopKey, k -> new HashMap<>())
-                    .put(offer.key(), new StockWrite(token, currentStock, capacity));
+            rows.put(offer.key(), new StockWrite(token, stock, capacity));
         }
         market.setShopVisibility(world, x, y, z, shop.visible());
         market.setShopHologram(world, x, y, z, shop.hologram());
-
-        lastRedirects.put(shopKey, redirect);
-        // Missing mod items are not evidence that an offer was deleted.
-        if (shop.offers().stream().anyMatch(offer -> offer.item().isEmpty())) return;
-        // Deactivate offers that no longer exist on this shop.
-        for (OfferStockRow row : existingRows) {
-            if (!currentKeys.contains(row.itemKey())) {
-                market.deactivateShopOffer(world, x, y, z, row.itemKey());
-            }
+        if (shop.complete()) {
+            for (String key : previous.keySet()) market.deactivateShopOffer(world, x, y, z, key);
         }
+        return rows;
     }
 
     /** Update only the live stock/capacity columns of a shop's existing offer rows. */
@@ -348,15 +380,17 @@ public final class ElementsShopSync {
     }
 
     private void retirePosition(ShopPosition pos) {
-        try {
-            market.deactivateShop(ElementsIds.worldName(pos.dimension()),
-                    pos.pos().getX(), pos.pos().getY(), pos.pos().getZ());
-            pendingRemovals.remove(pos);
-        } catch (RuntimeException failure) {
-            pendingRemovals.add(pos);
-            org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class)
-                    .warn("Will retry listing removal at {}", pos, failure);
-        }
+        var revision = new Object();
+        removals.put(pos, revision);
+        pendingRemovals.remove(pos);
+        String world = ElementsIds.worldName(pos.dimension());
+        int x = pos.pos().getX(), y = pos.pos().getY(), z = pos.pos().getZ();
+        writer.submit(() -> {
+            market.deactivateShop(world, x, y, z);
+            return true;
+        }, (ignored, failure) -> {
+            if (removals.remove(pos, revision) && failure != null) pendingRemovals.add(pos);
+        });
     }
 
     private static ShopKey key(ShopInfo shop) {
@@ -365,11 +399,11 @@ public final class ElementsShopSync {
 
     private record OwnerFields(Integer accountId, String accountType, Integer firmId, UUID ownerUuid) {}
 
-    private OwnerFields ownerFields(ShopInfo shop) {
+    private OwnerFields ownerFields(ShopListing shop) {
         if (shop.server()) {
             // Server shops have no owner line; a per-shop government account assignment is the
             // equivalent of a G: shop owner and is recorded on the registry row when present.
-            int assigned = saleHandler.assignedServerAccountId(shop.id());
+            int assigned = saleHandler.assignedServerAccountId(shop.key().id());
             if (assigned < 0) return new OwnerFields(null, null, null, null);
             Account acc = api.getAccountById(assigned);
             if (acc == null) return new OwnerFields(assigned, null, null, null);

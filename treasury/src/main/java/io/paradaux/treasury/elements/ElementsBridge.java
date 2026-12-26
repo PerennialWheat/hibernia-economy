@@ -77,6 +77,7 @@ public final class ElementsBridge {
         this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
         this.saleHandler = new ElementsSaleHandler(
                 api, taxApi, groups, config, currency, backend, serverShopAccounts);
+        this.saleHandler.displayWorker(writer);
         this.sync = new ElementsShopSync(api, market, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterBackends);
@@ -135,6 +136,10 @@ public final class ElementsBridge {
     private void onServerTick(ServerTickEvent.Post event) {
         writer.dispatch();
         sync.tickStock();
+    }
+
+    MarketWriter registryWriter() {
+        return writer;
     }
 
     public void close() {

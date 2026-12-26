@@ -93,7 +93,23 @@ final class MarketWriter implements AutoCloseable {
         pending.remove(token);
     }
 
+    private final ConcurrentLinkedQueue<Runnable> completions = new ConcurrentLinkedQueue<>();
+
+    // The same FIFO worker orders position retirement, reload reconciliation and listing changes.
+    <T> void submit(java.util.function.Supplier<T> work, java.util.function.BiConsumer<T, RuntimeException> done) {
+        worker.execute(() -> {
+            try {
+                T result = work.get();
+                completions.add(() -> done.accept(result, null));
+            } catch (RuntimeException failure) {
+                LOG.warn("Registry write failed", failure);
+                completions.add(() -> done.accept(null, failure));
+            }
+        });
+    }
+
     void dispatch() {
+        for (Runnable next; (next = completions.poll()) != null;) next.run();
         ChestShopSaleRecord next;
         while ((next = notifications.poll()) != null) MarketApiImpl.dispatchSaleEvent(next);
     }

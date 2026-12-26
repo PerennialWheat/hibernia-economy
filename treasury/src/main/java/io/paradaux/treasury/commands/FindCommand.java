@@ -59,6 +59,7 @@ public final class FindCommand implements CommandHandler {
     @Route("")
     @Description("Find shops trading the item in your hand")
     public void held(@Sender ServerPlayer player) {
+        controller.cancelPending(player);
         ItemStack item = player.getMainHandItem();
         if (item.isEmpty()) {
             controller.send(player, "find.need-item");
@@ -78,9 +79,25 @@ public final class FindCommand implements CommandHandler {
             return;
         }
         String code = controller.aliases().normalize(text);
-        Resolved resolved = resolve(player, code);
+        controller.cancelPending(player);
+        Resolved resolved = resolve(code);
         if (resolved == null) {
-            controller.send(player, "find.unknown-item", "code", code);
+            controller.prepare(player, () -> stored(code), stored -> {
+                if (stored == null) {
+                    controller.send(player, "find.unknown-item", "code", code);
+                    return;
+                }
+                ItemStack stack = ItemStack.EMPTY;
+                if (stored.row() != null) {
+                    try {
+                        stack = FindPresentation.decodeItem(stored.row().itemData(), stored.row().material(), player.server);
+                    } catch (RuntimeException ignored) {
+                        // Fall back to the material prefix.
+                    }
+                }
+                if (stack == null || stack.isEmpty()) stack = stackForKey(stored.key());
+                open(player, stack == null ? ItemStack.EMPTY : stack, stored.key(), code);
+            });
             return;
         }
         open(player, resolved.stack(), resolved.key(), code);
@@ -118,13 +135,21 @@ public final class FindCommand implements CommandHandler {
                 player.blockPosition().getZ(),
                 true);
         // A plain potion or single-enchant book can be stored under several item keys; search them all.
-        state.setEquivalentKeys(equivalentKeys(player, stack));
-        controller.openMain(player, state);
+        String shorthand = shorthands.encode(stack);
+        if (shorthand == null) {
+            controller.openMain(player, state);
+            return;
+        }
+        String prefix = ElementsItemMapper.identity(stack).material() + "#";
+        controller.prepare(player, () -> equivalentRows(prefix), rows -> {
+            state.setEquivalentKeys(equivalentKeys(player, shorthand, rows));
+            controller.openMain(player, state);
+        });
     }
 
     private record Resolved(ItemStack stack, String key) {}
 
-    private Resolved resolve(ServerPlayer player, String text) {
+    private Resolved resolve(String text) {
         ItemStack shorthand = shorthands.decode(text);
         if (shorthand != null && !shorthand.isEmpty()) {
             return new Resolved(shorthand, ElementsItemMapper.identity(shorthand).itemKey());
@@ -143,47 +168,42 @@ public final class FindCommand implements CommandHandler {
                 return new Resolved(candidate, ElementsItemMapper.identity(candidate).itemKey());
             }
         }
-        List<String> keys = shopQuery.matchingItemKeys(text, 10);
-        if (!keys.isEmpty()) {
-            String key = keys.stream()
-                    .filter(k -> k.equalsIgnoreCase(text))
-                    .findFirst()
-                    .orElse(keys.get(0));
-            ItemStack stack = stackFromStoredKey(player, key);
-            if (stack == null || stack.isEmpty()) stack = stackForKey(key);
-            return new Resolved(stack == null ? ItemStack.EMPTY : stack, key);
-        }
         return null;
     }
 
-    private ItemStack stackFromStoredKey(ServerPlayer player, String key) {
+    private record Stored(String key, ShopResult row) {}
+
+    private Stored stored(String text) {
+        List<String> keys = shopQuery.matchingItemKeys(text, 10);
+        if (keys.isEmpty()) return null;
+        String key = keys.stream().filter(k -> k.equalsIgnoreCase(text)).findFirst().orElse(keys.getFirst());
         try {
             List<ShopResult> rows = shopQuery.searchShops(ShopSearchQuery.builder()
                     .itemKey(key)
                     .allMatches(false)
                     .limit(1)
                     .build());
-            if (!rows.isEmpty()) {
-                ShopResult row = rows.get(0);
-                return FindPresentation.decodeItem(row.itemData(), row.material(), player.server);
-            }
+            return new Stored(key, rows.isEmpty() ? null : rows.getFirst());
         } catch (RuntimeException ignored) {
-            // fall back to the material prefix
+            return new Stored(key, null);
         }
-        return ItemStack.EMPTY;
     }
 
-    private Set<String> equivalentKeys(ServerPlayer player, ItemStack stack) {
-        String shorthand = shorthands.encode(stack);
-        if (shorthand == null) return Set.of();
-        String prefix = ElementsItemMapper.identity(stack).material() + "#";
-        Set<String> keys = new HashSet<>();
+    private List<ShopResult> equivalentRows(String prefix) {
         try {
-            List<ShopResult> rows = shopQuery.searchShops(ShopSearchQuery.builder()
+            return shopQuery.searchShops(ShopSearchQuery.builder()
                     .itemKey(prefix)
                     .fuzzy(true)
                     .allMatches(true)
                     .build());
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private Set<String> equivalentKeys(ServerPlayer player, String shorthand, List<ShopResult> rows) {
+        Set<String> keys = new HashSet<>();
+        try {
             for (ShopResult row : rows) {
                 ItemStack item = FindPresentation.decodeItem(row.itemData(), row.material(), player.server);
                 if (!item.isEmpty() && shorthand.equalsIgnoreCase(shorthands.encode(item))) {

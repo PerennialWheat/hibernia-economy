@@ -73,32 +73,51 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         return handlesPrices(bundle, total) && bundle.amount().signum() >= 0 && total.amount().signum() >= 0;
     }
 
-    // ShopDisplays asks once per sell offer with a zero customer UUID. Share the
-    // owner's limit within that display tick only. Menus and settlement always read live.
+    // Only ShopDisplays sends this sentinel. Interactive quotes and trades must always read live.
     private static final UUID ZERO_UUID = new UUID(0L, 0L);
-    private final java.util.Map<UUID, Money> displayLimits = new java.util.HashMap<>();
+    private final java.util.Map<Object, Money> displayLimits = new java.util.HashMap<>();
+    private final java.util.Set<Object> pending = new java.util.HashSet<>();
+    private final java.util.Set<Object> visible = new java.util.HashSet<>();
     private int displayTick = -1;
+    private MarketWriter displayWorker;
+
+    void displayWorker(MarketWriter writer) {
+        displayWorker = writer;
+    }
 
     @Override
     public Money maxSpend(ShopSale sale) {
         if (sale.customerBought()) return null;
-        if (!sale.server() && ZERO_UUID.equals(sale.customer())) {
+        String serverShop = sale.server() ? sale.shopId() : null;
+        UUID owner = sale.owner();
+        if (displayWorker != null && ZERO_UUID.equals(sale.customer())) {
             var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
             if (server != null && server.isSameThread()) {
-                if (displayTick != server.getTickCount()) {
-                    displayLimits.clear();
-                    displayTick = server.getTickCount();
+                int tick = server.getTickCount();
+                if (displayTick != tick) {
+                    if (displayTick < 0 || tick - displayTick > 40) displayLimits.clear();
+                    else displayLimits.keySet().retainAll(visible);
+                    visible.clear();
+                    displayTick = tick;
                 }
-                if (!displayLimits.containsKey(sale.owner())) displayLimits.put(sale.owner(), spendingLimit(sale));
-                return displayLimits.get(sale.owner());
+                Object key = serverShop == null ? owner : serverShop;
+                if (visible.add(key) && pending.add(key)) {
+                    displayWorker.submit(() -> spendingLimit(serverShop, owner), (value, failure) -> {
+                        pending.remove(key);
+                        if (failure == null) displayLimits.put(key, value);
+                        else displayLimits.remove(key);
+                    });
+                }
+                // Null means unlimited, so an unknown balance must be displayed conservatively.
+                return displayLimits.getOrDefault(key, currency.zero());
             }
         }
-        return spendingLimit(sale);
+        return spendingLimit(serverShop, owner);
     }
 
-    private Money spendingLimit(ShopSale sale) {
-        if (sale.server()) return serverSpendingLimit(sale.shopId());
-        int accountId = ownerAccountId(sale.owner());
+    private Money spendingLimit(String serverShop, UUID owner) {
+        if (serverShop != null) return serverSpendingLimit(serverShop);
+        int accountId = ownerAccountId(owner);
         if (accountId < 0) return currency.of(BigInteger.ZERO);
         Account account = api.getAccountById(accountId);
         return spendable(account);
