@@ -7,6 +7,63 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch four performance verification
+
+Baseline `ddc17a10`. No Elements API, version, schema or configuration changes.
+
+- **Realty.** Load world-scoped sign positions and region names before publishing a
+  backend. Ordinary signs pass through on an index miss even while a chunk query
+  is pending. Linked signs can wait for the profile. Registration, deletion and
+  rename maintain the index. World registration uses immutable identifiers.
+  Region suggestions and fallback lookup no longer issue SQL. Direct external
+  edits to the tables can leave the index stale until backend replacement or restart.
+- **Commands.** Resolve player identity on the server, then resolve accounts on
+  workers. Queue region creation, deletion, subregion creation and landlord updates
+  per region. Recheck the backend and captured world state before applying results.
+  WorldGuard and SQL remain separate stores. An interrupted operation or concurrent
+  external edit can require reconciliation. The occupied check and deletion are
+  separate database calls.
+- **Market.** The existing FIFO market worker now handles structural writes,
+  missing-shop reconciliation and position retirement. Capture Minecraft item
+  metadata and stock before submitting. Reject superseded callbacks and schedule
+  a fresh inventory check after publishing. Search preparation now runs database
+  reads off-thread. Display-only quotes use the previous refresh and conservatively
+  show no spending capacity until the first response. Preview preferences use the
+  server default until the stored preference arrives. Interactive quotes and
+  settlement retain the live synchronous contract.
+- **Diagnostics.** Add `-Dhibernia.traceServerSql=true` to a disposable server's
+  JVM arguments to log stack traces when the shared Hikari or Realty session pool
+  checks out a connection on the thread named `Server thread`. Disable after
+  testing. This measures connection checkouts, not SQL statements, filesystem
+  stalls or third-party pools.
+
+
+### Batch four results
+
+- Parent `3544dec4` and Realty `3ae032ce`. Release, build, framework tests,
+  Realty NeoForge build and backend tests passed with MariaDB 10.11 available.
+  XML reports including cached results showed 3,547 tests with zero failures
+  or skips across Realty NeoForge (36), Realty backend (876), Treasury (900),
+  Business (797), common (156), framework (97), REST (565) and API plugin (120).
+- Used two Mineflayer clients (operator and ordinary player) on an isolated
+  server. With RealtySign locked for ten seconds and four database sessions
+  waiting, an ordinary oak sign opened its editor on the first click and the
+  server answered /list. A registered freehold sign showed price and owner.
+  Exercised freehold and leasehold creation and deletion, sign registration
+  and removal, region completions, group, levy and fee commands, /bal, /firm
+  list, /find fallback and persisted preview changes.
+- Initial traces identified world registration, preview and redirect lookups.
+  After corrections the final traced run recorded zero server-thread connection
+  checkouts on exercised paths. Leasehold sign click output and subregion wand
+  flow remain unverified. No throughput benchmark was run.
+- A two-item shop showed 17 diamonds and 20 gold. Ten seconds after /item replace
+  changed the diamonds to nine the registry still showed 17. /economy reload
+  corrected it to nine and retained 20 gold. Keep the five-minute recovery sweep.
+  This run did not wait for the sweep itself.
+- Direct server-account mapping operations and some display-name cache misses
+  can still block. The test server was stopped and its disposable database
+  removed. No deployment to the existing server.
+
 ## Batch three performance verification
 
 Baseline `2b2d0aaa`, Realty `fe4bf141`. No schema or configuration changes.
