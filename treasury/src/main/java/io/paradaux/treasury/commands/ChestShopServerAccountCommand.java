@@ -5,7 +5,6 @@ import com.tac5studios.elementsvault.EconomyAPI;
 import com.tac5studios.elementsvault.EconomyService;
 import com.tac5studios.elementsvault.shop.ShopInfo;
 import com.tac5studios.elementsvault.shop.ShopRegistry;
-import com.tac5studios.elementsvault.shop.ShopSource;
 import io.paradaux.hibernia.framework.commander.annotations.Arg;
 import io.paradaux.hibernia.framework.commander.annotations.Command;
 import io.paradaux.hibernia.framework.commander.annotations.Description;
@@ -30,13 +29,11 @@ import java.util.Optional;
 @Command({"chestshop", "cs", "shop"})
 public final class ChestShopServerAccountCommand implements CommandHandler {
 
-    private final ServerShopAccounts accounts;
     private final ElementsBridge bridge;
     private final Message message;
 
     @Inject
-    public ChestShopServerAccountCommand(ServerShopAccounts accounts, ElementsBridge bridge, Message message) {
-        this.accounts = accounts;
+    public ChestShopServerAccountCommand(ElementsBridge bridge, Message message) {
         this.bridge = bridge;
         this.message = message;
     }
@@ -52,34 +49,18 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
             return;
         }
         String token = accountArg == null ? "" : accountArg.trim();
-        if (token.equalsIgnoreCase("clear") || token.equalsIgnoreCase("none") || token.equals("-")) {
-            if (!accounts.canClear(player, shopId)) {
-                send(player, "shop.server-account.no-access");
-                return;
+        boolean clear = token.equalsIgnoreCase("clear") || token.equalsIgnoreCase("none") || token.equals("-");
+        bridge.changeRoute(player, shopId, clear ? null : token, (result, name) -> {
+            switch (result) {
+                case SET -> send(player, "shop.server-account.set", "shop", shopId, "account", name);
+                case CLEARED -> send(player, "shop.server-account.cleared", "shop", shopId);
+                case DENIED -> send(player, "shop.server-account.no-access");
+                case FAILED -> send(player, "shop.server-account.failed");
+                case NOT_FOUND -> send(player, "shop.server-account.not-found", "account", token);
+                case NOT_GOVERNMENT -> send(player, "shop.server-account.not-government", "account", token);
+                case BLOCKED -> send(player, "shop.server-account.blocked", "account", token);
             }
-            accounts.clear(shopId);
-            bridge.sync().syncShopById(ShopSource.SERVER, shopId);
-            send(player, "shop.server-account.cleared", "shop", shopId);
-            return;
-        }
-        ServerShopAccounts.Resolution resolution = accounts.resolve(token);
-        if (!resolution.ok()) {
-            String key = switch (resolution.error()) {
-                case NOT_GOVERNMENT -> "shop.server-account.not-government";
-                case BLOCKED -> "shop.server-account.blocked";
-                default -> "shop.server-account.not-found";
-            };
-            send(player, key, "account", token);
-            return;
-        }
-        if (!accounts.canUse(player, resolution.account())) {
-            send(player, "shop.server-account.no-access");
-            return;
-        }
-        accounts.assign(shopId, resolution.account());
-        bridge.sync().syncShopById(ShopSource.SERVER, shopId);
-        send(player, "shop.server-account.set", "shop", shopId,
-                "account", resolution.account().getDisplayName());
+        });
     }
 
     /**

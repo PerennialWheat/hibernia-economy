@@ -106,7 +106,9 @@ through a queued refresh when the redirect cache changes.
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with Elements Economy 55f113f or later. V73 adds nullable identifiers for
+Deploy Treasury with the paired Elements Vault bb1f4aa and Elements Economy 6c4d57f
+builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
+V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
 
 Trades, refills, guarded hopper inserts, tracked menu closes and chunk loads queue a
@@ -117,12 +119,19 @@ Commands that directly replace slots and mods bypassing the guarded inventory ca
 a sweep to appear. Unloaded shops retain the last observation until loaded.
 
 Only changed stock snapshots enter the background writer, up to 64 offers per statement.
-The server thread still handles game state, account settlement, structural registry updates
-and a local sale journal write. Keep `config/treasury/pending-sales` writable and persistent.
-On a database error the writer retries after five seconds. On restart it replays pending
-history by trade ID. Replay never settles money or moves items. Inspect retained unreadable
-files and server warnings before removing anything. Losing the journal or crashing between
-ledger commit and journal creation can leave a gap in history. Notifications are best effort.
+Menus can show `...` for a pending balance and zero sell capacity until the shop's
+spending limit arrives. Other backends retain their synchronous defaults. The final
+trade still checks live funds and inventory. A server shop with an unresolved account
+write refuses paid trades. Retry the assignment or clear after checking the database.
+An unsuccessful mapping lookup must never select the default account.
+
+For paid trades the ledger and base sale row commit together. Tax collection follows
+the payment. Post-trade stock and actual tax update that row by trade and transaction
+ID. Free sales have no ledger posting. Keep `config/treasury/pending-sales` persistent
+for free sales and updates. The writer retries on database failure and replays files
+on startup. Replay never moves items or money. A crash before journaling can leave
+tax or stock incomplete or lose a free sale. Inventory saves are independent of MariaDB.
+Inspect retained unreadable files and warnings. Notifications are best effort.
 
 At startup and on `/economy reload`, Treasury retires missing positions only for known
 NeoForge dimensions after a complete player shop load. Ownerless rows also require a complete

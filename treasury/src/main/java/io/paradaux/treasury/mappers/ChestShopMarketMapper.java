@@ -34,6 +34,21 @@ public interface ChestShopMarketMapper {
             """)
     void insertSale(Map<String, Object> p);
 
+    @Update("""
+            UPDATE chestshop_sale SET tax_amount = #{tax}, shop_stock = #{stock,jdbcType=INTEGER}
+            WHERE elements_trade_id = #{trade} AND txn_id = #{txn}
+              AND NOT (tax_amount = #{tax} AND shop_stock <=> #{stock,jdbcType=INTEGER})
+            """)
+    int completeSale(@Param("trade") UUID trade, @Param("txn") long txn,
+                     @Param("tax") java.math.BigDecimal tax, @Param("stock") Integer stock);
+
+    @org.apache.ibatis.annotations.Select("""
+            SELECT EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{trade} AND txn_id = #{txn}
+                AND tax_amount = #{tax} AND shop_stock <=> #{stock,jdbcType=INTEGER})
+            """)
+    boolean receiptMatches(@Param("trade") UUID trade, @Param("txn") long txn,
+                           @Param("tax") java.math.BigDecimal tax, @Param("stock") Integer stock);
+
     @org.apache.ibatis.annotations.Select("SELECT EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id})")
     boolean saleRecorded(@Param("id") UUID id);
 

@@ -7,6 +7,53 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch five financial work, first pass
+
+Baseline `e5cea086`. Elements Vault `bb1f4aa`, Elements Economy `6c4d57f`.
+No new migration. Treasury build and release passed with 905 Treasury tests,
+zero skips or failures. Built the 1.21.1 Elements jars, published the additional
+Vault versions into a disposable Maven repository and assembled the matching
+Economy versions. Only NeoForge 1.21.1 was exercised in game.
+
+- Two Fabric MCP processes both identified as client2. Tested sequentially on
+  an isolated server. The first opened the ordinary sign editor in one click.
+  The second checked /bal and a denied account clear. No distinct-player race test.
+- An operator assigned a government account. With the mapping table locked for
+  ten seconds, /list still responded, a duplicate clear was refused and the first
+  completed on unlock. The database had no remaining assignment. Reusing an ID
+  after a failed removal and a restart still warrants checking the stored mapping.
+- Paid trades use a Guice-managed MyBatis transaction around transferChecked and
+  insertSale. A duplicate trade ID with a fresh ledger request rolled back both
+  postings in MariaDB 10.11. The integration suite also exercised duplicate
+  payments and replay of a paid receipt without creating a second sale.
+- An injected INSERT failure in a disposable database left the Fabric buyer with
+  $10,000 and no diamond. A $4 purchase and $2 resale left $9,997.96, tax $0.04
+  and two sales. With the preview changes, a second round left $9,995.92, tax
+  $0.08 and four sales. A further forced failure changed neither items nor money.
+- An accounts table lock delayed the shop balance while the menu opened. The
+  amount populated after unlock without a server-thread checkout. Before and
+  after preview changes, one successful buy, one taxed resale and one rejected
+  purchase generated 64 and 26 server-thread checkouts respectively. The order
+  of the rejected purchase changed. This is a trace comparison, not a benchmark.
+  Player-owned sell capacity and third-party providers were not exercised live.
+
+### Remaining financial work
+
+Treasury /pay already uses the framework's async command path. Elements
+transferAsync still schedules the synchronous transfer on the game thread.
+The optional methods added here are for display only. Settlement, inventory
+mutation and local journal writes can still stall the server. Tax and stock
+are finalized after payment. SQL cannot prove whether a Minecraft save includes
+an item delivery. A lost commit acknowledgement can also leave a trade ambiguous.
+
+Before deferring settlement across ticks, preserve a stable trade ID and the
+exact item components, reserve source items and destination capacity, and
+revalidate the shop, player, quote and inventory on the server thread. Test
+disconnect, unload, hopper access, simultaneous buyers, server shutdown and
+restarts on either side of payment and delivery. Recovery must distinguish a
+known rollback from an unknown commit and avoid automatic double delivery.
+The journal tested here repairs sale metadata only.
+
 ## Batch four performance verification
 
 Baseline `ddc17a10`. No Elements API, version, schema or configuration changes.

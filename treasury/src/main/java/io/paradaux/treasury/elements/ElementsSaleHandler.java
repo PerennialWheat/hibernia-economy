@@ -5,6 +5,8 @@ import com.tac5studios.elementsvault.shop.ShopSale;
 import com.tac5studios.elementsvault.shop.ShopSaleHandler;
 import com.tac5studios.elementsvault.shop.ShopSaleSettlement;
 import io.paradaux.treasury.api.TaxApi;
+import io.paradaux.treasury.api.market.ChestShopSaleRecord;
+import java.util.function.BiFunction;
 import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.model.economy.Account;
@@ -39,9 +41,15 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     private final ElementsCurrencyBackend backend;
     private final ServerShopAccounts serverShopAccounts;
 
+    private final ShopPayments payments;
+    private final BiFunction<ShopSale, Account, ChestShopSaleRecord> snapshot;
+
     public ElementsSaleHandler(TreasuryApi api, TaxApi taxApi, GroupResolver groups,
                                ElementsConfiguration config, ElementsCurrency currency, ElementsCurrencyBackend backend,
-                               ServerShopAccounts serverShopAccounts) {
+                               ServerShopAccounts serverShopAccounts, ShopPayments payments,
+                               BiFunction<ShopSale, Account, ChestShopSaleRecord> snapshot) {
+        this.payments = payments;
+        this.snapshot = snapshot;
         this.api = api;
         this.taxApi = taxApi;
         this.groups = groups;
@@ -86,10 +94,22 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
     }
 
     @Override
+    public java.util.Optional<java.util.concurrent.CompletionStage<Money>> previewMaxSpend(ShopSale sale) {
+        if (displayWorker == null || sale.customerBought()) return java.util.Optional.empty();
+        String serverShop = sale.server() ? sale.shopId() : null;
+        UUID owner = sale.owner();
+        if (serverShop != null && serverShopAccounts.changes().blocked(serverShop)) {
+            return java.util.Optional.of(java.util.concurrent.CompletableFuture.completedFuture(currency.zero()));
+        }
+        return java.util.Optional.of(displayWorker.preview(() -> spendingLimit(serverShop, owner)));
+    }
+
+    @Override
     public Money maxSpend(ShopSale sale) {
         if (sale.customerBought()) return null;
         String serverShop = sale.server() ? sale.shopId() : null;
         UUID owner = sale.owner();
+        if (serverShop != null && serverShopAccounts.changes().blocked(serverShop)) return currency.zero();
         if (displayWorker != null && ZERO_UUID.equals(sale.customer())) {
             var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
             if (server != null && server.isSameThread()) {
@@ -176,7 +196,16 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         Account account;
         int shopAccount;
         if (server) {
-            Integer assigned = serverShopAccounts.rawAccountId(sale.shopId());
+            Integer assigned;
+            try {
+                if (serverShopAccounts.changes().blocked(sale.shopId())) {
+                    return ShopSaleSettlement.fail(Component.literal("Shop account unavailable."));
+                }
+                assigned = serverShopAccounts.rawAccountId(sale.shopId());
+            } catch (RuntimeException failure) {
+                log.warn("Cannot determine account for shop {}", sale.shopId(), failure);
+                return ShopSaleSettlement.fail(Component.literal("Shop account unavailable."));
+            }
             if (assigned != null) {
                 assignedGovernmentShop = true;
                 account = api.getAccountById(assigned);
@@ -225,10 +254,12 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         String description = memo(sale, account, assignedGovernmentShop);
         boolean receiverIsAdmin = customerBought && server && !assignedGovernmentShop && !serverEconomyConfigured();
         long txnId;
+        ChestShopSaleRecord record;
         try {
             byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
-            txnId = api.transfer(new TransferRequest(sender, receiver, amount, description, senderInitiator,
-                    null, "ChestShop", dedup));
+            record = snapshot.apply(sale, server && !assignedGovernmentShop ? null : account);
+            txnId = payments.pay(sale.tradeId(), new TransferRequest(sender, receiver, amount, description,
+                    senderInitiator, null, "ChestShop", dedup), record);
         } catch (RuntimeException ex) {
             log.warn("Shop payment failed for trade {}", sale.tradeId(), ex);
             return ShopSaleSettlement.fail(Component.literal("Payment failed."));
@@ -247,17 +278,16 @@ public final class ElementsSaleHandler implements ShopSaleHandler {
         }
         // The post event runs synchronously. Keep the resolved owner even if the DB goes
         // offline immediately after commit. An interrupted event must not retain a trade.
-        settledOwners.put(sale.tradeId(), new SettledOwner(server && !assignedGovernmentShop ? null : account));
-        String reference = txnId > 0 ? Long.toString(txnId) : null;
-        return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), reference);
+        receipts.put(sale.tradeId(), new Payment(txnId, record));
+        return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), Long.toString(txnId));
     }
 
-    record SettledOwner(Account account) {}
+    record Payment(long transaction, ChestShopSaleRecord sale) {}
 
-    private final java.util.Map<UUID, SettledOwner> settledOwners = new java.util.WeakHashMap<>();
+    private final java.util.Map<UUID, Payment> receipts = new java.util.WeakHashMap<>();
 
-    SettledOwner takeSettledOwner(UUID tradeId) {
-        return settledOwners.remove(tradeId);
+    Payment takePayment(UUID tradeId) {
+        return receipts.remove(tradeId);
     }
 
     private BigDecimal collectSalesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,

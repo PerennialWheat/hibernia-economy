@@ -20,6 +20,9 @@ public interface ElementsServerShopAccountMapper {
             """)
     void upsert(@Param("shopId") String shopId, @Param("accountId") int accountId);
 
+    @Delete("DELETE FROM elements_server_shop_account WHERE shop_id = #{shopId} AND account_id = #{accountId}")
+    int deleteMatching(@Param("shopId") String shopId, @Param("accountId") int accountId);
+
     @Delete("DELETE FROM elements_server_shop_account WHERE shop_id = #{shopId}")
     void delete(@Param("shopId") String shopId);
 }

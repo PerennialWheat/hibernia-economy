@@ -21,6 +21,7 @@ public final class ShopMessages {
             Map.entry("shop.hologram-set", "{prefix}<#b8b8b8>Shop hologram is now</#b8b8b8> {secbegin}{value}{secend}<#b8b8b8>.</#b8b8b8>"),
             Map.entry("shop.preview-set", "{prefix}<#b8b8b8>Shop holograms are now</#b8b8b8> {secbegin}{value}{secend} <#b8b8b8>for you.</#b8b8b8>"),
             Map.entry("shop.settings-unavailable", "{prefix}<#ff9999>Shop settings are unavailable right now.</#ff9999>"),
+            Map.entry("shop.server-account.failed", "{prefix}<#ff9999>Could not confirm the shop account change. Try again.</#ff9999>"),
             Map.entry("shop.server-account.set", "{prefix}<#b8b8b8>Server shop</#b8b8b8> {secbegin}{shop}{secend} <#b8b8b8>now routes through</#b8b8b8> {secbegin}{account}{secend}<#b8b8b8>.</#b8b8b8>"),
             Map.entry("shop.server-account.cleared", "{prefix}<#b8b8b8>Server shop</#b8b8b8> {secbegin}{shop}{secend} <#b8b8b8>now uses the default server account.</#b8b8b8>"),
             Map.entry("shop.server-account.unknown-shop", "{prefix}<#ff9999>Unknown server shop:</#ff9999> {secbegin}{shop}{secend}"),

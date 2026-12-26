@@ -29,12 +29,18 @@ final class MarketWriter implements AutoCloseable {
     private final ChestShopMarketMapper mapper;
     private final Path directory;
     private final ConcurrentHashMap<UUID, StockWrite> pending = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> restoredPayments = new java.util.HashSet<>();
     private final ConcurrentLinkedQueue<Sale> sales = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<ChestShopSaleRecord> notifications = new ConcurrentLinkedQueue<>();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("Treasury-market").daemon().factory());
 
-    record Sale(UUID id, long time, ChestShopSaleRecord record) {}
+    // Older journal entries deserialize with paid=false and retain insert-on-replay semantics.
+    record Sale(UUID id, long time, ChestShopSaleRecord record, boolean paid) {
+        Sale(UUID id, long time, ChestShopSaleRecord record) {
+            this(id, time, record, false);
+        }
+    }
 
     MarketWriter(ChestShopMarketMapper mapper, Path directory) {
         this.mapper = mapper;
@@ -57,6 +63,7 @@ final class MarketWriter implements AutoCloseable {
                 try {
                     Sale sale = JSON.fromJson(Files.readString(file), Sale.class);
                     if (sale.record() == null || !file.equals(path(sale.id()))) throw new IOException("Invalid sale");
+                    if (sale.paid()) restoredPayments.add(sale.id());
                     sales.add(sale);
                 } catch (IOException | RuntimeException failure) {
                     LOG.error("Cannot replay sale file {}, retaining it", file, failure);
@@ -69,6 +76,11 @@ final class MarketWriter implements AutoCloseable {
 
     // Persist before returning to Elements. A retry never replays the actual trade.
     void enqueue(Sale sale) {
+        // Unlimited, untaxed paid trades already have their complete row. No file or SQL update.
+        if (sale.paid() && sale.record().shopStock() == null && sale.record().taxAmount().signum() == 0) {
+            notifications.add(sale.record());
+            return;
+        }
         try {
             Path temp = directory.resolve(sale.id() + ".tmp");
             String payload = JSON.toJson(sale);
@@ -108,6 +120,19 @@ final class MarketWriter implements AutoCloseable {
         });
     }
 
+    <T> java.util.concurrent.CompletionStage<T> preview(java.util.function.Supplier<T> work) {
+        var result = new java.util.concurrent.CompletableFuture<T>();
+        submit(work, (value, failure) -> {
+            if (failure == null) result.complete(value);
+            else result.completeExceptionally(failure);
+        });
+        return result;
+    }
+
+    boolean closing() {
+        return worker.isShutdown();
+    }
+
     void dispatch() {
         for (Runnable next; (next = completions.poll()) != null;) next.run();
         ChestShopSaleRecord next;
@@ -131,17 +156,28 @@ final class MarketWriter implements AutoCloseable {
             Sale sale = sales.poll();
             if (sale == null) break;
             try {
-                var parameters = MarketApiImpl.saleParameters(sale.record());
-                parameters.put("tradeId", sale.id());
-                parameters.put("occurredAt", new Timestamp(sale.time()));
-                try {
-                    mapper.insertSale(parameters);
-                    notifications.add(sale.record());
-                } catch (RuntimeException failure) {
-                    // Includes a crash after commit and before file removal.
-                    if (!mapper.saleRecorded(sale.id())) throw failure;
+                if (sale.paid()) {
+                    var row = sale.record();
+                    boolean updated = mapper.completeSale(sale.id(), row.txnId(), row.taxAmount(), row.shopStock()) == 1;
+                    if (!updated && !mapper.receiptMatches(sale.id(), row.txnId(), row.taxAmount(), row.shopStock())) {
+                        throw new IllegalStateException("Missing or mismatched paid sale " + sale.id());
+                    }
+                    if (updated || !restoredPayments.contains(sale.id())) notifications.add(row);
+                    restoredPayments.add(sale.id()); // also guard a retry after failed file removal
+                } else {
+                    var parameters = MarketApiImpl.saleParameters(sale.record());
+                    parameters.put("tradeId", sale.id());
+                    parameters.put("occurredAt", new Timestamp(sale.time()));
+                    try {
+                        mapper.insertSale(parameters);
+                        notifications.add(sale.record());
+                    } catch (RuntimeException failure) {
+                        // Includes a crash after commit and before file removal.
+                        if (!mapper.saleRecorded(sale.id())) throw failure;
+                    }
                 }
                 Files.deleteIfExists(path(sale.id()));
+                restoredPayments.remove(sale.id());
             } catch (IOException | RuntimeException failure) {
                 sales.add(sale);
                 retrySales = failed(failure);

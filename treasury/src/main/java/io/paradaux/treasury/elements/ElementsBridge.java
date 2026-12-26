@@ -2,6 +2,7 @@ package io.paradaux.treasury.elements;
 
 import com.google.inject.Inject;
 import com.tac5studios.elementsvault.EconomyAPI;
+import com.tac5studios.elementsvault.EconomyService;
 import com.tac5studios.elementsvault.event.RegisterCurrencyBackendsEvent;
 import com.tac5studios.elementsvault.event.RegisterShopSaleHandlersEvent;
 import com.tac5studios.elementsvault.event.ShopAccessEvent;
@@ -61,7 +62,7 @@ public final class ElementsBridge {
     @Inject
     public ElementsBridge(TreasuryApi api, AccountService accounts, LedgerService ledger, AccountRedirectCache redirects, TaxApi taxApi, GroupResolver groups,
                           MarketApi market, ShopQueryMapper shopQueryMapper,
-                          ChestShopMarketMapper marketMapper,
+                          ChestShopMarketMapper marketMapper, ShopPayments payments,
                           ElementsConfiguration config, EconomyConfiguration economyConfig,
                           ServerShopAccounts serverShopAccounts, FindPresentation findPresentation) {
         this.api = api;
@@ -75,8 +76,9 @@ public final class ElementsBridge {
         this.findPresentation = findPresentation;
         this.currency = new ElementsCurrency(api, economyConfig.getEconomyFormat());
         this.backend = new ElementsCurrencyBackend(api, accounts, ledger, taxApi, config, currency);
+        this.backend.previewWorker(writer);
         this.saleHandler = new ElementsSaleHandler(
-                api, taxApi, groups, config, currency, backend, serverShopAccounts);
+                api, taxApi, groups, config, currency, backend, serverShopAccounts, payments, this::snapshot);
         this.saleHandler.displayWorker(writer);
         this.sync = new ElementsShopSync(api, market, shopQueryMapper, marketMapper, saleHandler, redirects, writer, config);
 
@@ -146,17 +148,76 @@ public final class ElementsBridge {
         writer.close();
     }
 
+    public enum RouteResult { SET, CLEARED, DENIED, FAILED, NOT_FOUND, NOT_GOVERNMENT, BLOCKED }
+
+    public void changeRoute(net.minecraft.server.level.ServerPlayer player, String shopId, String target,
+                            java.util.function.BiConsumer<RouteResult, String> reply) {
+        String id = ServerShopAccounts.normalizeShopId(shopId);
+        var changes = serverShopAccounts.changes();
+        Object token = changes.begin(id);
+        if (token == null) {
+            reply.accept(RouteResult.FAILED, null);
+            return;
+        }
+        boolean clear = target == null;
+        writer.submit(() -> {
+            if (!clear) return serverShopAccounts.resolve(target);
+            var current = serverShopAccounts.current(id);
+            return new ServerShopAccounts.Resolution(current.account(), null, current.id());
+        }, (result, failure) -> {
+            if (!changes.current(id, token)) return;
+            boolean submitted = false;
+            try {
+                if (player.hasDisconnected() || writer.closing()) return;
+                if (failure != null || EconomyAPI.get().flatMap(EconomyService::shopRegistry)
+                        .flatMap(registry -> registry.serverShop(shopId)).isEmpty()) {
+                    reply.accept(RouteResult.FAILED, null);
+                    return;
+                }
+                if (!clear && !result.ok()) {
+                    reply.accept(RouteResult.valueOf(result.error().name()), null);
+                    return;
+                }
+                Account account = result.account();
+                if (!(clear ? serverShopAccounts.canClear(player, account) : serverShopAccounts.canUse(player, account))) {
+                    reply.accept(RouteResult.DENIED, null);
+                    return;
+                }
+                changes.writing(id);
+                writer.submit(() -> {
+                    if (clear) return serverShopAccounts.clearIfUnchanged(id, result.expectedId());
+                    serverShopAccounts.assign(id, account);
+                    return true;
+                }, (ok, error) -> {
+                    boolean success = error == null && Boolean.TRUE.equals(ok);
+                    if (!changes.finish(id, token, success)) return;
+                    if (writer.closing()) return;
+                    if (success) sync.syncShopById(ShopSource.SERVER, shopId);
+                    if (!player.hasDisconnected()) {
+                        reply.accept(!success ? RouteResult.FAILED : clear ? RouteResult.CLEARED : RouteResult.SET,
+                                account == null ? null : account.getDisplayName());
+                    }
+                });
+                submitted = true;
+            } finally {
+                if (!submitted) changes.finish(id, token, false);
+            }
+        });
+    }
+
     private void onShopCreated(ShopCreatedEvent event) {
         sync.syncShopById(event.shop().source(), event.shop().id());
     }
 
     private void onShopRemoved(ShopRemovedEvent event) {
         if (event.shop().source() == ShopSource.SERVER) {
-            try {
-                serverShopAccounts.clear(event.shop().id());
-            } catch (RuntimeException ignored) {
-                // the shop is gone; a stale mapping is harmless because lookups verify the shop
-            }
+            String id = ServerShopAccounts.normalizeShopId(event.shop().id());
+            var changes = serverShopAccounts.changes();
+            Object token = changes.removing(id);
+            writer.submit(() -> {
+                serverShopAccounts.clear(id);
+                return true;
+            }, (ok, error) -> changes.finish(id, token, error == null));
         }
         sync.deactivate(event.shop());
     }
@@ -183,25 +244,45 @@ public final class ElementsBridge {
         ShopSale sale = event.sale();
         if (!saleHandler.handles(sale)) return;
         ShopSaleReceipt receipt = event.receipt();
-        var settled = saleHandler.takeSettledOwner(sale.tradeId());
-        Account acc = settled == null ? null : settled.account();
-        boolean admin = sale.server() && acc == null;
-        Integer accountId = null;
-        String accountType = null;
-        Integer firmId = null;
-        UUID ownerUuid = null;
-        if (settled == null) {
+        var paid = saleHandler.takePayment(sale.tradeId());
+        ChestShopSaleRecord base;
+        if (paid != null) {
+            base = paid.sale();
+        } else {
+            Account acc = null;
             // Free trades have no ledger entry. Missing metadata must not lose the sale.
             try {
                 int id = sale.server() ? saleHandler.assignedServerAccountId(sale.shopId())
                         : (sale.owner() == null ? -1 : saleHandler.ownerAccountId(sale.owner()));
-                admin = sale.server() && id < 0;
                 if (id >= 0) acc = api.getAccountById(id);
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger(ElementsBridge.class)
                         .warn("Owner unavailable for trade {}", sale.tradeId(), failure);
             }
+            base = snapshot(sale, acc);
         }
+        BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
+        Long txnId = paid == null ? parseLong(receipt.reference()) : Long.valueOf(paid.transaction());
+        var completed = new ChestShopSaleRecord(txnId, base.direction(), base.customerUuid(), base.shopAccountId(),
+                base.shopAccountType(), base.shopFirmId(), base.shopOwnerUuid(), base.adminShop(),
+                base.material(), base.itemKey(), base.itemName(), base.itemCustom(), base.itemData(),
+                base.quantity(), base.unitPrice(), base.totalPrice(), tax, base.world(), base.signX(), base.signY(),
+                base.signZ(), postTradeStock(sale, receipt));
+        try {
+            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), completed, paid != null));
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(ElementsBridge.class).error("Cannot queue sale {}", sale.tradeId(), failure);
+        }
+        // Elements fires ShopUpdatedEvent(STOCK_CHANGED) after the trade, which refreshes only
+        // the stock columns for this shop.
+    }
+
+    private ChestShopSaleRecord snapshot(ShopSale sale, Account acc) {
+        boolean admin = sale.server() && acc == null;
+        Integer accountId = null;
+        String accountType = null;
+        Integer firmId = null;
+        UUID ownerUuid = null;
         if (acc != null) {
             accountId = acc.getAccountId();
             accountType = acc.getAccountType() == null ? null : acc.getAccountType().name();
@@ -223,20 +304,11 @@ public final class ElementsBridge {
         BigDecimal total = ElementsIds.amount(sale.total().amount());
         int quantity = sale.quantity();
         BigDecimal unit = quantity > 0 ? total.divide(BigDecimal.valueOf(quantity), 4, RoundingMode.HALF_UP) : total;
-        BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
-        Long txnId = parseLong(receipt.reference());
-        Integer shopStock = postTradeStock(sale, receipt);
-        try {
-            writer.enqueue(new MarketWriter.Sale(sale.tradeId(), System.currentTimeMillis(), new ChestShopSaleRecord(
-                    txnId, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
+        return new ChestShopSaleRecord(
+                    null, sale.customerBought() ? "BUY" : "SELL", sale.customer(),
                     accountId, accountType, firmId, ownerUuid, admin,
                     item.material(), item.itemKey(), item.itemName(), item.custom(), item.itemData(),
-                    quantity, unit, total, tax, world, x, y, z, shopStock)));
-        } catch (RuntimeException failure) {
-            org.slf4j.LoggerFactory.getLogger(ElementsBridge.class).error("Cannot queue sale {}", sale.tradeId(), failure);
-        }
-        // Elements fires ShopUpdatedEvent(STOCK_CHANGED) after the trade, which refreshes only
-        // the stock columns for this shop.
+                    quantity, unit, total, BigDecimal.ZERO, world, x, y, z, null);
     }
 
     /**

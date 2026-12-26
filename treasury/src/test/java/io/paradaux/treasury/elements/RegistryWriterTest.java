@@ -11,6 +11,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
     @Test
+    void previewCompletesOnlyAtDispatchAndPreservesUnlimitedAndFailure(@TempDir Path directory) throws Exception {
+        var ready = new CountDownLatch(1);
+        try (var writer = new MarketWriter(null, directory)) {
+            var unlimited = writer.preview(() -> null).toCompletableFuture();
+            var failed = writer.preview(() -> {
+                throw new IllegalStateException("offline");
+            }).toCompletableFuture();
+            writer.submit(() -> {
+                ready.countDown();
+                return true;
+            }, (ignored, error) -> {});
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(unlimited.isDone()).isFalse();
+            writer.dispatch();
+            assertThat(unlimited).isCompletedWithValue(null);
+            assertThat(failed).isCompletedExceptionally();
+        }
+    }
+
+    @Test
     void ordersUpdatesAndReportsFailuresBackOnTheCaller(@TempDir Path directory) throws Exception {
         var work = new ArrayList<Integer>();
         var replies = new ArrayList<String>();

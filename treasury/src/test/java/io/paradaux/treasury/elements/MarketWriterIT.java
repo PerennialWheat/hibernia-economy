@@ -5,6 +5,11 @@ import io.paradaux.treasury.internal.api.MarketApiImpl;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper.StockWrite;
 import io.paradaux.treasury.testsupport.IntegrationTestBase;
+import io.paradaux.treasury.model.economy.TransferRequest;
+import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.services.LedgerService;
+import io.paradaux.treasury.utils.Idempotency;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -15,6 +20,67 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class MarketWriterIT extends IntegrationTestBase {
+    @Test
+    void paidSaleAndLedgerCommitTogetherAndRecoveryOnlyCompletesTheReceipt(@TempDir Path folder) throws Exception {
+        var ledger = injector.getInstance(LedgerService.class);
+        var accounts = injector.getInstance(AccountService.class);
+        var payments = injector.getInstance(ShopPayments.class);
+        var mapper = injector.getInstance(ChestShopMarketMapper.class);
+        ledger.bootstrapGovernmentAccounts();
+        UUID buyer = UUID.randomUUID();
+        UUID trade = UUID.randomUUID();
+        int from = ledger.resolveOrCreatePersonal(buyer).getAccountId();
+        int to = ledger.resolveOrCreatePersonal(UUID.randomUUID()).getAccountId();
+        int faucet = accounts.getGovernmentAccountByName("starting-balances").getAccountId();
+        ledger.transfer(new TransferRequest(faucet, from, BigDecimal.valueOf(50), "fund", buyer, null, "test", null));
+        var request = new TransferRequest(from, to, BigDecimal.TEN, "buy", buyer, null,
+                "ChestShop", Idempotency.sha256("chestshop:settle:" + trade));
+        var draft = diamond(null, buyer, BigDecimal.ZERO, null);
+        var before = accounts.getBalanceReadOnly(from);
+        var other = accounts.getBalanceReadOnly(to);
+        long txn = payments.pay(trade, request, draft);
+        assertThat(mapper.saleRecorded(trade)).isTrue();
+        assertThatThrownBy(() -> payments.pay(trade, request, draft)).isInstanceOf(RuntimeException.class);
+        // Force a real duplicate-key failure AFTER posting a different ledger transfer.
+        var another = new TransferRequest(from, to, BigDecimal.TEN, "buy", buyer, null, "ChestShop", null);
+        assertThatThrownBy(() -> payments.pay(trade, another, draft)).isInstanceOf(RuntimeException.class);
+        assertThat(accounts.getBalanceReadOnly(from)).isEqualByComparingTo(before.subtract(BigDecimal.TEN));
+        assertThat(accounts.getBalanceReadOnly(to)).isEqualByComparingTo(other.add(BigDecimal.TEN));
+
+        var receipt = diamond(txn, buyer, new BigDecimal("0.50"), 9);
+        new MarketWriter(mapper, folder).enqueue(new MarketWriter.Sale(trade, 123, receipt, true));
+        var replay = new MarketWriter(mapper, folder);
+        replay.restore();
+        replay.flush();
+        assertThat(folder.resolve(trade + ".json")).doesNotExist();
+        var duplicate = new MarketWriter(mapper, folder);
+        duplicate.enqueue(new MarketWriter.Sale(trade, 123, receipt, true));
+        var recovered = new MarketWriter(mapper, folder);
+        recovered.restore();
+        recovered.flush();
+        try (var bus = mockStatic(MarketApiImpl.class, CALLS_REAL_METHODS)) {
+            recovered.dispatch();
+            bus.verify(() -> MarketApiImpl.dispatchSaleEvent(any()), never());
+        }
+        assertThat(folder.resolve(trade + ".json")).doesNotExist();
+        try (var connection = dataSource.getConnection();
+             var query = connection.prepareStatement("SELECT tax_amount, shop_stock FROM chestshop_sale WHERE txn_id=?")) {
+            query.setLong(1, txn);
+            try (var rows = query.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getBigDecimal(1)).isEqualByComparingTo("0.50");
+                assertThat(rows.getInt(2)).isEqualTo(9);
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    private static ChestShopSaleRecord diamond(Long txn, UUID buyer, BigDecimal tax, Integer stock) {
+        return new ChestShopSaleRecord(txn, "BUY", buyer, null, null, null, null, true,
+                "DIAMOND", "diamond", "Diamond", false, null, 1, BigDecimal.TEN, BigDecimal.TEN,
+                tax, "world", 1, 2, 3, stock);
+    }
+
     @Test
     void retryAfterOutageAndReplayAfterCommitOnlyInsertOnce(@TempDir Path folder) throws Exception {
         var unavailable = mock(ChestShopMarketMapper.class);

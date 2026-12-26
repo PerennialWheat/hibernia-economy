@@ -30,7 +30,7 @@ class ElementsSaleHandlerTest {
         var config = mock(io.paradaux.treasury.internal.model.config.ElementsConfiguration.class);
         var assignments = mock(ServerShopAccounts.class);
         when(assignments.rawAccountId("market")).thenReturn(null);
-        var handler = new ElementsSaleHandler(null, null, null, config, credits, null, assignments);
+        var handler = new ElementsSaleHandler(null, null, null, config, credits, null, assignments, null, null);
         assertNull(handler.serverSpendingLimit("market"));
         when(config.getServerEconomyAccount()).thenReturn("account:invalid");
         assertEquals(BigInteger.ZERO, handler.serverSpendingLimit("market").amount());

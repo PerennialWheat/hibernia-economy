@@ -156,6 +156,18 @@ public final class ElementsCurrencyBackend implements CurrencyBackend {
 
     // ---------- player balances ----------
 
+    private MarketWriter previews;
+
+    void previewWorker(MarketWriter worker) {
+        previews = worker;
+    }
+
+    @Override
+    public Optional<java.util.concurrent.CompletionStage<BigInteger>> previewBalance(UUID player) {
+        if (previews == null) return Optional.empty();
+        return Optional.of(previews.preview(() -> balance(player)));
+    }
+
     @Override
     public BigInteger balance(UUID player) {
         int id = resolveAccountId(player, false);

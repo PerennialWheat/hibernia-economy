@@ -27,7 +27,11 @@ public final class ServerShopAccounts {
         BLOCKED
     }
 
-    public record Resolution(Account account, ResolveError error) {
+    public record Resolution(Account account, ResolveError error, Integer expectedId) {
+        Resolution(Account account, ResolveError error) {
+            this(account, error, null);
+        }
+
         public boolean ok() {
             return account != null;
         }
@@ -57,11 +61,8 @@ public final class ServerShopAccounts {
     public Integer rawAccountId(String shopId) {
         String id = normalizeShopId(shopId);
         if (id.isEmpty()) return null;
-        try {
-            return mapper.findAccountId(id);
-        } catch (RuntimeException ex) {
-            return null;
-        }
+        // Only a successful query returning no row permits fallback to SYSTEM.
+        return mapper.findAccountId(id);
     }
 
     /** Assigned live GOVERNMENT account id for a server shop, or null when none is usable. */
@@ -101,8 +102,6 @@ public final class ServerShopAccounts {
             }
         } catch (NumberFormatException ex) {
             return new Resolution(null, ResolveError.NOT_FOUND);
-        } catch (RuntimeException ex) {
-            return new Resolution(null, ResolveError.NOT_FOUND);
         }
         if (account == null) return new Resolution(null, ResolveError.NOT_FOUND);
         if (account.getAccountType() != AccountType.GOVERNMENT) {
@@ -133,24 +132,28 @@ public final class ServerShopAccounts {
                 || groups.hasPermission(player.getUUID(), "economy.shop.admin");
     }
 
-    /** Whether the player may clear this server shop's assigned account. */
-    public boolean canClear(ServerPlayer player, String shopId) {
-        if (player == null) return false;
-        if (isStaff(player) || groups.hasPermission(player.getUUID(), "ChestShop.government.*")) {
-            return true;
-        }
-        Integer stored = rawAccountId(shopId);
-        if (stored == null) return false;
-        try {
-            Account account = api.getAccountById(stored);
-            if (account == null || account.getAccountType() != AccountType.GOVERNMENT) return false;
-            String name = account.getDisplayName() == null ? "" : account.getDisplayName();
-            return !name.isEmpty()
-                    && groups.hasPermission(player.getUUID(),
-                            "ChestShop.government." + name.toLowerCase(Locale.ROOT));
-        } catch (RuntimeException ex) {
-            return false;
-        }
+    record Current(Integer id, Account account) {}
+
+    Current current(String shopId) {
+        Integer id = rawAccountId(shopId);
+        return new Current(id, id == null ? null : api.getAccountById(id));
+    }
+
+    boolean clearIfUnchanged(String shopId, Integer expected) {
+        return expected == null ? rawAccountId(shopId) == null : mapper.deleteMatching(shopId, expected) == 1;
+    }
+
+    boolean canClear(ServerPlayer player, Account account) {
+        if (isStaff(player) || groups.hasPermission(player.getUUID(), "ChestShop.government.*")) return true;
+        return account != null && account.getAccountType() == AccountType.GOVERNMENT
+                && account.getDisplayName() != null && !account.getDisplayName().isEmpty()
+                && canUse(player, account);
+    }
+
+    private final ShopRoutingChanges changes = new ShopRoutingChanges();
+
+    ShopRoutingChanges changes() {
+        return changes;
     }
 
     /**
