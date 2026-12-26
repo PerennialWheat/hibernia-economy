@@ -217,3 +217,31 @@ NeoForge 21.1.268, Java 21, MariaDB 11.4.5, a 5% player-shop rate and 2% server 
 
 Stop the isolated server before removing its database and world. The test listener is not a
 release dependency.
+
+## Realty and Framework merge audit
+
+Compared the pinned forks at economy `9ad4b548` with upstream Realty `56098ab5`
+and Framework `bfdfb117`. Both upstream tips were ancestors. Realty merge `948b1001`
+preserved the settings change from `6964d834` with the same stable patch ID against
+the incoming parent. Framework had no post-fork merge to resolve. Economy merge
+`053008cb` retained both histories. The discrepancies below were in the adapters.
+
+| Priority | Area | Correction and evidence |
+| --- | --- | --- |
+| High | Realty authority | Check the invited agent's conflict exemption. A firm manager received zero invitations with only the inviter exempt and one with only the invitee exempt. The authority itself remained ineligible in both cases. |
+| High | Region access | Removed the broad `realty.admin` shortcut. Match Paper's direct and inherited ownership rules, title and tenancy precedence, transfer routing and administrative redefine gate. Tests compare command defaults to Paper's descriptor. Live explicit denial blocked operator redefine. |
+| High | Sign placement | Query WorldGuard build access at the physical sign independently of the advertised region. A non-operator with the landlord bypass was refused in a protected area, then succeeded after gaining membership there. One sign was recorded. |
+| Medium | Framework upgrades | Restore additive config and message reconciliation before loading. Include bundled contents in the version marker because NeoForge releases can reuse a version. Live startup restored a deleted setting and message, retaining a custom key, comment, custom message and tax overrides. |
+
+Verified Realty `4b08b851` and Framework `35ca975` with Java 21. The economy build
+and release passed with a disposable MariaDB 10.11 instance at +05:30. Test reports
+showed 97 Framework, 876 Realty backend, 6 NeoForge adapter, 345 Realty REST and
+274 Realty frontend tests passing. Run the economy and Realty builds sequentially
+on Windows because the composite builds share output jars.
+
+Live checks used a disposable NeoForge 21.1.268 world and two temporary protocol
+clients. Both Fabric bridges had empty saved server lists. The checks cover server
+behavior, not graphical rendering. Paper-only dialog, menu and integration fixtures
+remain outside the NeoForge suites. The Framework command annotation permits
+method overrides and upstream has the same visibility and execution split.
+No change was made to that contract.
