@@ -18,7 +18,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,14 +42,24 @@ class SalesCommandTest {
     Message message;
 
     @Mock
-    Player sender;
+    ServerPlayer sender;
 
     private SalesCommand command;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void bootstrapMinecraft() {
+        try (var mods = org.mockito.Mockito.mockStatic(net.neoforged.fml.loading.LoadingModList.class)) {
+            var empty = org.mockito.Mockito.mock(net.neoforged.fml.loading.LoadingModList.class);
+            mods.when(net.neoforged.fml.loading.LoadingModList::get).thenReturn(empty);
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+        }
+    }
 
     @BeforeEach
     void setUp() {
         command = new SalesCommand(sales, accountService, message);
-        when(sender.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(sender.getUUID()).thenReturn(UUID.randomUUID());
         lenient().when(accountService.formatAmount(any())).thenReturn("$0.00");
     }
 

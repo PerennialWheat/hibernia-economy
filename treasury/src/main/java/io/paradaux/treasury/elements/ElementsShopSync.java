@@ -164,7 +164,7 @@ public final class ElementsShopSync {
                 }
             });
         }
-        schedule.tick(lastPositions.keySet(), config.getStockRecoverySeconds(), this::refresh);
+        schedule.tick(config.getStockRecoverySeconds(), this::refresh);
     }
 
     private void refresh(ShopKey key) {
@@ -216,6 +216,7 @@ public final class ElementsShopSync {
 
     private void writeListing(ShopKey shopKey, ShopInfo shop, ShopRegistry registry) {
         if (shop.positions().isEmpty()) {
+            schedule.forget(shopKey);
             ShopPosition previous = lastPositions.remove(shopKey);
             if (previous != null) {
                 retirePosition(previous);
@@ -225,6 +226,7 @@ public final class ElementsShopSync {
         ShopPosition main = shop.positions().get(0);
         // Never let a delayed removal deactivate a replacement at the same position.
         pendingRemovals.remove(main);
+        schedule.track(shopKey);
         ShopPosition previous = lastPositions.put(shopKey, main);
         if (previous != null && !previous.equals(main)) {
             retirePosition(previous);
@@ -335,6 +337,7 @@ public final class ElementsShopSync {
     public void deactivate(ShopInfo shop) {
         ShopKey shopKey = key(shop);
         invalidate(shopKey);
+        schedule.forget(shopKey);
         ShopPosition pos = shop.positions().isEmpty()
                 ? lastPositions.remove(shopKey)
                 : shop.positions().get(0);

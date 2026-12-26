@@ -2,7 +2,6 @@ package io.paradaux.treasury.elements;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
@@ -13,17 +12,47 @@ class StockScheduleTest {
     void hotShopsAreDeduplicatedAndDoNotStarveRecovery() {
         var schedule = new StockSchedule<Integer>();
         var keys = IntStream.range(0, 100).boxed().toList();
+        keys.forEach(schedule::track);
         var seen = new ArrayList<Integer>();
         for (int i = 0; i < 100; i++) schedule.changed(0);
         keys.subList(0, 70).forEach(schedule::changed);
-        schedule.tick(keys, 20, seen::add);
+        schedule.tick(20, seen::add);
         assertThat(seen).containsExactlyElementsOf(keys.subList(0, 32));
-        for (int i = 1; i < 400; i++) schedule.tick(keys, 20, seen::add);
+        for (int i = 1; i < 400; i++) schedule.tick(20, seen::add);
         assertThat(seen).containsExactlyElementsOf(keys);
         schedule.changed(0);
         schedule.clear();
-        schedule.tick(List.of(), 20, seen::add);
+        schedule.tick(20, seen::add);
         assertThat(seen).hasSize(100);
+    }
+
+    @Test
+    void changesDuringSweepDoNotLoseOrResurrectListings() {
+        var schedule = new StockSchedule<Integer>();
+        schedule.track(1);
+        schedule.track(2);
+        var seen = new ArrayList<Integer>();
+        for (int i = 0; i < 200; i++) schedule.tick(20, seen::add);
+        assertThat(seen).containsExactly(1);
+        schedule.forget(1);
+        schedule.changed(2);
+        schedule.forget(2);
+        schedule.track(3);
+        for (int i = 0; i < 1000; i++) schedule.tick(20, seen::add);
+        assertThat(seen).containsExactly(1, 3, 3);
+    }
+
+    @Test
+    void reducingIntervalDoesNotDumpTheRemainingSweepIntoOneTick() {
+        var schedule = new StockSchedule<Integer>();
+        IntStream.range(0, 6000).forEach(schedule::track);
+        var seen = new ArrayList<Integer>();
+        for (int tick = 0; tick < 6000; tick++) {
+            schedule.tick(tick < 500 ? 300 : 20, seen::add);
+            assertThat(seen.size()).isEqualTo(tick + 1);
+        }
+        schedule.tick(20, seen::add);
+        assertThat(seen.size()).isEqualTo(6015);
     }
 
     // Simulated 5-minute window. One offer per shop. Timings exclude Minecraft and SQL.
@@ -35,6 +64,7 @@ class StockScheduleTest {
             for (int[] inventory : inventories) Arrays.fill(inventory, 1);
             for (boolean legacy : new boolean[] {true, false}) {
                 var schedule = new StockSchedule<Integer>();
+                if (!legacy) keys.forEach(schedule::track);
                 int[] stock = new int[count];
                 Arrays.fill(stock, 54);
                 inventories[0][0] = 1;
@@ -59,7 +89,7 @@ class StockScheduleTest {
                         if (stock[key] != sum) latency[0] = now - 10;
                         stock[key] = sum;
                     };
-                    if (!legacy) schedule.tick(keys, 300, scan);
+                    if (!legacy) schedule.tick(300, scan);
                     else {
                         // Previous scheduler in steady state, starting on a sweep boundary.
                         if (tick % 400 == 0) queue.addAll(keys);

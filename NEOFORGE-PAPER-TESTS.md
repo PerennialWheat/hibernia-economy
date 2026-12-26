@@ -1,5 +1,14 @@
 # Paper test review
 
+## Batch two
+
+The Treasury, Business and Treasury API plugin build lists now exclude 65 Paper fixtures.
+The batch one counts below are historical. Three more Treasury suites run on Java 21.
+SalesCommandTest boots the Minecraft registries with an empty mod list for a player mock.
+TransactionEntryRendererTest captures the message parameters and renders the actual bundled
+template. TreasuryCommandAsyncTest checks both method annotations. It does not simulate
+scheduler shutdown or callback ordering.
+
 Review baseline is NeoForge 8ca102e1. The three module build files excluded 66 Paper test files.
 Three files now compile and run. The other 63 remain upstream fixtures. Each row identifies the
 platform dependency or replacement that still needs coverage. A listed test is not a claim of full parity.
@@ -33,10 +42,10 @@ excluded Paper fixtures, bringing the count to 68.
 | FineCommandTest | Bukkit offline lookup and messages. Port issue, debtor checks and revoke through a command fixture. |
 | GovCommandTest | Bukkit command sender. Port argument, access and output assertions through a command source fixture. |
 | PayCommandTest | Bukkit player and lookup. ElementsTransferIT covers ledger contention only. Exercise command validation separately. |
-| SalesCommandTest | Bukkit command sender. Port argument, access and output assertions through a command source fixture. |
-| TransactionEntryRendererTest | Bukkit sender and plugin. Compare rendered links, labels and amounts. |
+| SalesCommandTest | Running. Seven cases cover pagination, day limits and the owner perspective on trades. |
+| TransactionEntryRendererTest | Running. Two cases cover signed amounts, color, literal memo text and category labels. |
 | TransactionsCommandTest | Bukkit command sender. Port argument, access and output assertions through a command source fixture. |
-| TreasuryCommandAsyncTest | Bukkit scheduler and sender. Test handoff, shutdown and callback ordering through the framework. |
+| TreasuryCommandAsyncTest | Running. Both admin balance and info must remain asynchronous. |
 | TasklieDeploymentListenerTest | Paper service registration or plugin startup. Test the corresponding mod lifecycle and optional dependencies. |
 | FeatureFlagProviderTest | Paper service registration or plugin startup. Test the corresponding mod lifecycle and optional dependencies. |
 | TreasuryPlaceholderExpansionTest | Paper PlaceholderAPI and plugin lifecycle. Retain for merges. Check NeoForge optional integration startup independently. |
