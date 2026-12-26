@@ -52,6 +52,13 @@ public interface ChestShopMarketMapper {
     @org.apache.ibatis.annotations.Select("SELECT EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id})")
     boolean saleRecorded(@Param("id") UUID id);
 
+    // A consistent snapshot could miss an in-flight commit from a previous server process.
+    @org.apache.ibatis.annotations.Select("""
+            SELECT EXISTS(SELECT 1 FROM ledger_txns WHERE client_dedup_key = #{key} LOCK IN SHARE MODE)
+                 + EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id} LOCK IN SHARE MODE)
+            """)
+    int settlementEvidence(@Param("id") UUID id, @Param("key") byte[] key);
+
     record StockWrite(UUID token, Integer stock, Integer capacity) {}
 
     @Update("""

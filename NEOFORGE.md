@@ -147,25 +147,51 @@ game thread to reserve items. It waits up to two seconds for inventory validatio
 while holding the payment transaction open. A busy shop or customer must retry later.
 A stalled database can delay other trades on the same queue.
 
-An unresolved UUID file blocks paid trades for that customer and shop. Unreadable
-recovery state suspends paid trades. Do not delete the directory to clear a warning.
+On startup Treasury checks the ledger key and sale ID. An unpaid server or admin
+purchase with an explicitly read-only reservation is archived automatically when
+both rows are absent. No money or items move. Older files have no such proof.
+Other unresolved UUID files block paid trades for that customer and shop. Unreadable
+state suspends paid trades. Do not delete the journal to clear a warning.
 
-1. Stop the server and back up the database, inventories, shop storage and journal.
-2. Substitute the file UUID for `<trade>` and check the committed sale.
+### Operator review
+
+These player commands require operator level 4 and `treasury.admin.deliveries`
+(default OP). Use `/shop deliveries` or `/shop deliveries list <page>` to see
+up to five IDs per page. Only files loaded on startup can be resolved. A new
+interruption in the current session requires a clean restart before review.
+
+1. Back up the world, shop storage, database and journal. Keep affected shops
+   closed during reconciliation. Inspect with `/shop deliveries inspect <uuid>`.
+   Substitute the trade UUID for `<trade>` to check the payment and tax separately.
 
    ```sql
    SELECT txn_id, total_price, tax_amount, shop_stock
    FROM chestshop_sale
    WHERE elements_trade_id = UNHEX(REPLACE('<trade>', '-', ''));
+   SELECT txn_id, message FROM ledger_txns
+   WHERE client_dedup_key IN (
+     UNHEX(SHA2(CONCAT('chestshop:settle:', '<trade>'), 256)),
+     UNHEX(SHA2(CONCAT('chestshop:tax:', '<trade>'), 256))
+   );
    ```
 
-3. Compare the ledger and tax postings with the intent, saved inventories, linked
-   storage and shop stock. A payment alone cannot establish delivery. The
-   `applied-YYYY-MM-DD.jsonl` files record game-thread application before the
-   next world save. Daily rotation retains the current and previous UTC dates.
-4. Reconcile only confirmed discrepancies. Record any manual correction with the
-   trade ID. Archive the resolved UUID file outside the directory and restart.
-   Never replay an inventory mutation or repeat a charge based only on a file.
+2. Compare saved customer inventory and shop stock, including linked storage,
+   with the intent and postings. Payment can commit before tax collection.
+   `paid` means both the ledger key and sale exist. `unpaid` means both are
+   absent. A disagreement blocks resolution until the records are reconciled.
+3. Correct only verified discrepancies and record the correction under the UUID.
+   Then use `/shop deliveries resolve <uuid> paid reconciled` or substitute
+   `unpaid` for a verified unpaid trade. The command rechecks the state, archives
+   the intent under `reviewed/` with the operator UUID and releases the hold.
+   It never refunds, recharges or moves items.
+
+The daily `applied-YYYY-MM-DD.jsonl` files record game-thread application.
+Normal rotation retains the current and previous UTC dates. After an abrupt
+exit, startup preserves the retained files in `pending-deliveries/crash-review/`
+and warns operators. These files can include earlier, fully saved trades.
+Compare timestamps near the crash with player and world saves even if the
+pending list is empty. Archive reviewed folders outside `crash-review/` while
+stopped. No file proves the inventory was saved. Never replay a journal blindly.
 
 For an asynchronous player transfer with an unknown outcome, check
 `ledger_txns.client_dedup_key = UNHEX('<reference>')` using the logged reference

@@ -7,6 +7,41 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6A financial reliability
+
+Baseline `c19eefd5`. Treasury build and release passed with 913 tests, zero failures
+and zero skips. Changes are confined to Treasury, its tests and these notes.
+No migration, Elements interface change or change to prices, taxes or permissions
+for existing commands. See [operator review](NEOFORGE.md#operator-review).
+
+Two distinct MCP clients used a disposable NeoForge 21.1.268 server, MariaDB
+10.11 and a local connection fault injector. The isolated server omitted WorldGuard
+after a SculkBlockMixin descriptor failure. Region protection was outside these tests.
+
+- Cutting the connection before forwarding COMMIT left zero sales. Restart archived
+  the new read-only purchase without touching inventory. A legacy file from the
+  same scenario lacked proof and remained under review.
+- Forwarding COMMIT but dropping the reply left one $4 sale, no delivered item
+  and a paid intent. Retry was blocked. A false unpaid confirmation, non-operator
+  resolution and repeated resolution were refused. After manual correction the
+  operator archived the intent without additional postings.
+- Forced JVM termination during the sale insert rolled back. Killing the process
+  after a $10 payment during the tax insert left a paid intent, no second diamond
+  and no completed tax posting. Check tax separately during manual reconciliation.
+- Killing the JVM after a $4 delivery and before the next save reverted the buyer
+  from two diamonds to one and stock from two to three. The payment persisted.
+  Repeating with the session marker preserved timestamped evidence outside daily
+  rotation and warned the operator without replay. Normal shutdown cleared the
+  marker. This is evidence for manual review, not an atomic inventory save.
+- A test-only mod provided a two-slot NeoForge item handler on a beacon with
+  any-inventory enabled. Automated extraction via the guarded capability took
+  nothing. Direct removal through the backing handler during a six-second delay
+  prevented payment. A normal purchase moved one diamond and recorded $0.50 tax.
+  This does not cover every third-party storage mod or persistent storage format.
+- Reloading Elements during a delayed insert invalidated the old quote. Stopping
+  during another delayed insert saved the world without adding a sale. These
+  were process and socket interruptions, not physical power-loss tests.
+
 ## Batch 5B asynchronous settlement
 
 Baseline `a953cb7b`. Vault `d0301ae` and Economy `d7064be` add opt-in provider

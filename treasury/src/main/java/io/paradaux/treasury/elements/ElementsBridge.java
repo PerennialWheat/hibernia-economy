@@ -94,6 +94,8 @@ public final class ElementsBridge {
         // Elements populates both registries at normal priority on this same event.
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
+                writer.recovery().stopped());
     }
 
     public ElementsCurrency currency() {
@@ -146,6 +148,31 @@ public final class ElementsBridge {
 
     public void close() {
         writer.close();
+    }
+
+    public void reviewDelivery(net.minecraft.server.level.ServerPlayer player, String page, String trade, String expected) {
+        if (!player.hasPermissions(4)) {
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Operator level 4 required."));
+            return;
+        }
+        var operator = player.getUUID();
+        final int number;
+        final UUID id;
+        try {
+            number = page == null ? 1 : Integer.parseInt(page);
+            id = trade == null ? null : UUID.fromString(trade);
+            if (id != null && !id.toString().equalsIgnoreCase(trade)) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid page or trade UUID."));
+            return;
+        }
+        writer.submit(() -> id == null ? writer.recovery().list(number)
+                : writer.recovery().review(id, expected, operator), (message, error) -> {
+            if (!player.hasDisconnected() && player.hasPermissions(4)) {
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        error == null ? message : "Delivery review failed. Check server logs."));
+            }
+        });
     }
 
     public enum RouteResult { SET, CLEARED, DENIED, FAILED, NOT_FOUND, NOT_GOVERNMENT, BLOCKED }

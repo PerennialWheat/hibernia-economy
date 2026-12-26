@@ -156,6 +156,9 @@ permissions:
   treasury.admin.transfer:
     description: Force a transfer between any two accounts (player/government/business/account)
     default: op
+  treasury.admin.deliveries:
+    description: Review and archive interrupted Elements deliveries (requires operator level 4)
+    default: op
   treasury.admin.inspect:
     description: Inspect any account's balance and details (debug)
     default: op

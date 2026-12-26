@@ -126,6 +126,10 @@ class TreasuryCommandGateTableTest {
             entry("ChestShopToggleCommand: toggle hologram <visible>", RELATIONSHIP_IN_SERVICE),
             entry("ChestShopToggleCommand: toggle preview <visible>", RELATIONSHIP_IN_SERVICE),
             entry("ChestShopServerAccountCommand: server-account <shop> <account>", RELATIONSHIP_IN_COMMAND),
+            entry("ChestShopServerAccountCommand: deliveries", RELATIONSHIP_IN_COMMAND),
+            entry("ChestShopServerAccountCommand: deliveries list <page>", RELATIONSHIP_IN_COMMAND),
+            entry("ChestShopServerAccountCommand: deliveries inspect <trade>", RELATIONSHIP_IN_COMMAND),
+            entry("ChestShopServerAccountCommand: deliveries resolve <trade> <state> reconciled", RELATIONSHIP_IN_COMMAND),
             entry("WrappedCommand: wrapped <page>", RELATIONSHIP_IN_SERVICE),
             entry("WrappedCommand: wrapped", RELATIONSHIP_IN_SERVICE));
 

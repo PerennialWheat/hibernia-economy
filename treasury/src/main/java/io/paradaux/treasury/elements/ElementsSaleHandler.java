@@ -284,7 +284,8 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
         var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
         var intent = new TradeRecovery.Intent(sale.tradeId(), sale.customer(), sale.shopId(), sale.offerKey(),
                 sale.customerBought(), sale.quantity(), quote.base().totalPrice().toPlainString(),
-                sale.item().save(server.registryAccess()).toString(), String.valueOf(sale.owner()), sale.positions().toString());
+                sale.item().save(server.registryAccess()).toString(), String.valueOf(sale.owner()), sale.positions().toString(),
+                sale.server() && sale.customerBought());
         var handoff = new Handoff(intent, () -> (!quote.server() || !serverShopAccounts.changes().blocked(quote.shopId()))
                 && reserve.getAsBoolean());
         return displayWorker.submitAsync(() -> settle(quote, handoff));

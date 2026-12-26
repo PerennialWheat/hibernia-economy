@@ -68,8 +68,10 @@ final class MarketWriter implements AutoCloseable {
 
     // Only the worker waits. A timed-out request cannot later mutate the world.
     boolean reserve(java.util.function.BooleanSupplier action) {
+        if (closing()) return false;
         var request = new java.util.concurrent.FutureTask<Boolean>(() -> !closing() && action.getAsBoolean());
         completions.add(request);
+        if (closing() && completions.remove(request)) return false;
         try {
             return request.get(2, TimeUnit.SECONDS);
         } catch (Exception failure) {
@@ -251,6 +253,10 @@ final class MarketWriter implements AutoCloseable {
             } while ((retrySales == 0 && !sales.isEmpty()) || (retryStock == 0 && !pending.isEmpty()));
         });
         worker.shutdown();
+        // Release any waiting reservation while closing() prevents it from touching inventory.
+        for (var task : completions) {
+            if (task instanceof java.util.concurrent.FutureTask<?> && completions.remove(task)) task.run();
+        }
         try {
             if (!worker.awaitTermination(10, TimeUnit.SECONDS)) {
                 worker.shutdownNow();

@@ -43,7 +43,9 @@ class MarketWriterIT extends IntegrationTestBase {
         assertThat(mapper.saleRecorded(trade)).isFalse();
         assertThat(accounts.getBalanceReadOnly(from)).isEqualByComparingTo(before);
         assertThat(accounts.getBalanceReadOnly(to)).isEqualByComparingTo(other);
+        assertThat(mapper.settlementEvidence(trade, request.dedupKey())).isZero();
         long txn = payments.pay(trade, request, draft);
+        assertThat(mapper.settlementEvidence(trade, request.dedupKey())).isEqualTo(2);
         assertThat(mapper.saleRecorded(trade)).isTrue();
         assertThatThrownBy(() -> payments.pay(trade, request, draft)).isInstanceOf(RuntimeException.class);
         // Force a real duplicate-key failure AFTER posting a different ledger transfer.

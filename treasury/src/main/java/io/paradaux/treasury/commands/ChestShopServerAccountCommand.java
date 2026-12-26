@@ -10,6 +10,7 @@ import io.paradaux.hibernia.framework.commander.annotations.Command;
 import io.paradaux.hibernia.framework.commander.annotations.Description;
 import io.paradaux.hibernia.framework.commander.annotations.GreedyArg;
 import io.paradaux.hibernia.framework.commander.annotations.Route;
+import io.paradaux.hibernia.framework.commander.annotations.Permission;
 import io.paradaux.hibernia.framework.commander.annotations.Sender;
 import io.paradaux.hibernia.framework.commander.spi.CommandHandler;
 import io.paradaux.hibernia.framework.i18n.Message;
@@ -36,6 +37,30 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
     public ChestShopServerAccountCommand(ElementsBridge bridge, Message message) {
         this.bridge = bridge;
         this.message = message;
+    }
+
+    @Permission("treasury.admin.deliveries")
+    @Route("deliveries")
+    public void deliveries(@Sender ServerPlayer player) {
+        bridge.reviewDelivery(player, "1", null, null);
+    }
+
+    @Permission("treasury.admin.deliveries")
+    @Route("deliveries list <page>")
+    public void listDeliveries(@Sender ServerPlayer player, @Arg("page") String page) {
+        bridge.reviewDelivery(player, page, null, null);
+    }
+
+    @Permission("treasury.admin.deliveries")
+    @Route("deliveries inspect <trade>")
+    public void inspectDelivery(@Sender ServerPlayer player, @Arg("trade") String trade) {
+        bridge.reviewDelivery(player, null, trade, null);
+    }
+
+    @Permission("treasury.admin.deliveries")
+    @Route("deliveries resolve <trade> <state> reconciled")
+    public void resolveDelivery(@Sender ServerPlayer player, @Arg("trade") String trade, @Arg("state") String state) {
+        bridge.reviewDelivery(player, null, trade, state);
     }
 
     @Route("server-account <shop> <account>")
