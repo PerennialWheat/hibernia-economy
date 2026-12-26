@@ -39,8 +39,12 @@ public final class FirmNameResolver implements ParameterResolver<FirmName> {
     @Override
     public List<String> suggestions(String prefix, CommandSourceStack sender) {
         ServerPlayer p = sender.getPlayer();
-        if (p != null) {
-            return Suggestions.match(cache.playerFirmNames(p.getUUID()), prefix, 20);
+        return suggestionsFor(prefix, p == null ? null : p.getUUID());
+    }
+
+    List<String> suggestionsFor(String prefix, java.util.UUID player) {
+        if (player != null) {
+            return Suggestions.match(cache.playerFirmNames(player), prefix, 20);
         }
         return Suggestions.match(cache.activeFirmNames(), prefix, 20);
     }

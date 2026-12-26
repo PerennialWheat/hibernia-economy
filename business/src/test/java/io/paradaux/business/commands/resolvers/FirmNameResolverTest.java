@@ -51,15 +51,13 @@ class FirmNameResolverTest {
     @Test
     void playerSuggestionsStayWithOwnFirmsButOtherNamesResolve() {
         FirmSuggestionCache cache = org.mockito.Mockito.mock(FirmSuggestionCache.class);
-        org.bukkit.entity.Player player = org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
-        java.util.UUID id = java.util.UUID.randomUUID();
-        when(player.getUniqueId()).thenReturn(id);
-        when(cache.playerFirmNames(id)).thenReturn(List.of("Acme"));
+        java.util.UUID player = java.util.UUID.randomUUID();
+        when(cache.playerFirmNames(player)).thenReturn(List.of("Acme"));
         FirmNameResolver resolver = new FirmNameResolver(cache);
 
-        assertThat(resolver.suggestions("", player)).containsExactly("Acme");
-        assertThat(resolver.suggestions("Glob", player)).isEmpty();
-        assertThat(resolver.resolve("Globex", player)).contains(new FirmName("Globex"));
+        assertThat(resolver.suggestionsFor("", player)).containsExactly("Acme");
+        assertThat(resolver.suggestionsFor("Glob", player)).isEmpty();
+        assertThat(resolver.resolve("Globex", null)).contains(new FirmName("Globex"));
         org.mockito.Mockito.verify(cache, org.mockito.Mockito.never()).activeFirmNames();
     }
 
@@ -69,11 +67,9 @@ class FirmNameResolverTest {
     void suggestions_forConsole_useActiveFirmNames() {
         when(firms.listAllActiveFirms()).thenReturn(List.of(firm("Acme"), firm("Globex")));
 
-        // A null sender is not an instanceof Player, so the console branch runs. The first call is
-        // cold (it only kicks the async load); the next is served from memory.
         FirmNameResolver resolver = resolver();
-        assertThat(resolver.suggestions("", null)).isEmpty();
-        assertThat(resolver.suggestions("", null)).containsExactlyInAnyOrder("Acme", "Globex");
+        assertThat(resolver.suggestions("", org.mockito.Mockito.mock(net.minecraft.commands.CommandSourceStack.class))).isEmpty();
+        assertThat(resolver.suggestions("", org.mockito.Mockito.mock(net.minecraft.commands.CommandSourceStack.class))).containsExactlyInAnyOrder("Acme", "Globex");
     }
 
     @Test
@@ -81,7 +77,7 @@ class FirmNameResolverTest {
         when(firms.listAllActiveFirms()).thenReturn(List.of(firm("Acme"), firm("Globex")));
 
         FirmNameResolver resolver = resolver();
-        resolver.suggestions("ac", null); // cold: kicks the load
-        assertThat(resolver.suggestions("ac", null)).containsExactly("Acme");
+        resolver.suggestions("ac", org.mockito.Mockito.mock(net.minecraft.commands.CommandSourceStack.class)); // cold: kicks the load
+        assertThat(resolver.suggestions("ac", org.mockito.Mockito.mock(net.minecraft.commands.CommandSourceStack.class))).containsExactly("Acme");
     }
 }

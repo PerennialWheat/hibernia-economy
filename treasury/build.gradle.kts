@@ -135,7 +135,6 @@ sourceSets {
             "io/paradaux/treasury/integration/TreasuryPlaceholderExpansionTest.java",
             "io/paradaux/treasury/integration/TreasuryPlaceholderHookTest.java",
             "io/paradaux/treasury/integration/TreasuryWithoutPlaceholderApiTest.java",
-            "io/paradaux/treasury/internal/api/MarketApiImplTest.java",
             "io/paradaux/treasury/internal/model/config/AtomicConfigurationReloadTest.java",
             "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationBukkitCtorTest.java",
             "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationYamlTest.java",

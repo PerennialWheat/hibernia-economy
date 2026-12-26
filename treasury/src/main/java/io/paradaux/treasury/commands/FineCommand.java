@@ -369,8 +369,12 @@ public class FineCommand implements CommandHandler {
     }
 
     private boolean canFineFrom(ServerPlayer player, Account account) {
-        return permissions.has(player.createCommandSourceStack(), "treasury.gov.admin")
-                || membershipService.canSpend(account.getAccountId(), player.getUUID());
+        return canFineFrom(permissions.has(player.createCommandSourceStack(), "treasury.gov.admin"),
+                membershipService, account.getAccountId(), player.getUUID());
+    }
+
+    static boolean canFineFrom(boolean admin, MembershipService membership, int governmentId, UUID actor) {
+        return admin || membership.canSpend(governmentId, actor);
     }
 
     private void listFines(ServerPlayer sender, KnownPlayer target) {

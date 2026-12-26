@@ -54,8 +54,10 @@ class FirmStaffServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        var scheduler = org.mockito.Mockito.mock(io.paradaux.hibernia.framework.platform.HiberniaScheduler.class);
+        org.mockito.Mockito.lenient().when(scheduler.isMainThread()).thenReturn(true);
         svc = new FirmStaffServiceImpl(
-                firms, roles, staff, accounts, () -> chat, new io.paradaux.business.threading.MainThreadAccess(null));
+                firms, roles, staff, accounts, () -> chat, new io.paradaux.business.threading.MainThreadAccess(scheduler));
     }
 
     private Firm acme() {
@@ -576,12 +578,7 @@ class FirmStaffServiceImplTest {
         when(staff.listCurrentEmployeesByFirm(1)).thenReturn(new java.util.ArrayList<>());
 
         // Roster members are filtered by online status; all are offline in tests.
-        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-            bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
-            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(org.mockito.ArgumentMatchers.any(UUID.class)))
-                    .thenReturn(null);
-            assertThat(svc.getOnlineEmployees(1)).isEmpty();
-        }
+        assertThat(svc.getOnlineEmployees(1)).isEmpty();
     }
 
     @Test
@@ -590,12 +587,7 @@ class FirmStaffServiceImplTest {
         when(roles.findProprietorRoleName(1)).thenReturn("Boss");
         when(staff.listCurrentEmployeesByFirm(1)).thenReturn(new java.util.ArrayList<>());
 
-        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-            bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
-            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(org.mockito.ArgumentMatchers.any(UUID.class)))
-                    .thenReturn(null);
-            assertThat(svc.getOnlineEmployees("Acme")).isEmpty();
-        }
+        assertThat(svc.getOnlineEmployees("Acme")).isEmpty();
     }
 
     @Test
