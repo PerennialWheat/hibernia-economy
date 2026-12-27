@@ -114,25 +114,30 @@ public class FirmChatServiceImpl implements FirmChatService {
     public void onChat(ServerChatEvent event) {
         ServerPlayer sender = event.getPlayer();
         UUID senderUuid = sender.getUUID();
+        // A selected channel owns the message even when membership cannot be verified.
+        if (!activeFirm.containsKey(senderUuid)) return;
+        event.setCanceled(true);
         Integer firmId = activeFirm(senderUuid).orElse(null);
         if (firmId == null) {
+            sender.sendSystemMessage(Component.literal(activeFirm.containsKey(senderUuid)
+                    ? "Firm message not sent. Could not verify your membership."
+                    : "Firm message not sent. You left firm chat because you are no longer a member."));
             return;
         }
-        event.setCanceled(true);
-        String body = event.getRawText();
+        Component body = event.getMessage();
         List<ServerPlayer> recipients = recipients(senderUuid);
         String firmName = firmName(firmId);
         for (ServerPlayer recipient : recipients) {
             boolean participant = firmId.equals(activeFirm(recipient.getUUID()).orElse(null));
             String line = participant
-                    ? "[Firm] " + sender.getGameProfile().getName() + ": " + body
+                    ? "[Firm] " + sender.getGameProfile().getName() + ": "
                     : "[Firm Spy] " + (firmName == null ? "?" : firmName) + " "
-                            + sender.getGameProfile().getName() + ": " + body;
-            recipient.sendSystemMessage(Component.literal(line));
+                            + sender.getGameProfile().getName() + ": ";
+            recipient.sendSystemMessage(Component.literal(line).append(body));
         }
         if (recipients.stream().noneMatch(r -> r.getUUID().equals(senderUuid))) {
             sender.sendSystemMessage(Component.literal(
-                    "[Firm] " + sender.getGameProfile().getName() + ": " + body));
+                    "[Firm] " + sender.getGameProfile().getName() + ": ").append(body));
         }
     }
 
