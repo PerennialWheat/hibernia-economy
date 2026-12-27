@@ -72,6 +72,38 @@ class ElementsTransferIT extends IntegrationTestBase {
         org.mockito.Mockito.verify(interrupted).committed(org.mockito.Mockito.any());
     }
 
+    @Test
+    void repeatedEscrowKeyCannotAuthorizeASecondDelivery(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var ledger = injector.getInstance(LedgerService.class);
+        var accounts = injector.getInstance(AccountService.class);
+        ledger.bootstrapGovernmentAccounts();
+        var api = injector.getInstance(TreasuryApiImpl.class);
+        var backend = new ElementsCurrencyBackend(api, accounts, ledger, injector.getInstance(TaxApi.class),
+                new io.paradaux.treasury.internal.model.config.ElementsConfiguration(), new ElementsCurrency(api, "$0.00"));
+        UUID player = UUID.randomUUID();
+        int sender = ledger.resolveOrCreatePersonal(player).getAccountId();
+        int faucet = accounts.getGovernmentAccountByName("starting-balances").getAccountId();
+        ledger.transfer(new TransferRequest(faucet, sender, BigDecimal.TEN, "fund", player, null, "test", null));
+        var before = backend.balance(player);
+        var key = UUID.randomUUID();
+        var cause = Cause.auction("listing", player).withReason("bid " + key);
+        try (var writer = new MarketWriter(null, dir.resolve("sales"))) {
+            backend.attach(writer, injector.getInstance(ShopPayments.class));
+            var first = backend.escrow(key, player, BigInteger.TEN, false, cause).toCompletableFuture();
+            var replay = backend.escrow(key, player, BigInteger.TEN, false, cause).toCompletableFuture();
+            long limit = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (!replay.isDone() && System.nanoTime() < limit) {
+                writer.dispatch();
+                Thread.sleep(5);
+            }
+            assertThat(first).isCompleted();
+            assertThat(first.join().transactionId()).isPositive();
+            assertThat(replay).isCompletedExceptionally();
+            assertThat(backend.balance(player)).isEqualTo(before.subtract(BigInteger.TEN));
+        }
+    }
+
     private void exerciseTransfers(java.nio.file.Path dir, ShopPayments payments)
             throws Exception {
         var ledger = injector.getInstance(LedgerService.class);

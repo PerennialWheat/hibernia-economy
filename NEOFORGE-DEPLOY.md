@@ -8,14 +8,51 @@ The optional web applications and third-party dependencies are separate.
 See the [build guide](NEOFORGE.md)
 for source checkouts and the rolling version format.
 
-## Auction deployment decision
+## Auction recovery
 
-Elements enables auctions by default. The 9A preview improvements cover menu reads.
-A confirmed auction bid still performed synchronous database work. For a new server
-that requires zero server-thread financial SQL, set `enabled = false` under
-`[auction_house]` in `config/elements_economy/features.toml` and restart before
-players join. On an existing server, reconcile active auctions, held bids and
-collection boxes before disabling access.
+9A.5 requires matching Treasury, Elements Vault and Elements Economy builds. Older 9A
+jars still use blocking bids. Reconcile any existing bids, collection boxes and tills
+before switching. Do not disable auctions with payouts outstanding. For a fresh server,
+set `enabled = false` under `[auction_house]` in `config/elements_economy/features.toml`
+before startup if you cannot provide manual recovery.
+
+Back up the database, world and player data, configured Elements store and
+`elements_economy/auction-audit/` together while stopped. Protect the journal as financial
+data. Preserve its full history. The audit expects the default JSON store, Python 3.10+
+and a MariaDB client with read access. Use a client option file for credentials.
+
+```sh
+python ops/audit-elements.py /backup/elements_economy -- mariadb --defaults-extra-file=/private/audit.cnf treasury
+```
+
+Run against matching snapshots. The script exits nonzero for review or input errors.
+It checks posting pairs and totals, materialized balances, sale amounts and links, aggregate
+shop tax, and Treasury credit auction receipts against the shared system account, active
+bids and collection boxes. Review any absent collections. Missing files can also indicate
+data loss. Pre-journal balances need a documented opening reconciliation. The gross less
+seller credits figure includes tax and rounding. Check it against the applicable rates and
+exemptions independently. Non-auction system flows, including external plugins, require
+their own source records. A balanced ledger cannot prove that every intended payment happened.
+
+If an auction is suspended, keep it closed and stop the server. Check storage errors,
+`pending.json`, and `receipts.jsonl`. For an operation UUID from the pending record,
+look up its Treasury posting on the primary after in-flight work has stopped.
+
+```sql
+SELECT t.txn_id, t.message, p.account_id, p.amount
+FROM ledger_txns t JOIN ledger_postings p USING (txn_id)
+WHERE t.client_dedup_key = UNHEX(SHA2(CONCAT('elements:', '<operation-uuid>'), 256));
+```
+
+Compare actor, listing, old bid, currency and amount in minor units against the actual
+accounts and both stored collections. Finish and removal redistribute held bids without
+new ledger entries. A collection can cover several credits. Trace each box owner's deltas.
+Check player inventory and delivery history separately. A committed payment alone does
+not prove item delivery. Never reissue a debit or payout to fix a missing receipt.
+If the exact missing state is proven, restore only that state in a backup copy, record the
+decision and reference in the journal, archive the resolved pending marker outside its
+active path and recheck before reopening. Preserve evidence and keep auctions suspended
+if any outcome is uncertain. Never edit historical ledger postings.
 
 ## Install
 

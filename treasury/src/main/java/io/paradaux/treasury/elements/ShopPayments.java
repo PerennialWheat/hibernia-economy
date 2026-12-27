@@ -43,7 +43,7 @@ public class ShopPayments {
         return account.isArchived() ? -1 : account.getAccountId();
     }
 
-    record Balances(BigDecimal sender, BigDecimal recipient) {}
+    record Balances(BigDecimal sender, BigDecimal recipient, long transactionId) {}
 
     boolean committed(byte[] key) {
         return transactions.findByDedupKeyLocking(key) != null;
@@ -52,14 +52,15 @@ public class ShopPayments {
     /** Read both trigger-updated balances while the postings still hold the row locks. */
     @Transactional
     public void transfer(TransferRequest request, Consumer<Balances> capture) {
-        if (!ledger.transferChecked(request).created()) throw new IllegalStateException("Duplicate transfer");
+        var transfer = ledger.transferChecked(request);
+        if (!transfer.created()) throw new IllegalStateException("Duplicate transfer");
         var rows = accounts.readBalances(List.of(request.fromAccountId(), request.toAccountId()));
         if (rows.size() != 2) throw new IllegalStateException("Missing transfer balance");
         var first = rows.get(0);
         var second = rows.get(1);
         capture.accept(first.getAccountId() == request.fromAccountId()
-                ? new Balances(first.getBalance(), second.getBalance())
-                : new Balances(second.getBalance(), first.getBalance()));
+                ? new Balances(first.getBalance(), second.getBalance(), transfer.txnId())
+                : new Balances(second.getBalance(), first.getBalance(), transfer.txnId()));
     }
 
     record Settlement(long transaction, BigDecimal tax, Runnable afterCommit) {}

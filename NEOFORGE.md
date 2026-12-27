@@ -103,10 +103,10 @@ Treasury, Business and TreasuryAPI must all be installed with the same release v
 Treasury checks this before migrating. Deploy the pinned Elements Vault and Elements Economy
 builds together. Their versions are independent of the three economy mods.
 
-Leave the Elements overlap guard enabled and keep `treasury_commands` out of
-`overlap_guard.force_on`. When Treasury is installed, the guard suppresses the overlapping
-balance, payment, leaderboard and administrative money commands and Elements starting balances.
-Disabling the guard can produce an ambiguous command tree.
+Treasury always owns the overlapping wallet commands and starting balances when installed.
+Neither disabling the Elements overlap guard nor forcing on `treasury_commands` overrides
+this rule. Distinct Elements subcommands remain available. Install the matching Vault and
+Economy commits pinned in CI. See [auction recovery](NEOFORGE-DEPLOY.md#auction-recovery).
 
 The public Treasury currency exposes player wallets only. Named account aliases and synthetic
 shop identities cannot be used as wallets. Keep using Treasury account commands for business

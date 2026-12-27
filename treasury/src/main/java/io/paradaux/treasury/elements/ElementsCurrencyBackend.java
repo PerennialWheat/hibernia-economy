@@ -33,7 +33,7 @@ import java.util.Optional;
  * Public wallets accept player UUIDs only. Shop identities resolve separately.
  * Amounts are whole cents; the ledger stores DECIMAL(19,2).
  */
-public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyBackend.AsyncTransfers, CurrencyBackend.AsyncBalances {
+public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyBackend.AsyncEscrow, CurrencyBackend.AsyncTransfers, CurrencyBackend.AsyncBalances {
 
     private static final Logger log = LoggerFactory.getLogger(ElementsCurrencyBackend.class);
 
@@ -205,15 +205,14 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
         if (id < 0) return Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount));
         int sys = systemAccountId();
         BigInteger before = ElementsIds.cents(api.getBalanceByAccountId(id));
-        if (id == sys) {
-            return Result.ok(currency.of(amount), currency.of(before), currency.of(before));
-        }
+        if (id == sys) return Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount));
         int from = toOwner ? sys : id;
         int to = toOwner ? id : sys;
         UUID initiator = toOwner ? ElementsIds.CHESTSHOP_SYSTEM_UUID : owner;
         try {
-            api.transfer(new TransferRequest(from, to, ElementsIds.amount(amount), memo(cause, toOwner),
-                    initiator, null, "Elements", null));
+            long txn = api.transfer(new TransferRequest(from, to, ElementsIds.amount(amount),
+                    memo(cause, toOwner ? "deposit" : "withdrawal"), initiator, null, "Elements", key(UUID.randomUUID())));
+            log.debug("Elements payment txn={} from={} to={}", txn, from, to);
         } catch (RuntimeException ex) {
             return fail(ex, amount);
         }
@@ -296,7 +295,7 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
             int sender = payments.personalWallet(from);
             int receiver = sender < 0 ? -1 : payments.personalWallet(to);
             return new MarketWriter.Payment<>(sender, receiver,
-                    () -> pay(from, sender, receiver, amount, key));
+                    () -> pay(from, sender, receiver, amount, cause, key));
         }).exceptionallyCompose(error -> {
             if (error instanceof MarketWriter.OutcomeUnknown) {
                 String reference = java.util.HexFormat.of().formatHex(key);
@@ -315,14 +314,14 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
         int sender = resolveAccountId(from, true);
         if (sender < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         int receiver = resolveAccountId(to, true);
-        return pay(from, sender, receiver, amount, key);
+        return pay(from, sender, receiver, amount, cause, key);
     }
 
-    private Receipt pay(UUID from, int sender, int receiver, BigInteger amount, byte[] key) {
+    private Receipt pay(UUID from, int sender, int receiver, BigInteger amount, Cause cause, byte[] key) {
         if (sender < 0 || receiver < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         if (sender == receiver) return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
-        var request = new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
-                from, null, "Elements", key);
+        var request = new TransferRequest(sender, receiver, ElementsIds.amount(amount), memo(cause, "transfer"),
+                from, null, "Elements", key == null ? key(UUID.randomUUID()) : key);
         try {
             if (key != null) {
                 var balances = committedBalances(request);
@@ -387,10 +386,47 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
         return balance.compareTo(amount) >= 0;
     }
 
-    private static String memo(Cause cause, boolean deposit) {
-        String base = deposit ? "Elements deposit" : "Elements withdrawal";
-        if (cause != null && cause.reason() != null && !cause.reason().isBlank()) return base + ": " + cause.reason();
-        return base;
+    private static byte[] key(UUID operation) {
+        return io.paradaux.treasury.utils.Idempotency.sha256("elements:" + operation);
+    }
+
+    static String memo(Cause cause, String action) {
+        String base = "Elements " + action;
+        if (cause == null) return base;
+        String text = base + " " + cause.type() + " " + java.util.Objects.toString(cause.source(), "")
+                + " " + java.util.Objects.toString(cause.reason(), "");
+        if (cause.actor() != null) {
+            String actor = " by " + cause.actor();
+            text = cause.type() == Cause.Type.AUCTION ? text + actor : base + actor + text.substring(base.length());
+        }
+        text = text.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").strip();
+        int limit = TransferRequest.MAX_MESSAGE_LENGTH;
+        if (text.length() <= limit) return text;
+        return text.substring(0, Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit);
+    }
+
+    @Override
+    public java.util.concurrent.CompletionStage<Posting> escrow(UUID operation, UUID player,
+            BigInteger amount, boolean credit, Cause cause) {
+        if (!playerId(player) || amount.signum() <= 0 || cause.type() != Cause.Type.AUCTION
+                || !player.equals(cause.actor())) throw new IllegalArgumentException("Invalid auction payment");
+        return worker.submitAsync(() -> {
+            int id = resolveAccountId(player, true);
+            int sys = systemAccountId();
+            if (id < 0 || id == sys) return new Posting(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), 0);
+            var request = new TransferRequest(credit ? sys : id, credit ? id : sys, ElementsIds.amount(amount),
+                    memo(cause, credit ? "credit" : "debit"), credit ? ElementsIds.CHESTSHOP_SYSTEM_UUID : player,
+                    null, "Elements", key(operation));
+            try {
+                var balances = committedBalances(request);
+                var after = ElementsIds.cents(credit ? balances.recipient() : balances.sender());
+                var before = credit ? after.subtract(amount) : after.add(amount);
+                return new Posting(Result.ok(currency.of(amount), currency.of(before), currency.of(after)), balances.transactionId());
+            } catch (IllegalStateException rejected) {
+                if (!"Insufficient funds".equals(rejected.getMessage())) throw rejected;
+                return new Posting(fail(rejected, amount), 0);
+            }
+        });
     }
 
     private Result fail(RuntimeException ex, BigInteger amount) {

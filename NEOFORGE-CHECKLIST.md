@@ -189,7 +189,15 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Center sparse results and price icons. Retest absent compass commands, item preview, bid adjustments and a paid purchase on both clients.
 - [x] Update the Elements CI revision and refresh the six-mod candidate. See [9A evidence](NEOFORGE-AUDIT.md#9a-parity-and-player-interfaces).
 
+### 9A.5 Financial auditability
+
+- [x] Reserve overlapping wallet commands for Treasury even with guard overrides.
+- [x] Record source and actor context, escrow keys, transaction IDs, refunds, seller credits and collection deltas.
+- [x] Exercise two-client auctions, insufficient funds, duplicate prevention, locked settlement, shutdown, manual recovery and taxed expiry. See [evidence](NEOFORGE-AUDIT.md#9a5-financial-auditability).
+- [x] Add a read-only [reconciliation tool](ops/audit-elements.py) and [recovery procedure](NEOFORGE-DEPLOY.md#auction-recovery).
+
 ### Before deployment
 
-- [ ] Decide whether to enable Elements auctions. A confirmed bid still checked out 13 connections on the server thread. Keep auctions off if deployments require zero synchronous financial SQL. Cover escrow, refunds, collection, concurrent bids and interrupted commits before changing settlement.
+- [ ] Reconcile the target backup. Local historical shop transactions 9, 11, 13 and 14 lack sale rows. Preserve the $1.10 tax reporting discrepancy for investigation. No backfill.
+- [ ] Verify journal backup and restore, abrupt power loss and inventory persistence, high-volume serialized auctions and the Explorer transaction view on the final pack. Use a matched release built from 9A.5 or later.
 - [ ] Run 9B on the intended modpack, including full regression, soak testing, backup and restore. Earlier monitoring items remain open.

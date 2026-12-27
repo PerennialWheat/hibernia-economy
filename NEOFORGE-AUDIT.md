@@ -1426,3 +1426,53 @@ behavior, not graphical rendering. Paper-only dialog, menu and integration fixtu
 remain outside the NeoForge suites. The Framework command annotation permits
 method overrides and upstream has the same visibility and execution split.
 No change was made to that contract.
+
+## 9A.5 Financial auditability
+
+Treasury owns wallet commands even with the guard disabled and `treasury_commands`
+forced on. Shared roots with distinct subcommands are preserved. CI pins Elements Vault
+41acbc8 and Elements Economy 3c56fb3. The optional escrow interface leaves providers
+without it on the normal Elements path. Treasury uses its ordered financial worker,
+captures the transaction ID inside settlement and resolves lost replies using the existing
+deduplication lookup. Ordinary API calls receive distinct keys per invocation. Only an
+operation carrying a stable key can be safely identified across attempts.
+
+### Evidence
+
+- The local test database had 103 transactions and 206 postings. No unbalanced transaction,
+  orphan posting or materialized balance difference was found. All 22 paid retained sales
+  matched amounts. Four free trades had no transaction. The $119 system balance was net
+  ChestShop activity. Elements funding and collection #38 and #39 netted to zero. No
+  outstanding JSON till was observed. Listings and collect files were absent.
+- Four older payments #9, #11, #13 and #14 ($12, $6, $8 and $4 gross) had no sale rows.
+  Posted ChestShop tax was $9.89 versus $8.79 on retained sales. Taxes #10, #12 and #15
+  account for the $1.10 difference. The cause of the missing rows is unknown. No historical
+  data was changed. This was a read-only local observation, not a production certification.
+- Isolated NeoForge 21.1.268, MariaDB 11.7 and both Fabric MCP clients. Treasury handled
+  balance, a $1.23 payment and leaderboard. The non-operator could not use eco give.
+  $5 and $6 bids, prior bid return, staff removal, refund collection, repeat collection,
+  $12 buy under row lock and $15,000 insufficient bid were exercised. The lock prevented
+  concurrent collection while chat remained responsive. Both marked SQL windows passed
+  check-server-sql.mjs. Transaction IDs and messages appeared in /transactions. Explorer
+  AccountTransactions renders the message and memo by source inspection only.
+- Stopping during a locked $3 bid produced committed transaction #10 with no listing
+  update. Restart refused collection for both players. The audit flagged exactly $3 and
+  the pending operation. After matching the posting, the isolated listing and receipt
+  were manually restored and expiry advanced. Three diamonds were verified on the winner.
+  The seller collected $2.85 via the GUI once (#11), leaving $0.15 at 5% and zero
+  unexplained auction difference. No automatic replay. Disposable data only.
+- 24 targeted Treasury tests and 11 Elements Economy tests passed, including replay of
+  one escrow key, lost transfer reply, failed load and save ordering. Treasury release and
+  Elements jarJar/check passed on 1.21.1. Other game versions were not built.
+
+### Boundaries
+
+One financial auction mutation runs at a time. Conflicting actions ask the player to retry.
+The checkpoints copy dirty auction collections and serialize writes on the existing saver.
+This is a conservative throughput tradeoff. The journal covers Treasury auction payments
+and box changes, not every inventory mutation. Minecraft inventory saves, the journal,
+Elements storage and MariaDB cannot commit as one unit. A hard power loss, pre-existing
+missing files, manual editing or restoring unmatched backups can still require investigation.
+The shared system account is not segregated escrow. Operator review remains necessary for
+other plugins, tax exemptions and unresolved delivery. No deployment or replacement of
+the prior release archive was performed.

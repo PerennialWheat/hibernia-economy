@@ -44,6 +44,25 @@ class ElementsWalletTest {
         verifyNoInteractions(api, ledger, accounts, tax);
     }
 
+    @Test
+    void sourceAndActorSurviveLongReasonsAndKeysAreDistinct() {
+        personal(to, 6);
+        var wallet = spy(backend);
+        doReturn(1).when(wallet).systemAccountId();
+        when(api.getBalanceByAccountId(6)).thenReturn(BigDecimal.ZERO);
+        var cause = Cause.shop("shop-42", from).withReason("collect\n" + "x".repeat(400));
+        for (int i = 0; i < 2; i++) assertTrue(wallet.deposit(to, BigInteger.ONE, cause).success());
+        var requests = org.mockito.ArgumentCaptor.forClass(TransferRequest.class);
+        verify(api, times(2)).transfer(requests.capture());
+        var first = requests.getAllValues().getFirst();
+        assertEquals(255, first.message().length());
+        assertTrue(first.message().contains(from.toString()));
+        assertTrue(first.message().contains("SHOP shop-42 collect"));
+        assertFalse(first.message().contains("\n"));
+        assertEquals(32, first.dedupKey().length);
+        assertFalse(java.util.Arrays.equals(first.dedupKey(), requests.getValue().dedupKey()));
+    }
+
     private void personal(UUID player, int id) {
         var wallet = mock(io.paradaux.treasury.model.economy.Account.class);
         when(wallet.getAccountId()).thenReturn(id);
