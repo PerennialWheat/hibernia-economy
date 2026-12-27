@@ -123,6 +123,28 @@ class ExternalAnnouncementServiceIT extends IntegrationTestBase {
     }
 
     @Test
+    void personalUuidLabelUsesTheDirectoryOrFallsBackToTheApi() throws Exception {
+        sql("UPDATE accounts SET display_name = '" + ALEX + "' WHERE account_id = 1");
+        flags.set(FLAG, true);
+        service().runOnce();
+        transfer("rest-api", 1, 2, "1.00", 0);
+        service().runOnce();
+        verify(message).send(BLAKE, "treasury.pay.received.api", "amount", "$1.00", "sender", "the API");
+
+        sql("INSERT INTO economy_players (player_uuid_bin, current_name) VALUES (" + bin(ALEX) + ", 'AlexNow')");
+        transfer("rest-api", 1, 2, "2.00", 0);
+        service().runOnce();
+        verify(message).send(BLAKE, "treasury.pay.received.api", "amount", "$2.00", "sender", "AlexNow");
+    }
+
+    @Test
+    void governmentAccountKeepsItsDisplayNameEvenWhenItsOwnerIsKnown() throws Exception {
+        sql("INSERT INTO economy_players (player_uuid_bin, current_name) VALUES (" + bin(KEY_OWNER) + ", 'Official')");
+        long id = transfer("rest-api", 3, 2, "1.00", 0);
+        assertThat(mapper.personalCredits(id).getFirst().sender()).isEqualTo("Treasury Fines");
+    }
+
+    @Test
     void transfersWrittenByInGamePluginsAreNeverAnnounced() throws Exception {
         flags.set(FLAG, true);
         service().runOnce();

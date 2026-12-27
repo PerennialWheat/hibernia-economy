@@ -335,6 +335,20 @@ For an asynchronous player transfer with an unknown outcome, check
 `ledger_txns.client_dedup_key = UNHEX('<reference>')` using the logged reference
 before retrying. A new API call requests a new payment.
 
+## Database locking reads
+
+MariaDB [changed the default in 11.6.2](https://mariadb.com/docs/release-notes/community-server/old-releases/11.6/11.6.2).
+Hibernia expects a locking read to see the latest committed row after waiting,
+even when a transaction has an earlier snapshot. On MariaDB 11.6.2 and newer
+the shared economy pool sets session `innodb_snapshot_isolation=OFF` alongside
+its time zone. This preserves the existing JDBC isolation levels, including
+Business READ COMMITTED. The global setting and separate Realty and Explorer
+pools are untouched. Older servers ignore the versioned SQL clause.
+
+When testing a second database with the same build, force each affected Gradle
+test task with `--rerun`. Changing a JDBC environment variable alone can reuse
+the previous result.
+
 ## Database clocks
 
 Explorer integration fixtures disable the shared response cache. Set

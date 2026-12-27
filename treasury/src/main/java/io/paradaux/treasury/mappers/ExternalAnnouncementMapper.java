@@ -62,7 +62,11 @@ public interface ExternalAnnouncementMapper {
     Long apiFineId(@Param("txnId") long txnId);
 
     @Select("SELECT a.owner_uuid_bin AS owner, p.amount AS amount, "
-            + "(SELECT sa.display_name FROM ledger_postings dp JOIN accounts sa ON sa.account_id = dp.account_id "
+            + "(SELECT CASE WHEN sa.account_type = 'PERSONAL' "
+            + "  AND REPLACE(LOWER(sa.display_name), '-', '') = LOWER(HEX(sa.owner_uuid_bin)) "
+            + "  THEN NULLIF(TRIM(ep.current_name), '') ELSE sa.display_name END "
+            + "  FROM ledger_postings dp JOIN accounts sa ON sa.account_id = dp.account_id "
+            + "  LEFT JOIN economy_players ep ON ep.player_uuid_bin = sa.owner_uuid_bin AND sa.account_type = 'PERSONAL' "
             + "  WHERE dp.txn_id = p.txn_id AND dp.amount < 0 ORDER BY dp.posting_id LIMIT 1) AS sender "
             + "FROM ledger_postings p JOIN accounts a ON a.account_id = p.account_id AND a.account_type = 'PERSONAL' "
             + "WHERE p.txn_id = #{txnId} AND p.amount > 0 ORDER BY p.posting_id")
