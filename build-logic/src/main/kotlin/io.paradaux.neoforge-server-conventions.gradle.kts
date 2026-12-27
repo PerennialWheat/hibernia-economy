@@ -23,16 +23,18 @@ require(modVersion.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]*"))) { "Invalid mod v
 version = modVersion
 
 // Keep the public VERSION constants usable without a running FML loader.
-val modPackage = "io.paradaux." + project.name.replace("-api-plugin", "api")
 val generateModVersion = tasks.register("generateModVersion") {
+    // Capture plain values so Realty's composite build can cache this action.
+    val packageName = "io.paradaux." + project.name.replace("-api-plugin", "api")
+    val versionText = modVersion
     val destination = layout.buildDirectory.dir("generated/sources/modVersion/java")
-    inputs.property("version", modVersion)
-    inputs.property("package", modPackage)
+    inputs.property("version", versionText)
+    inputs.property("package", packageName)
     outputs.dir(destination)
     doLast {
-        val source = destination.get().file(modPackage.replace('.', '/') + "/ModVersion.java").asFile
+        val source = destination.get().file(packageName.replace('.', '/') + "/ModVersion.java").asFile
         source.parentFile.mkdirs()
-        source.writeText("package $modPackage;\n\nfinal class ModVersion { static final String VALUE = \"$modVersion\"; }\n")
+        source.writeText("package $packageName;\n\nfinal class ModVersion { static final String VALUE = \"$versionText\"; }\n")
     }
 }
 sourceSets.main { java.srcDir(generateModVersion) }

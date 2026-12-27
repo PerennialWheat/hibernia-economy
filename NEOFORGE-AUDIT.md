@@ -7,6 +7,54 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## 8C.5 and 8D release verification
+
+The changes at `440afba3` retain Hibernia's locking-read behavior on MariaDB
+11.6.2 and later. The shared pool configures the session with the existing
+time-zone statement. Personal API debits whose label is the owner's UUID
+use the current name in the same query. Missing names use the API fallback.
+Named accounts and government labels keep their display names.
+
+- The focused suite passed 179 Treasury and 11 REST cases on each of MariaDB
+  10.11.20 and 11.7.2. This includes the nine previous failures. Gradle
+  reused results when changing JDBC variables, so the 10.11 run used JUnit
+  directly against the compiled classes. The 11.7 global flag remained on.
+- The economy build reported 2,827 tests without failures or skips, including
+  up-to-date modules. Business, Treasury, TreasuryAPI and REST were forced
+  to rerun on 11.7. Explorer passed 2,686 tests, four separate scale cases,
+  type checking and lint. Deployment tooling passed 24 tests and the combined
+  Node checks passed 290. Reran Wrapped and the identity repair tests with
+  database fixtures enabled (251 passed, zero skipped, overlapping the
+  combined run). Both Elements checks passed. Economy reused eight
+  test results and Vault had no standalone test sources.
+- Realty reported 878 backend, 49 NeoForge, 345 REST and 274 frontend tests
+  passing. Its composite build initially failed to save Gradle's configuration
+  cache. The economy version generator now captures two plain strings in the
+  task registration. Verified cache storage and reuse with the normal wrapper.
+- Started with an empty database, fresh world and config templates. All 78
+  migrations through V80 applied. Created GovSecurity from the console and
+  reloaded Realty to resolve its default parties. A synthetic REST transaction
+  delivered a single $12.34 notice naming client1 to client2. This exercised
+  the ledger consumer directly. The clients paid in opposite directions.
+- A cold test chunk initially prevented placement of the test platform.
+  Loaded it, verified the platform and respawned the second client before
+  trading. A $10 payment overlapped a $10 diamond purchase. Resale paid $5.
+  A full inventory and an excessive payment were refused. Firm disband
+  required a preview. Client2 bought a $20 freehold and could not delete it.
+- Stopped the server and restored the database dump into another MariaDB
+  instance and the file snapshot into a separate directory. Both players
+  rejoined. The balances were $9,972.66 and $10,007.34, GovSecurity had $20,
+  the shop held four diamonds at $10/$5 and client2 still owned the plot.
+  Nine transactions, two sales and zero interrupted deliveries survived.
+  A non-operator could not toggle admin mode. An operator enabled it, the
+  next $10 purchase credited the system account and the physical stock
+  stayed at four. All ten transactions balanced. No traced server-thread
+  checkouts occurred in the tested windows.
+
+The [deployment guide](NEOFORGE-DEPLOY.md) covers installation, acceptance
+and recovery. Live tests used private loopback servers and two Fabric clients.
+No production data, external webhooks or public deployment were used.
+
 ## Pre-8D economy merge
 
 Integrated the 72 upstream commits in `6b7e02ae..e1ec7bfc` into the NeoForge
