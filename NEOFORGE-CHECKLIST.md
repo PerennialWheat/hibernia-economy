@@ -39,9 +39,30 @@ Economy baseline 48478ec9. Implementation 23f69770. The changes stay in Treasury
 - [x] Close admission, bound shutdown waits and finish outstanding callbacks once. Preserve evidence and report uncertain in-flight transfers for review.
 - [x] Run `gradlew :treasury:build --offline` with 923 passing tests in 117 suites, zero skips and zero errors on the unchanged rerun. The first run had one MariaDB lock timeout truncating a seed table during test setup in `TaxApiCollectIT`. MariaDB tests cover failed tax, declined reservation, commit, duplicate payment and journal replay. Worker tests simulate an unresponsive driver and late completion.
 
+## 7D · Consumers, commands and events
+
+Economy baseline `be24cb6c`, implementation `8c6ba2d0`, upstream `6b7e02ae`. Realty `bd86e469` to `0c9b710c` against Paper `56098ab5`. Elements Economy `1813cf6` to `14a41be` against `7c50c74`. Vault and Framework stayed at their previous revisions.
+
+- [x] Use the same visibility and live-owner rules for public Explorer and REST results, counts, suggestions and item availability. Keep historical sales and administrative records.
+- [x] Order REST buy offers by unit price. Respect batch quantity, finite server stock and sell-side space. Preserve government account labels and timestamp capacity-only observations.
+- [x] Keep failed Elements post-event observers from interrupting receipt and delivery handling in container and server shops. Leave preflight and genuine delivery failures intact. Update both source variants and pin the fork in CI.
+- [x] Check the Treasury, Business and Treasury API route, command and permission declarations against upstream. No missing declarations found in the static comparison. Runtime permission and dispatch checks remain separate.
+- [x] Match the seller's open offers before generic party resolution. Keep bare names player-only and disambiguate account IDs. Share suggestions for five seconds per seller and region. Re-read offers at execution.
+- [x] Require a WorldEdit selection for creation, preserve polygons and keep registration separate. The former fallback box is disabled. Existing server configuration files were left alone.
+- [x] Expose the 19 Paper cancellable event families through Realty preflight, including confirmed subregion deletion. Bridge completed actions and notifications to the NeoForge bus. Keep the locked fee quote and common source label for live and recovered purchases.
+- [x] Add an upstream inventory test for new cancellable events. This detects changes in declarations. Test the behavior of each new hook separately.
+
+### 7D verification
+
+- Realty `gradlew build` passed 48 adapter tests and 274 web UI tests. Gradle reused the unchanged backend and web REST results (876 and 345 tests respectively). The event tests use an isolated NeoForge bus. The selection test checks a point inside the bounding box but outside the polygon.
+- Elements Economy `gradlew build` passed three tests and built the 1.21.1 jar and five additional targets with local Vault artifacts. The observer test exercises a failing listener. It does not simulate an actual inventory delivery.
+- Economy Explorer passed 2,585 Vitest tests in 170 files with disposable MariaDB and Redis, including integration and rollup scale checks. TypeScript and ESLint passed for the changed code. No browser screenshot run.
+- The economy build and release assembly passed with the Spotless ratchet set to the 7C baseline after a Windows line-ending mismatch. The full REST suite passed 566 tests before the final finite admin stock adjustment. The first Treasury run with capacity timestamps exposed a player-shop regression. The fix limits that rule to server listings and retains the upstream assertion for unknown player stock.
+- Final verification passed the default `spotlessCheck` after normalizing local line endings, the full Treasury build (923 tests), REST assembly, all 17 `ChestShopServiceIT` tests and release assembly. The SQL trace checker, release metadata and migration scripts passed 51 Node tests.
+
 ## Live verification still open
 
-No Minecraft server, player clients or existing server database were used for 7A through 7C. Automated checks do not cover the following combinations.
+No gameplay tests or deployments were performed for 7A through 7D. Database checks used disposable instances. Automated checks do not cover the following combinations.
 
 - [ ] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
 - [ ] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
@@ -51,9 +72,10 @@ No Minecraft server, player clients or existing server database were used for 7A
 
 - [ ] 7C live follow-up with 6F. Interrupt a taxed purchase at commit and during shutdown. Verify the ledger, sale, inventory saves and journal after restart. Review ambiguous outcomes manually before retrying. Older trades with no tax posting or receipt still require inspection.
 
+- [ ] 7D live follow-up. Verify cancellation by a second mod before stock, title and WorldGuard mutations. Check server-side offers for sellers with overlapping names and a bystander. Confirm post-event exceptions leave successful trades acknowledged. Compare a linked admin shop with a finite buyback limit across restart, REST and Explorer. Check polygon creation, redraw and deletion in a loaded world.
+
 ## Deferred
 
-- [ ] 7D consumer, command and event parity
 - [ ] 7E game-thread SQL and performance
 - [ ] 6F remains separate. Investigate AE2 persistence, automation during settlement, two-client purchases alongside transfers, concurrent redirects and business accounts, chunk-load spikes and interrupted database soak tests with restarts. Keep two workers.
 - [ ] 7F full regression
