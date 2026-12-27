@@ -162,5 +162,7 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 ### Release scope
 
 - [x] 8C · Final upstream parity and performance review completed. No additional release blocker identified in the tested scope.
+- [x] Rolling versions · Local and CI-style builds use the economy HEAD SHA. Verified matching filenames, mod metadata, compiled constants, deployment checksums, NeoForge startup and TreasuryAPI command output. See [version rules](NEOFORGE.md#rolling-economy-versions).
+- [ ] Upstream moved after 8C. Review the incoming changes from 6b7e02ae through e1ec7bfc before adopting them. The new upstream V73–V75 numbers overlap deployed fork migrations. Preserve existing migration files.
 - [ ] 8D · Clean installation, full regression with both clients, deployment and recovery documentation, release candidate.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.

@@ -12,6 +12,7 @@ out/
 bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
+/release/manifest.json
 /dist/
 /nbdist/
 /nbbuild/

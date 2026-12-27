@@ -56,7 +56,7 @@ import java.util.logging.Logger;
 public class Business {
 
     public static final String MOD_ID = "business";
-    public static final String VERSION = "1.0.0-neoforge";
+    public static final String VERSION = ModVersion.VALUE;
 
     private static volatile Business instance;
 

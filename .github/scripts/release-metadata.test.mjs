@@ -28,6 +28,14 @@ test('release identities distinguish commits, runs, retries and development buil
   assert.equal(releaseVersion(env, new Date('2027-01-01T00:00:00Z')), '2027.1.142.1-gabc123def456');
 });
 
+test('NeoForge builds use the checked-out development commit, including PR merge previews', () => {
+  const expected = '2026.10.142.1-dev-gabc123def456';
+  assert.equal(releaseVersion({ ...env, GITHUB_REF: 'refs/heads/neoforge' }, now), expected);
+  const merge = { ...env, GITHUB_REF: 'refs/pull/17/merge' };
+  assert.equal(releaseVersion({ ...merge, GITHUB_EVENT_NAME: 'pull_request' }, now), expected);
+  assert.throws(() => releaseVersion(merge, now));
+});
+
 test('rejects unsupported refs and missing identity rather than publishing ambiguous builds', () => {
   for (const input of [
     { ...env, GITHUB_REF: 'refs/heads/' },
@@ -45,6 +53,7 @@ test('manifest identifies the exact plugin bundle and rejects incomplete or stal
   const jars = ['business', 'treasury', 'treasury-api-plugin']
     .map(name => `${name}-${input.RELEASE_VERSION}.jar`).sort();
   for (const name of jars) fs.writeFileSync(path.join(directory, name), 'abc');
+  assert.throws(() => writeManifest(directory, { ...input, GITHUB_SHA: 'f'.repeat(40) }, now), /GITHUB_SHA/);
   const result = writeManifest(directory, input, now);
   assert.equal(result.version, input.RELEASE_VERSION);
   assert.equal(result.sha, env.GITHUB_SHA);

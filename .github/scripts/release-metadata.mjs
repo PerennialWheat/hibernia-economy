@@ -4,7 +4,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function releaseVersion(env, now = new Date()) {
-  if (!env.GITHUB_REF?.startsWith('refs/heads/') || env.GITHUB_REF === 'refs/heads/') {
+  const preview = env.GITHUB_EVENT_NAME === 'pull_request' && /^refs\/pull\/\d+\/merge$/.test(env.GITHUB_REF);
+  if (!preview && (!env.GITHUB_REF?.startsWith('refs/heads/') || env.GITHUB_REF === 'refs/heads/')) {
     throw new Error('Releases must run from a branch');
   }
   for (const key of ['GITHUB_RUN_NUMBER', 'GITHUB_RUN_ATTEMPT']) {
@@ -19,6 +20,9 @@ export function releaseVersion(env, now = new Date()) {
 export function writeManifest(directory, env, now = new Date()) {
   const version = env.RELEASE_VERSION;
   if (!version) throw new Error('Missing RELEASE_VERSION');
+  if (!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA ?? '') || !version.endsWith(`-g${env.GITHUB_SHA.slice(0, 12)}`)) {
+    throw new Error('Release version does not identify GITHUB_SHA');
+  }
   const jars = ['business', 'treasury', 'treasury-api-plugin']
     .map(name => `${name}-${version}.jar`).sort();
   const actual = fs.readdirSync(directory).filter(name => name.endsWith('.jar')).sort();

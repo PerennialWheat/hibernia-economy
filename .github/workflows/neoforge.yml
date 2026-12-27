@@ -86,13 +86,21 @@ jobs:
             CREATE DATABASE treasuryapi_test;
             CREATE DATABASE treasury_rest_test;"
 
-      - name: Verify the economy mods and release bundle
+      - name: Compute rolling version for the checked-out commit
+        id: release
         working-directory: hibernia-economy
         run: |
-          sh gradlew build :hibernia-framework:test release
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node .github/scripts/release-metadata.mjs version
+      - name: Verify the economy mods and release bundle
+        working-directory: hibernia-economy
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          sh gradlew build :hibernia-framework:test release -Pversion="$RELEASE_VERSION" -PbusinessApiVersion="4.0.0-$RELEASE_VERSION"
           python3 -m unittest discover -s ops/plugin-deploy -p 'test_*.py'
           node --test .github/scripts/check-server-sql.test.mjs .github/scripts/release-metadata.test.mjs economy-flyway/scripts/check-migrations.test.mjs
-          RELEASE_VERSION=1.0.0-neoforge node .github/scripts/release-metadata.mjs manifest
+          node .github/scripts/release-metadata.mjs manifest
       - name: Build Realty and its web distribution with database tests
         working-directory: hibernia-economy/realty
         run: sh gradlew build

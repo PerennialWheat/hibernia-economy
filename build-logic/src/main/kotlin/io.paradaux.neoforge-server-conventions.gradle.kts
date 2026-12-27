@@ -1,10 +1,41 @@
+import java.time.Instant
+import java.time.ZoneOffset
+
 // Shared by the three NeoForge mods. Keep test dependencies off the shaded runtime.
 plugins {
     `java-library`
     id("com.gradleup.shadow")
 }
 
-version = providers.gradleProperty("version").orElse("1.0.0-neoforge").get()
+// CI supplies the upstream rolling version. Local builds use the checked-out
+// commit, including detached HEADs, without relying on the wall clock.
+val modVersion = providers.gradleProperty("version").orElse(
+    providers.exec {
+        workingDir(rootProject.projectDir)
+        commandLine("git", "log", "-1", "--format=%ct:%H", "HEAD")
+    }.standardOutput.asText.map { output ->
+        val (timestamp, sha) = output.trim().split(':')
+        val date = Instant.ofEpochSecond(timestamp.toLong()).atZone(ZoneOffset.UTC)
+        "${date.year}.${date.monthValue}-dev-g${sha.take(12)}"
+    }
+).get()
+require(modVersion.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]*"))) { "Invalid mod version: $modVersion" }
+version = modVersion
+
+// Keep the public VERSION constants usable without a running FML loader.
+val modPackage = "io.paradaux." + project.name.replace("-api-plugin", "api")
+val generateModVersion = tasks.register("generateModVersion") {
+    val destination = layout.buildDirectory.dir("generated/sources/modVersion/java")
+    inputs.property("version", modVersion)
+    inputs.property("package", modPackage)
+    outputs.dir(destination)
+    doLast {
+        val source = destination.get().file(modPackage.replace('.', '/') + "/ModVersion.java").asFile
+        source.parentFile.mkdirs()
+        source.writeText("package $modPackage;\n\nfinal class ModVersion { static final String VALUE = \"$modVersion\"; }\n")
+    }
+}
+sourceSets.main { java.srcDir(generateModVersion) }
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
@@ -33,7 +64,6 @@ configurations.configureEach {
 
 tasks.test { useJUnitPlatform() }
 tasks.processResources {
-    val modVersion = project.version.toString()
     inputs.property("modVersion", modVersion)
     filesMatching("META-INF/neoforge.mods.toml") {
         expand("modVersion" to modVersion)

@@ -51,6 +51,21 @@ sh gradlew build
 - CI builds the pinned submodules and sibling repositories. If any are private, configure a
   read-only `HIBERNIA_READ_TOKEN` with access to those repositories. The workflow does not deploy.
 
+## Rolling economy versions
+
+The three economy mods use one release identity. NeoForge CI follows the
+upstream development format `YYYY.M.RUN.ATTEMPT-dev-gSHA12`, using the UTC
+build month and the checked-out commit. For pull requests this identifies
+the tested merge commit. The manifest records its full SHA and jar checksums.
+The workflow checks the bundle without publishing or deploying it.
+
+Local `sh gradlew release` uses `YYYY.M-dev-gSHA12` from the UTC commit date
+and HEAD. Uncommitted edits do not change that identity. Build from a clean
+checkout for distribution. For a source archive without Git metadata, pass
+the original release identity with `-Pversion=...`. The filenames, mod
+descriptors and runtime versions must agree. Replace the three mods together
+and remove superseded jars. Realty and both Elements mods version independently.
+
 ## Reviewing an upstream merge
 
 Fetch each original repository separately. Before merging, run these from the economy root,
