@@ -7,6 +7,129 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 6F payments, recovery and automation
+
+Economy `5609ac9d`, Realty `f76905b6`, Framework `35ca975`, Vault `ada5015`.
+Compared Elements Economy `14a41be` with `0bf7cc0`. Two isolated loopback
+servers ran NeoForge 21.1.268, Java 21 and separate MariaDB 11.7 containers.
+No existing world, database or deployment was used. The two financial workers
+and the 300-second recovery setting were unchanged.
+
+### Players, redirects and outages
+
+Both Fabric MCP clients traded through real menus while a disposable server mod
+submitted one-cent Vault transfers. With both buyers confirming the same business
+offer together, one purchase succeeded and the other received a busy response.
+Alternating attempts then succeeded. Two UUIDs redirected to DCGovernment
+participated in transfers against separate counterparties. In the final
+11,000-transfer run the government account had 5,500 transfer postings, no net
+change from those transfers and no postings to either redirected personal account.
+The corporate account earned $85.50 on nine $10 sales after $4.50 in tax.
+
+| Test | Successful / submitted | p95 success latency | p99 success latency |
+| --- | ---: | ---: | ---: |
+| Two clients and six-second sale insert delay, 80/s | 7,555 / 8,000 | 51.96 ms | 100.74 ms |
+| Four minutes with redirects and three database stops, 60/s | 11,944 / 14,400 | 51.83 ms | 1,600.50 ms |
+| Final build with redirects and six menu purchases, 100/s | 11,000 / 11,000 | 51.80 ms | 102.56 ms |
+
+The count is transfers, excluding shop sales. All other submitted requests in
+these runs completed exceptionally. The long tail during outages matters even
+when p95 looks normal. The completed runs above matched their
+respective ledger counts. One earlier run lost its probe counters to a Windows file-sharing error.
+It was excluded from timing comparisons and repeated using atomic command
+publication. Including that partial run, the two-client database contained
+34,329 unique Elements transfers and 22 sales. All postings balanced and
+materialized balances matched. Each sale had exactly one matching trade ID,
+payment key, tax key and applied or reviewed journal record. Final inventory
+counts conserved 42 diamonds and 32 emeralds, including ten hopper inputs.
+
+### Taxed delivery interruptions
+
+A test-only JDBC wrapper in a disposable copy of Treasury simulated a lost
+reply after commit and separately delayed a commit until shutdown had begun.
+The original jar was restored before recovery. Each paid trade left one $10
+payment, one $0.50 tax, one sale and an unresolved journal. In both cases
+stock decreased by one and the saved buyer inventory had not increased.
+After restart the operator command reported both as paid. A retry was refused.
+After checking the stored inventories, postings and markers, the operator
+supplied one missing item to each test buyer, saved and verified the world,
+then archived both with `paid reconciled`. No automatic replay occurred.
+A lost reply was simulated at the JDBC boundary. The independent database
+stops did not target a particular commit packet.
+
+### Storage
+
+- With a taxed sale blocked in SQL, hopper inputs reached the finite chest.
+  The lower hopper did not extract. More input arrived while the first paid
+  delivery was awaiting its simulated reply.
+- A server-side NeoForge test player used the Elements confirmation path on
+  a chest linked to a native Create 6.0.10 item vault. During the six-second
+  insert delay, a chute fed eight diamonds into the vault. Extraction returned
+  zero. One diamond reached the buyer, leaving 18 in the chest and eight
+  in the vault. After nine more inputs, direct shop owner reassignment
+  detached the vault. The 18 and 17 counts remained separate after chunk
+  cycles and restart. The native storage run used no Fabric clients.
+- Powered AE2 19.2.20 reproduced the earlier discrepancy before unloading.
+  Two drives populated with a cell via block-data commands each reported
+  30 diamonds through the ME grid and cache while a copy of the physical
+  cell held 25. One of those interfaces had no shop. Both reloaded at 25.
+  A hopper-installed cell showed 30 on all three reads and retained 30.
+  Another command-installed cell also retained 30. The discrepancy can occur
+  without a shop and was already present before shutdown. The exact AE2
+  trigger remains unresolved. Use normal insertion and compare the physical
+  cell with the network before relying on a persistence result.
+- The Sophisticated Storage 1.6.32.2295 diamond barrel held 30 diamonds.
+  A 132-slot netherite barrel with the tier 2 stack upgrade held 169 diamonds
+  when a test player began a purchase. During a four-second SQL insert delay
+  an external insert added 20 and an extraction of five returned zero. The
+  buyer received one. Registry stock was 188 and space was 33,604, equal to
+  132 times 256 minus 188.
+- A test interface removed via `setblock ... air` remained registered in
+  Elements and active in Treasury after restart with zero stock and space.
+  Rechecked the loaded block with `execute if block`. This bypassed normal
+  shop removal. No blanket deletion based on missing capabilities was added.
+
+### Chunk profile and payment history
+
+Five unload/reload cycles per run covered 16 chunks with 400 barrel shops
+and a separate storage area. The probe confirmed the far corner and ME drive
+unloaded every cycle. Each run completed 8,000 transfers at 80/s. Tick
+samples cover server pre-to-post events, excluding the wait for the next tick.
+
+| Elements Economy | Tick samples | p95 MSPT | p99 MSPT | Max MSPT | p95 transfer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 14a41be | 2,096 | 0.51 | 47.48 | 229.34 | 51.41 ms |
+| 0bf7cc0 | 2,176 | 0.52 | 9.38 | 227.57 | 51.42 ms |
+
+JFR sampled `Accounts.record` in 44 of 119 server-thread execution samples
+before the change and 3 of 77 afterwards. The store now prepends under the
+collection lock and copies the incoming entry only. Reads and asynchronous
+saves retain detached snapshots. All eight test histories persisted 50
+entries in descending time order. Chunk deserialization and heightmap work
+appeared near a slow reload. Neither run sampled ElementsShopSync in those
+stacks. These short runs have different sample counts and warmup conditions.
+They do not establish a repeatable p99 improvement or eliminate the maximum
+tick spike. No scan budget change was justified.
+
+### Sustained load with modded storage
+
+The final run submitted 100 transfers/s for 330 seconds, crossing the
+300-second recovery interval. It included eight chunk cycles, three
+12-second database stops and the delayed upgraded barrel purchase.
+Of 33,000 submissions, 27,762 succeeded, 5,236 completed exceptionally
+and two returned unsuccessful results. The probe did not classify those
+two further. All requests finished. The peak of 129 outstanding attempts
+includes the submission that can be rejected at the 128-request limit.
+Successful transfer latency was 51.76 ms at p95, 549.48 ms at p99 and
+5,050.28 ms at maximum.
+
+The ledger gained exactly 27,762 unique Elements transfers. Across the
+modded runs all 43,802 Elements transfer keys were distinct, both sales
+matched their journals, payments and tax, all postings balanced and no
+materialized balance drift was found. The SQL trace recorded no server-thread
+checkouts in the marked window. All eight histories again contained
+50 entries in descending time order after shutdown.
+
 ## Batch 6E ordered transfers, storage and overload
 
 The test mod called Vault transferAsync through the shipping provider on

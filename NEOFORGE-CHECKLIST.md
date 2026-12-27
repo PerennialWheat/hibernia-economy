@@ -81,6 +81,23 @@ Used both Fabric MCP clients on a disposable loopback NeoForge 21.1.268 world wi
 - [x] Verified ordered bidirectional employee chat, bystander exclusion, explicit exit, failed lookup, proprietor and employee revocation, spy withdrawal during a blocked lookup and leaving and rejoining before delivery. Group map, unchanged map, remap and list displayed the expected accounts.
 - [x] Held the schematic table for six seconds during an administrative polygon redraw. Observed the blocked DELETE, refused forced capture, continued chat, removal of the 79-byte preview and successful 83-byte recapture. During a five-second firm table lock spy permission was withdrawn before delivery. Tick query samples of 100 ticks averaged 1.5 ms and 1.3 ms respectively. These are short two-client checks. No deployment.
 
+## 6F · Storage, concurrent payments and recovery
+
+See the [live report](NEOFORGE-AUDIT.md#batch-6f-payments-recovery-and-automation) for the isolated setups and measured limits. No deployment. Two financial workers retained.
+
+- [x] Investigated the AE2 discrepancy. A command-populated cell had 25 diamonds while the active ME grid reported 30 before unloading. Reproduced without a shop. A hopper-installed cell retained all 30 across ten chunk cycles and restart.
+- [x] Tested hopper movement, a native Create vault and upgraded Sophisticated Storage during delayed taxed settlements. Reassignment detached the native vault across chunk cycles and restart. Native modded trades used a server-side test player. Both Fabric MCP clients used the normal stack.
+- [x] Exercised simultaneous menu purchases, same-shop contention, two government redirects, a business seller and parallel transfers. Verified 22 unique sale journals against payments and tax postings, saved inventories and the materialized balances.
+- [x] 7C interruption follow-up. Injected a lost commit reply and committed a second sale during shutdown. Paid records survived restart, a retry was blocked and neither delivery replayed. Reconciled verified inventory deficits manually and checked that archiving moved no funds or items.
+- [x] Profiled chunk loads with 400 barrel shops. Reduced game-thread history copying in Elements Economy `0bf7cc0` in both source variants. Four tests and all six build targets passed with matching Vault artifacts. Release assembly and five SQL checker and release metadata tests passed.
+- [x] Ran 330 seconds at 100 transfers/s with eight chunk cycles and three database stops. All 33,000 requests finished. The 27,762 successes matched unique ledger entries with zero balance drift. Recorded 5,236 exceptional and two other unsuccessful results in the audit. No traced server-thread database checkouts.
+
+### Open findings from 6F
+
+- [ ] A loaded shop block replaced with air by a console command stayed active and visible after restart at zero stock and space. Investigate safe structural reconciliation separately from ordinary stock refresh. Avoid deleting records based solely on an unavailable inventory.
+- [ ] Isolate the AE2 command-populated cell discrepancy further before treating a network cache count as evidence of durable inventory. Do not replay missing items from cache totals.
+- [ ] Investigate remaining chunk reload stalls. Both 400-barrel profiles had a worst tick near 228 ms. The history optimization did not remove it. Separate world loading from registry work in future measurements.
+
 ## Live verification still open
 
 - [ ] Separate upstream issue observed during 7E cleanup. Deleting a registered region with a stored preview left an orphan RealtySchematic row. Realty main 56098ab5 has the same V17 schema without a foreign key and the same region deletion code. Review retention and concurrent capture behavior before changing deletion semantics. No historical data cleanup was performed.
@@ -88,9 +105,6 @@ Used both Fabric MCP clients on a disposable loopback NeoForge 21.1.268 world wi
 - [ ] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
 - [ ] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
 
-- [ ] 7C live follow-up with 6F. Interrupt a taxed purchase at commit and during shutdown. Verify the ledger, sale, inventory saves and journal after restart. Review ambiguous outcomes manually before retrying. Older trades with no tax posting or receipt still require inspection.
-
 ## Deferred
 
-- [ ] 6F remains separate. Investigate AE2 persistence, automation during settlement, two-client purchases alongside transfers, concurrent redirects and business accounts, chunk-load spikes and interrupted database soak tests with restarts. Keep two workers.
 - [ ] 7F full regression
