@@ -7,6 +7,58 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Registry recovery and chunk loading after 6F
+
+On a disposable NeoForge 21.1.268 server with Java 21 and MariaDB 11.7,
+400 single-offer barrels occupied 16 chunks. The fixture used one admin shop,
+399 player shops, no connected players and a 20-second test recovery setting.
+Production keeps two financial workers and the 300-second recovery interval.
+
+### Physical listings
+
+Replacing one player barrel and the admin barrel with vanilla air reduced
+active listings from 400 to 398. Both stayed inactive after a restart with
+the chunks unloaded and after loading the empty positions. The neighboring
+shop retained its nine diamonds. Restoring both barrels brought the count
+back to 400. The player listing reported seven diamonds instead of the old
+13. The final build also started with two deliberately inactive fixture rows
+and restored them only after loading their barrels.
+
+Treasury reads resident chunks without tickets and keeps Elements records
+intact. A confirmed air block at either recorded half suspends the listing.
+Unloaded chunks and unknown blocks do not prove removal. Restoration checks
+for block entity states, so it cannot identify a different container installed
+at the same position. Plain server links are exempt. Vault does not distinguish
+legacy untimestamped admin shops from plain links. Commands bypassing normal
+inventory events can still take until a chunk load or recovery sweep.
+
+### Controlled chunk profiles
+
+A temporary server mod measured pre-to-post tick duration and counted shop
+events. Each run warmed the area, then removed and restored force loading six
+times with both corners checked unloaded and the far corner checked loaded.
+The same saved barrels remained for the empty registry control. The previous
+listener was compiled from Elements Economy `0bf7cc0` and substituted only in
+a disposable jar. The revised listener is `f529ad8`. Each registered run
+delivered 400 events per cycle, 2,400 in total.
+
+| Registry and listener | Peak events/tick | p95 MSPT | p99 MSPT | Max MSPT |
+| --- | ---: | ---: | ---: | ---: |
+| Empty registry | 0 | 2.42 | 36.12 | 191.16 |
+| 400 shops, previous listener | 400 | 5.76 | 47.57 | 238.54 |
+| 400 shops, bounded listener | 32 | 3.70 | 35.67 | 154.54 |
+| 400 shops, final build | 32 | 4.07 | 45.96 | 236.94 |
+
+The event cap held. Timing varies with JVM warmup and chunk scheduling.
+JFR sampled Minecraft heightmap priming and chunk work around the slowest
+reload of both bounded runs. A 191 ms tick occurred without any registered
+shops. These short tests do not establish a fixed latency improvement or
+justify changing Minecraft chunk generation. The earlier 6F payment stress
+tests used a different workload.
+
+All six Elements build targets, six Elements tests, 50 Treasury Elements
+tests and release assembly passed. No production deployment.
+
 ## Batch 6F payments, recovery and automation
 
 Economy `5609ac9d`, Realty `f76905b6`, Framework `35ca975`, Vault `ada5015`.

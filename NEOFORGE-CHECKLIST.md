@@ -94,9 +94,16 @@ See the [live report](NEOFORGE-AUDIT.md#batch-6f-payments-recovery-and-automatio
 
 ### Open findings from 6F
 
-- [ ] A loaded shop block replaced with air by a console command stayed active and visible after restart at zero stock and space. Investigate safe structural reconciliation separately from ordinary stock refresh. Avoid deleting records based solely on an unavailable inventory.
 - [ ] Isolate the AE2 command-populated cell discrepancy further before treating a network cache count as evidence of durable inventory. Do not replay missing items from cache totals.
-- [ ] Investigate remaining chunk reload stalls. Both 400-barrel profiles had a worst tick near 228 ms. The history optimization did not remove it. Separate world loading from registry work in future measurements.
+
+### Registry and chunk follow-up
+
+See [controlled reload tests](NEOFORGE-AUDIT.md#registry-recovery-and-chunk-loading-after-6f).
+
+- [x] Suspend player and timestamped admin container listings on confirmed vanilla air. Verified 400 to 398 to 400 active listings through removal, restart and replacement. Existing unloaded stock stayed intact.
+- [x] Separate registry work from world loading. Elements Economy `f529ad8` limits chunk notifications to 32 per tick with a soft 1 ms budget. Six cycles delivered all 2,400 events. The control reached 191 ms with identical barrels and no registered shops.
+- [ ] Remaining chunk stalls also occur without shops. Profile typical player travel before considering any wider changes to world loading.
+- [ ] Presence checks cannot distinguish the original inventory from a replacement at the same position. Evaluate an explicit container identity in Elements before extending automatic reconciliation beyond confirmed air. Legacy untimestamped admin shops are treated like plain server links.
 
 ## Live verification still open
 

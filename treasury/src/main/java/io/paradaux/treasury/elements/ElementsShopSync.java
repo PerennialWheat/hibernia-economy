@@ -60,6 +60,8 @@ public final class ElementsShopSync {
     private final Map<ShopPosition, Object> removals = new HashMap<>();
     private final Map<ShopKey, Object> publishing = new ConcurrentHashMap<>();
     private final Set<ShopPosition> pendingRemovals = new HashSet<>();
+    // Suspended listings stay scheduled. Never remove the Elements shop or disturb its till.
+    private final Set<ShopKey> suspended = new HashSet<>();
     private final Set<ShopKey> retries = new HashSet<>();
     private final Map<ShopKey, Integer> lastRedirects = new ConcurrentHashMap<>();
     private final Map<ShopKey, ShopPosition> lastPositions = new ConcurrentHashMap<>();
@@ -93,6 +95,7 @@ public final class ElementsShopSync {
         publishing.clear();
         removals.clear();
         pendingRemovals.clear();
+        suspended.clear();
         retries.clear();
         snapshots.values().forEach(rows -> rows.values().forEach(row -> writer.forget(row.token())));
         snapshots.clear();
@@ -185,11 +188,20 @@ public final class ElementsShopSync {
         var shop = current.get();
         try {
             if (!lastRedirects.containsKey(key) || lastRedirects.get(key) != redirectFor(shop)) syncShop(shop, registry);
-            else syncStock(shop, registry);
+            else {
+                var state = ContainerPresence.inspect(shop);
+                if (state == ContainerPresence.MISSING) suspend(key, shop.positions().getFirst());
+                else if (state == ContainerPresence.PRESENT) syncStock(shop, registry);
+            }
         } catch (RuntimeException failure) {
             retries.add(key);
             org.slf4j.LoggerFactory.getLogger(ElementsShopSync.class).warn("Shop refresh failed for {}", key, failure);
         }
+    }
+
+    private void suspend(ShopKey key, ShopPosition pos) {
+        invalidate(key);
+        if (suspended.add(key)) retirePosition(pos);
     }
 
     private void invalidate(ShopKey key) {
@@ -226,6 +238,7 @@ public final class ElementsShopSync {
 
     private void writeListing(ShopKey shopKey, ShopInfo shop, ShopRegistry registry) {
         if (shop.positions().isEmpty()) {
+            suspended.remove(shopKey);
             schedule.forget(shopKey);
             ShopPosition previous = lastPositions.remove(shopKey);
             if (previous != null) {
@@ -234,18 +247,26 @@ public final class ElementsShopSync {
             return;
         }
         ShopPosition main = shop.positions().get(0);
-        // Never let a delayed removal deactivate a replacement at the same position.
-        removals.remove(main);
-        pendingRemovals.remove(main);
         schedule.track(shopKey);
         ShopPosition previous = lastPositions.put(shopKey, main);
         if (previous != null && !previous.equals(main)) {
+            suspended.remove(shopKey);
             retirePosition(previous);
         }
+        var state = ContainerPresence.inspect(shop);
+        if (state == ContainerPresence.MISSING) {
+            suspend(shopKey, main);
+            return;
+        }
+        if (state == ContainerPresence.UNKNOWN && suspended.contains(shopKey)) return;
+        suspended.remove(shopKey);
+        // Never let a delayed removal deactivate a replacement at the same position.
+        removals.remove(main);
+        pendingRemovals.remove(main);
         String world = ElementsIds.worldName(main.dimension());
         UUID worldUuid = ElementsIds.worldUuid(main.dimension());
         int x = main.pos().getX(), y = main.pos().getY(), z = main.pos().getZ();
-        StockSnapshot stock = registry.stock(shop).orElse(null);
+        StockSnapshot stock = state == ContainerPresence.PRESENT ? registry.stock(shop).orElse(null) : null;
         if (!shop.server() && shop.owner() != null) owners.put(shopKey, shop.owner());
         boolean allowFree = EconomyAPI.get().map(EconomyService::allowFreePrices).orElse(false);
         var offers = new java.util.ArrayList<Listing>();
@@ -281,7 +302,7 @@ public final class ElementsShopSync {
         }
         boolean complete = shop.offers().stream().noneMatch(offer -> offer.item().isEmpty());
         var listing = new ShopListing(shopKey, world, worldUuid, x, y, z, shop.server(), shop.owner(),
-                shop.visible(), shop.hologram(), complete, List.copyOf(offers));
+                shop.visible(), shop.hologram(), complete, state, List.copyOf(offers));
         var revision = new Object();
         publishing.put(shopKey, revision);
         record Published(int redirect, Map<String, StockWrite> rows) {}
@@ -297,6 +318,12 @@ public final class ElementsShopSync {
                 retries.add(shopKey);
                 return;
             }
+            if (listing.state() == ContainerPresence.UNKNOWN && published.rows().isEmpty()) {
+                // A chunk notification may have arrived while this write was pending.
+                suspended.add(shopKey);
+                schedule.changed(shopKey);
+                return;
+            }
             snapshots.put(shopKey, published.rows());
             lastRedirects.put(shopKey, published.redirect());
             schedule.changed(shopKey);
@@ -307,7 +334,8 @@ public final class ElementsShopSync {
                            int per, boolean measured, Integer stock, Integer capacity) {}
 
     private record ShopListing(ShopKey key, String world, UUID worldUuid, int x, int y, int z, boolean server,
-                               UUID owner, boolean visible, boolean hologram, boolean complete, List<Listing> offers) {}
+                               UUID owner, boolean visible, boolean hologram, boolean complete,
+                               ContainerPresence state, List<Listing> offers) {}
 
     private Map<String, StockWrite> publish(ShopListing shop) {
         var owner = ownerFields(shop);
@@ -319,6 +347,8 @@ public final class ElementsShopSync {
         }
         var previous = new HashMap<String, OfferStockRow>();
         for (var row : shopQueryMapper.activeOffersAt(world, x, y, z)) previous.put(row.itemKey(), row);
+        // A restart with an unloaded container must not resurrect a retired listing.
+        if (!shop.state().mayPublish(!previous.isEmpty())) return Map.of();
         var rows = new HashMap<String, StockWrite>();
         for (var offer : shop.offers()) {
             var id = offer.item();
@@ -372,6 +402,7 @@ public final class ElementsShopSync {
     public void deactivate(ShopInfo shop) {
         ShopKey shopKey = key(shop);
         invalidate(shopKey);
+        suspended.remove(shopKey);
         schedule.forget(shopKey);
         ShopPosition pos = shop.positions().isEmpty()
                 ? lastPositions.remove(shopKey)

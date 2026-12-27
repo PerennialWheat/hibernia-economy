@@ -129,7 +129,7 @@ for selection requirements, offer disambiguation and the NeoForge event contract
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 0bf7cc0
+Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy f529ad8
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
@@ -140,6 +140,8 @@ A guarded insertion or menu close triggers one follow-up after 40 quiet ticks
 for network buffers that drain later. The registry shows local inventory and
 linked stock vaults, excluding items already exported to an ME cell. Storage
 upgrades with slot limits above 64 use simulated insertion to estimate room.
+Elements coalesces chunk-load notifications by shop ID and emits up to 32
+per tick with a soft 1 ms budget. Live inventory changes take priority.
 Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
 with rebuilds. One slow read can exceed the budget. Rebuilds always get at
 least one entry when pending. Recovery scans keep their separate cadence.
@@ -148,6 +150,16 @@ A 60-second interval worked well for 400 loaded single-offer shops in the Batch 
 test. Measure tick time with your own inventories before shortening the interval.
 Commands that directly replace slots and mods bypassing the guarded inventory can take
 a sweep to appear. Unloaded shops retain the last observation until loaded.
+
+If a loaded container position is vanilla air, Treasury suspends the listing
+at the next refresh. This includes either half of a double chest. The shop,
+offers and till stay in Elements. The listing can return once all recorded
+positions are loaded and have block entity states. This checks presence only.
+It cannot verify that a replacement is the original inventory. Unloaded
+chunks and missing capabilities alone never prove removal. Plain server
+links and legacy admin shops without a creation timestamp are exempt.
+On a fresh registry, previously unseen container listings wait for a loaded
+observation. Inactive listings stay inactive across unloaded restarts.
 
 Only changed stock snapshots enter the background writer, up to 64 offers per statement.
 Menus can show `...` for a pending balance and zero sell capacity until the shop's
