@@ -60,22 +60,29 @@ Economy baseline `be24cb6c`, implementation `8c6ba2d0`, upstream `6b7e02ae`. Rea
 - The economy build and release assembly passed with the Spotless ratchet set to the 7C baseline after a Windows line-ending mismatch. The full REST suite passed 566 tests before the final finite admin stock adjustment. The first Treasury run with capacity timestamps exposed a player-shop regression. The fix limits that rule to server listings and retains the upstream assertion for unknown player stock.
 - Final verification passed the default `spotlessCheck` after normalizing local line endings, the full Treasury build (923 tests), REST assembly, all 17 `ChestShopServiceIT` tests and release assembly. The SQL trace checker, release metadata and migration scripts passed 51 Node tests.
 
-## Live verification still open
+## 7D.5 · Live verification
 
-No gameplay tests or deployments were performed for 7A through 7D. Database checks used disposable instances. Automated checks do not cover the following combinations.
+Used both Fabric MCP clients on a disposable loopback NeoForge 21.1.268 world with MariaDB 11.7. Economy 1c8a4329, Realty 0c9b710c, Elements Economy 14a41be, Vault ada5015 and Framework 35ca975. A separate test mod cancelled selected game bus events and threw from a post-sale observer. No deployment.
+
+- [x] Cancelled a finite purchase. Five emeralds remained in the chest and the buyer received none. A cancelled admin purchase also left balances and sales unchanged. A throwing post-sale observer still allowed one diamond, one $10 sale and one confirmation. A $20,000 purchase with $9,866.40 available was refused.
+- [x] Linked the admin shop to DCGovernment. Each $4 buyback paid $3.80 net after tax. Capacity went from three to two, persisted across restart, then reached zero with one extra diamond left in inventory. REST returned unlimited stock and zero space. Explorer's real listShops query kept the buy listing and excluded the exhausted sell listing. Checked the data layer only, without browser rendering.
+- [x] Fixed REST stockAt and lastSeen being eight hours early on a UTC-08 JVM. Compared the API instants with UNIX_TIMESTAMP for each shop. Both fields matched on both rows after rebuilding. All 566 REST tests passed with zero skips. REST Spotless passed.
+- [x] Rejected ambiguous client2 offers ($125 personal and $135 group). The non-owner with command permission saw no seller entries. Concurrent typed selections accepted only the seller's selection of the personal offer. One acceptance event fired. Paying $125 transferred title and WorldGuard ownership to client2.
+- [x] Vetoed creation, purchase, acceptance, redraw, transfer, extension and deletion, then exercised successful paths. WorldGuard persisted the four-point polygon redrawn to five points with its owner, priority and flag. Default deletion retained the polygon. Registered a lease, rented and extended for $5 each. Occupied deletion required force and explicit WorldGuard removal cleared both records. WorldEdit logged an unsupported worldedit:cui payload on selection. Verified actual geometry independently.
+- [x] Firm chat excluded a bystander, included the enabled spy and returned to public chat on explicit exit. A temporarily unavailable firm table and a revoked proprietor each blocked private sends without a public fallback.
+- [x] Admin conversion and demotion invalidated open item editors. Revoking operator status during price entry preserved the $10 price.
+- [x] Used a barrel tagged as a stock vault in the test world. Reassigning the shop detached the old vault. Nine emeralds remained in the vault and twelve in the shop across chunk unload, return and restart. Repeat with native Create storage in 6F.
+
+## Live verification still open
 
 - [ ] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
 - [ ] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
-- [ ] Verify revoked and unreachable firm membership with a bystander and chat spy. Check a normal private message and deliberate channel exit.
-- [ ] Verify admin conversion, demotion and revoked access in open pricing and text prompts. The retained owner still needs admin permission. Other editors also need permission to manage others' shops.
-- [ ] Verify physical vault stock on owner reassignment, chunk return and restart. Historical mismatched links are ignored. No bulk data rewrite was performed.
 
 - [ ] 7C live follow-up with 6F. Interrupt a taxed purchase at commit and during shutdown. Verify the ledger, sale, inventory saves and journal after restart. Review ambiguous outcomes manually before retrying. Older trades with no tax posting or receipt still require inspection.
 
-- [ ] 7D live follow-up. Verify cancellation by a second mod before stock, title and WorldGuard mutations. Check server-side offers for sellers with overlapping names and a bystander. Confirm post-event exceptions leave successful trades acknowledged. Compare a linked admin shop with a finite buyback limit across restart, REST and Explorer. Check polygon creation, redraw and deletion in a loaded world.
 
 ## Deferred
 
-- [ ] 7E game-thread SQL and performance
+- [ ] 7E game-thread SQL and performance. The first marked window failed with three checkouts, two in group mapping account display and one in redraw schematic deletion. Eleven more outside that window came from firm chat (six recipient reads, two firm names, three membership checks including failure injection). The post-restart window covering title transfer, buybacks and default deletion passed. Preserve chat privacy and capture ordering when moving these reads and writes.
 - [ ] 6F remains separate. Investigate AE2 persistence, automation during settlement, two-client purchases alongside transfers, concurrent redirects and business accounts, chunk-load spikes and interrupted database soak tests with restarts. Keep two workers.
 - [ ] 7F full regression

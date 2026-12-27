@@ -266,8 +266,8 @@ public class ChestShopService {
         return value != null ? value.toPlainString() : null;
     }
 
-    private static Instant utc(LocalDateTime value) {
-        return value != null ? value.toInstant(ZoneOffset.UTC) : null;
+    private static Instant instant(Long epochSeconds) {
+        return epochSeconds != null ? Instant.ofEpochSecond(epochSeconds) : null;
     }
 
     private static ChestShopShopResponse toShopResponse(ChestShopShopRow r) {
@@ -291,8 +291,8 @@ public class ChestShopService {
                 r.getBatchQty(),
                 r.getCurrentStock(),
                 r.getCurrentSpace(),
-                utc(r.getStockAt()),
-                utc(r.getLastSeen()));
+                instant(r.getStockAtEpoch()),
+                instant(r.getLastSeenEpoch()));
     }
 
     private static ChestShopPricePoint toPricePoint(ChestShopPriceDayRow r) {

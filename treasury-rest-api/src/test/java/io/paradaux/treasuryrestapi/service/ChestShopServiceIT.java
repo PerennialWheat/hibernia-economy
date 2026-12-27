@@ -10,6 +10,7 @@ import io.paradaux.treasuryrestapi.dto.ChestShopShopResponse;
 import io.paradaux.treasuryrestapi.dto.ChestShopShopsResponse;
 import io.paradaux.treasuryrestapi.exception.ApiException;
 import io.paradaux.treasuryrestapi.testsupport.EmbeddedDbIT;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -158,7 +159,9 @@ class ChestShopServiceIT extends EmbeddedDbIT {
         }
         exec(
                 "UPDATE chestshop_shop SET estimated_capacity = CASE sign_x "
-                        + "WHEN 1 THEN 128 WHEN 2 THEN 0 ELSE NULL END",
+                        + "WHEN 1 THEN 128 WHEN 2 THEN 0 ELSE NULL END, "
+                        + "stock_at = IF(sign_x = 1, FROM_UNIXTIME(1700000000), NULL), "
+                        + "last_seen = FROM_UNIXTIME(1700000123)",
                 ps -> {});
 
         var shops =
@@ -169,9 +172,14 @@ class ChestShopServiceIT extends EmbeddedDbIT {
 
     private void assertSpaceObservations(java.util.List<ChestShopShopResponse> shops) {
         assertThat(shops).hasSize(4);
+        assertThat(shops)
+                .filteredOn(s -> s.x() != 1)
+                .allSatisfy(s -> assertThat(s.stockAt()).isNull());
         assertThat(shops).filteredOn(s -> s.x() == 1).singleElement().satisfies(s -> {
             assertThat(s.currentStock()).isEqualTo(64);
             assertThat(s.currentSpace()).isEqualTo(128);
+            assertThat(s.stockAt()).isEqualTo(Instant.ofEpochSecond(1700000000L));
+            assertThat(s.lastSeen()).isEqualTo(Instant.ofEpochSecond(1700000123L));
         });
         assertThat(shops)
                 .filteredOn(s -> s.x() == 2)

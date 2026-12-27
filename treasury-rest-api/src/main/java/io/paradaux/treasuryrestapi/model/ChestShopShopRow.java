@@ -1,7 +1,6 @@
 package io.paradaux.treasuryrestapi.model;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -39,6 +38,7 @@ public class ChestShopShopRow {
     private int batchQty;
     private Integer currentStock;
     private Integer currentSpace;
-    private LocalDateTime stockAt;
-    private LocalDateTime lastSeen;
+    // Read TIMESTAMP columns as epoch seconds, independent of the SQL session offset.
+    private Long stockAtEpoch;
+    private Long lastSeenEpoch;
 }
