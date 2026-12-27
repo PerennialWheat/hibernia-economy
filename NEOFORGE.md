@@ -362,6 +362,20 @@ and V70 (Explorer link username) are V70, V71 and V72 here, in that order. V73 i
 for NeoForge market delivery. Paper V71 (ledger append-only guard) and V72 (tax side
 table) are V74 and V75 on NeoForge. Both flags start disabled.
 
+| Paper | NeoForge | Change |
+| --- | --- | --- |
+| V73 | V76 | Government key access check (off by default) |
+| V74 | V77 | External announcement cursor and flag (off by default) |
+| V75 | V78 | Wrapped read permission |
+| V76 | V79 | Explorer firm role management permission |
+| V77 | V80 | Key owner relationship check (off by default) |
+
+Upgrade the database and Explorer together. Explorer checks the V79 Flyway
+entry when deciding whether firm role management has been provisioned.
+Keep Treasury and the REST API on the same revision before enabling either
+key check. External announcements start at the newest ledger transaction
+when enabled for the first time. They do not replay historical transfers.
+
 For each subsequent merge, compare incoming SQL by filename and content against the
 last merged upstream revision. Assign the next free consecutive fork version to each
 new script in upstream order, update test resource references, and verify a fresh

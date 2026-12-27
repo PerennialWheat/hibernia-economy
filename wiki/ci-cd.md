@@ -17,7 +17,7 @@ migration base ref).
 | `Coverage comment` | Comments Treasury's and Business's JaCoCo coverage on the PR. Advisory: the line + branch ratchets are `jacocoTestCoverageVerification` in their builds and already ran in `JVM`. | PRs |
 | `Mutation testing` | PIT (`:common`, `:treasury`, `:business`, `:treasury-api-plugin`, `:chestshop` `pitest`), each module failing under its `mutationThreshold`. PR and push runs are incremental and the nightly run analyses every mutant (below). Reports are uploaded as `pitest-reports`. | as `Integration`; nightly always in full |
 | `REST API contract` | `oasdiff breaking` between the base branch's and this PR's `treasury-rest-api/openapi/openapi.json`; fails on breaking changes unless the PR has the `api-breaking-change` label. | PRs |
-| `Explorer` | `explorer-check.yml`: typecheck, lint, vitest with coverage thresholds (MariaDB 10.11), then the Playwright e2e suite including the axe accessibility scan, split across four runners (below). Flaky tests (pass only on retry) fail the run. | always; e2e only if the PR touches `economy-explorer/**` or the migrations |
+| `Explorer` | `explorer-check.yml`: typecheck, lint, a report-only `knip` step for unused files, exports and dependencies (`economy-explorer/knip.json`; it never fails the run), vitest with coverage thresholds (MariaDB 10.11), then the Playwright e2e suite including the axe accessibility scan, split across four runners (below). Flaky tests (pass only on retry) fail the run. | always; e2e only if the PR touches `economy-explorer/**` or the migrations |
 | `Migrations` | The migration guard, the upgrade test, money invariants and the kysely schema-drift check (below). | always |
 | `Integration (live server)` | `ops/integration/run.sh`: a real Paper server with this commit's plugins, the REST API and a migrated MariaDB, driven by the suite in `integration-tests/`, split across up to 16 runners (below). | always, except PRs that touch none of the plugins, REST API, `common`, migrations, build files or the suite |
 | `ci-gate` | Fails if any job above failed or was cancelled; skipped jobs are fine. | always |
@@ -197,10 +197,10 @@ applies. Guard regression tests run in the Migrations job.
 |---|---|---|
 | `jvm-check` / `explorer-check` | `workflow_call` only | The reusable JVM and explorer test jobs. `ci.yml` calls them, and so do the publish/image workflows, so a release is gated on the same job definition as a merge. |
 | `treasury-publish-api` / `business-publish-api` | authorized `[DEPLOY]` push | `jvm-check` on that API's projects, then publish the `*-api` snapshot. Development publishing requires the marker and owner identity below. |
+| `ci-gate-wait` | `workflow_call` only | The reusable wait for the commit's full main-push CI and its `ci-gate` job (`ops/plugin-deploy/ci_gate.py`). `plugin-release`, `treasury-rest-api-docker` and `economy-explorer-docker` call it on `main`, and their publishing jobs depend on it. |
 | `plugin-release` | every push to `main`, manual on `main` | Wait for the exact commit’s full main-push CI and `ci-gate`, publish all four plugins and both API libraries, then SFTP-stage enabled targets for their next restart. |
-| `treasury-rest-api-docker` | push to `main`, authorized `[DEPLOY]` push, manual production run | `jvm-check` on `:treasury-rest-api:check`, then build and push the image to **Harbor**. |
-| `economy-explorer-docker` | push to `main`, authorized `[DEPLOY]` push, manual production run | `explorer-check`, then build and push the image to **Harbor**. |
-| `economy-flyway-info` / `-migrate` / `-staging-clean` | manual (`workflow_dispatch`) | Gated schema operations (see [database.md](database.md)). Info's `flywayValidate` ignores pending migrations and fails on anything else. |
+| `treasury-rest-api-docker` | push to `main`, authorized `[DEPLOY]` push, manual production run | `jvm-check` on `:treasury-rest-api:check`; on `main` also `ci-gate-wait`; then build and push the image to **Harbor**. `[DEPLOY]` builds do not wait for the gate. |
+| `economy-explorer-docker` | push to `main`, authorized `[DEPLOY]` push, manual production run | `explorer-check`; on `main` also `ci-gate-wait`; then build and push the image to **Harbor**. `[DEPLOY]` builds do not wait for the gate. |
 | `dev-server-publish` | authorized `[DEPLOY]` push | Build the plugin bundle and replace the rolling `dev-latest` prerelease, which the dev server deploys (below). |
 
 Deployment workflows use the shared event policy instead of path filters, so
@@ -241,8 +241,12 @@ registry and are rolled out by **Argo CD Image Updater**. Images are tagged
 - authorized **`[DEPLOY]` branch push** → `development-sha-…` (+ `:latest`)
 - push to **`main`** → `production-sha-…` (+ `:prod`)
 
-Registry credentials and Harbor coordinates come from repo/organization secrets
-(`HARBOR_REGISTRY`, `HARBOR_USERNAME`, `HARBOR_PASSWORD`).
+Registry credentials and Harbor coordinates (`HARBOR_REGISTRY`, `HARBOR_USERNAME`,
+`HARBOR_PASSWORD`) and the Maven publishing login (`REPO_USER`, `REPO_PASS`) are
+secrets of the GitHub Environments `production-publish` (jobs on `main`, deployment
+branch policy: `main` only) and `development-publish` (`[DEPLOY]` branch publishing,
+branches allowed). Every job that reads them declares its `environment:`;
+`.github/scripts/workflow-environments.test.mjs` checks that.
 
 ### Dev server
 
@@ -329,6 +333,7 @@ repository collaborators, not protection against someone who can edit workflows.
   enables those features after the schema and compatible consumers are ready.
 - Every push to **`main`** runs
   `plugin-release.yml`, which waits for successful full main-push CI and its `ci-gate`.
+  The REST API and Explorer image builds wait for the same gate.
 - CI generates `YEAR.MONTH.RUN.ATTEMPT-gCOMMIT`, for example
   `2026.10.142.1-gabc123def456`. The calendar uses UTC; RUN is the release
   workflow's incrementing run number, ATTEMPT distinguishes retries, and COMMIT
@@ -382,7 +387,7 @@ and its `ci-gate` job to succeed before publishing an immutable release. This
 covers the full main CI pipeline, including JVM, mutation, explorer, migration
 and live integration suites. It replaces the release workflow's duplicate JVM-only
 check. PR runs, development branch runs and filtered manual CI runs cannot authorize a release.
-Manual release runs and retries use the same gate. Failed/cancelled CI, missing or
+The REST API and Explorer image workflows call the same gate on `main`, so their production images are built only for a commit whose full CI passed. Manual release runs and retries use the same gate. Failed/cancelled CI, missing or
 skipped gates, API errors and a 100-minute wait timeout block publication and
 staging. After fixing/rerunning CI, retry the release workflow for that commit.
 
@@ -474,8 +479,9 @@ versions and deploy destructive changes in a coordinated maintenance window.
 Do not automatically roll back JARs after a migration failure: MariaDB DDL can
 already have committed. Inspect schema/history, recover from a compatible backup
 when needed, and deploy a corrected complete release. The administrative Flyway
-workflows remain available for deliberate recovery and rehearsal, not as a second
-automatic migration owner.
+Gradle tasks (`:economy-flyway:flywayInfo` and friends, see
+[database.md](database.md#deploying-a-schema-change)) remain available for
+deliberate recovery and rehearsal, not as a second automatic migration owner.
 
 ### Report the live plugin release to Tasklie
 

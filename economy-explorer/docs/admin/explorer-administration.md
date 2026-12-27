@@ -88,6 +88,8 @@ page and confirm its ID, proprietor and linked accounts before changing it.
 Before disbanding, capture all linked IDs and balances and confirm the proprietor's
 personal account exists. If positive funds have no destination, REST refuses with
 `PROPRIETOR_NO_PERSONAL_ACCOUNT`. Resolve the ownership/account problem first.
+A firm with an overdrawn (negative) account is refused with `FIRM_ACCOUNT_NEGATIVE` (HTTP 409)
+naming the account; clear the balance first.
 The firm report retains former account links with their removal times after disband.
 Its balances and archive states show current values, not historical snapshots.
 After success, inspect the returned per-account sweep amounts, destination,
@@ -144,9 +146,24 @@ Two kinds of read are recorded too:
   than a global `.all` permission. These are recorded at most once per person,
   account and hour, so refreshing a page does not flood the log.
 
-The log is fail-open: if a row can't be written the page still works, and the
-failure is counted in the `explorer_audit_writes_total{outcome="error"}` metric.
-Watch that metric; a log that silently stops writing looks the same as a quiet one.
+Views and relationship reads are fail-open: if a row can't be written the page
+still works, and the failure is counted in the
+`explorer_audit_writes_total{outcome="error"}` metric. Watch that metric; a log
+that silently stops writing looks the same as a quiet one. The row for an admin
+change is handled by where the change is stored. A change to the Explorer's own
+database (roles, feature flags, groups) is written in the same transaction as
+its audit row, so if the row can't be written the change is rolled back and the
+action says it was not made; try it again. A change made through the Treasury
+admin API (firms, accounts, API keys, webhooks, name retirement, account
+redirects) is already committed by the time the row is written, so the action
+still reports success, shows a highlighted note under the form ("The change was
+made, but it could not be recorded in the audit log") and logs the failure at
+error level. Check the audit log before repeating such a
+change.
+
+The source address in a row comes only from the gateway's
+`x-envoy-external-address`; `X-Forwarded-For` and `x-real-ip` are never read,
+so a row has no address when that header is absent.
 
 Treasury admin calls also name the acting player. An admin transfer records the
 admin who made it as the ledger initiator (it used to record the owner of the

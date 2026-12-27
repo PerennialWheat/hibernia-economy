@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import io.jsonwebtoken.Jwts;
 import io.paradaux.common.JwtKeys;
 import io.paradaux.treasuryrestapi.mapper.ApiKeyMapper;
+import io.paradaux.treasuryrestapi.mapper.GovernmentKeyAccessMapper;
 import io.paradaux.treasuryrestapi.model.ApiKey;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -52,7 +53,7 @@ class JwtTokenVerifierTest {
         var flags = enabledFlags();
         ApiKey key = personalKey();
         key.setKeyType("GOVERNMENT");
-        var verifier = new JwtTokenVerifier(KEY, stub(id -> key), flags);
+        var verifier = new JwtTokenVerifier(KEY, stub(id -> key), noAccessMapper(), flags);
         String token = baseBuilder("GOVERNMENT", b -> b.claim("acc", ACC))
                 .signWith(KEY)
                 .compact();
@@ -65,6 +66,191 @@ class JwtTokenVerifierTest {
         org.mockito.Mockito.when(flags.isEnabled("treasury.government_api_keys"))
                 .thenReturn(true);
         assertThat(verifier.verify(token).accountId()).isEqualTo(ACC);
+    }
+
+    private static final String ACCESS_FLAG = "treasury.government_key_access_check";
+
+    private static ApiKey governmentKey() {
+        ApiKey key = personalKey();
+        key.setKeyType("GOVERNMENT");
+        return key;
+    }
+
+    private static String governmentToken() {
+        return baseBuilder("GOVERNMENT", b -> b.claim("acc", ACC)).signWith(KEY).compact();
+    }
+
+    /** A verifier with the access-check flag set as given and the given access mapper. */
+    private JwtTokenVerifier accessVerifier(boolean checkOn, GovernmentKeyAccessMapper access) {
+        var flags = enabledFlags();
+        org.mockito.Mockito.when(flags.isEnabled(ACCESS_FLAG)).thenReturn(checkOn);
+        ApiKey key = governmentKey();
+        return new JwtTokenVerifier(KEY, stub(keyId -> keyId == KID ? key : null), access, flags);
+    }
+
+    private static GovernmentKeyAccessMapper access(boolean canSpend, boolean syncFresh) {
+        return access(canSpend, syncFresh, true);
+    }
+
+    private static GovernmentKeyAccessMapper access(boolean canSpend, boolean syncFresh, boolean groupGrant) {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        org.mockito.Mockito.when(mapper.ownerCanSpend(ACC, OWNER)).thenReturn(canSpend);
+        org.mockito.Mockito.when(mapper.groupSyncFresh()).thenReturn(syncFresh);
+        org.mockito.Mockito.when(mapper.accountHasGroupGrant(ACC)).thenReturn(groupGrant);
+        return mapper;
+    }
+
+    @Test
+    void governmentKeyIsAcceptedWhileItsOwnerCanSpendFromTheAccount() {
+        var mapper = access(true, true);
+        assertThat(accessVerifier(true, mapper).verify(governmentToken()).accountId())
+                .isEqualTo(ACC);
+        org.mockito.Mockito.verify(mapper, org.mockito.Mockito.never()).groupSyncFresh();
+    }
+
+    @Test
+    void governmentKeyIsRefusedWith403WhenItsOwnerCannotSpendFromTheAccount() {
+        JwtTokenVerifier verifier = accessVerifier(true, access(false, true));
+        TokenException ex = catchThrowableOfType(TokenException.class, () -> verifier.verify(governmentToken()));
+        assertThat(ex).isNotNull();
+        assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(ex.getErrorCode()).isEqualTo("KEY_OWNER_NO_ACCESS");
+        assertThat(ex.getMessage()).isEqualTo("The owner of this key no longer has access to its account.");
+    }
+
+    @Test
+    void governmentKeyIsNotCheckedWhileTheAccessFlagIsOff() {
+        var mapper = access(false, true);
+        assertThat(accessVerifier(false, mapper).verify(governmentToken()).accountId())
+                .isEqualTo(ACC);
+        org.mockito.Mockito.verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void governmentKeyIsAcceptedAndWarnedOnceWhileTheGroupSyncIsStale() {
+        JwtTokenVerifier verifier = accessVerifier(true, access(false, false));
+        var warnings = captureWarnings(() -> {
+            assertThat(verifier.verify(governmentToken()).accountId()).isEqualTo(ACC);
+            assertThat(verifier.verify(governmentToken()).accountId()).isEqualTo(ACC);
+        });
+        assertThat(warnings).hasSize(1);
+        assertThat(warnings.get(0)).contains("keyId=" + KID);
+    }
+
+    @Test
+    void staleGroupSyncStillRefusesWhenTheAccountGrantsNoGroup() {
+        JwtTokenVerifier verifier = accessVerifier(true, access(false, false, false));
+        TokenException ex = catchThrowableOfType(TokenException.class, () -> verifier.verify(governmentToken()));
+        assertThat(ex).isNotNull();
+        assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(ex.getErrorCode()).isEqualTo("KEY_OWNER_NO_ACCESS");
+    }
+
+    @Test
+    void ownerAccessIsCheckedOnlyForGovernmentKeys() {
+        var flags = enabledFlags();
+        org.mockito.Mockito.when(flags.isEnabled(ACCESS_FLAG)).thenReturn(true);
+        var mapper = access(false, true);
+        ApiKey personal = personalKey();
+        ApiKey business = businessKey();
+        ApiKey service = serviceKey();
+        assertThat(new JwtTokenVerifier(KEY, stub(id -> personal), mapper, flags)
+                        .verify(baseBuilder("PERSONAL", b -> b.claim("acc", ACC))
+                                .signWith(KEY)
+                                .compact())
+                        .keyType())
+                .isEqualTo(KeyType.PERSONAL);
+        assertThat(new JwtTokenVerifier(KEY, stub(id -> business), mapper, flags)
+                        .verify(businessToken(b -> {}))
+                        .keyType())
+                .isEqualTo(KeyType.BUSINESS);
+        assertThat(new JwtTokenVerifier(KEY, stub(id -> service), mapper, flags)
+                        .verify(baseBuilder("SERVICE", b -> {}).signWith(KEY).compact())
+                        .keyType())
+                .isEqualTo(KeyType.SERVICE);
+        org.mockito.Mockito.verifyNoInteractions(mapper);
+    }
+
+    private static final String RELATIONSHIP_FLAG = "treasury.key_owner_relationship_check";
+
+    private JwtTokenVerifier relationshipVerifier(boolean checkOn, ApiKey key, GovernmentKeyAccessMapper access) {
+        var flags = enabledFlags();
+        org.mockito.Mockito.when(flags.isEnabled(RELATIONSHIP_FLAG)).thenReturn(checkOn);
+        return new JwtTokenVerifier(KEY, stub(id -> key), access, flags);
+    }
+
+    private static String personalAccountToken() {
+        return baseBuilder("PERSONAL", b -> b.claim("acc", ACC)).signWith(KEY).compact();
+    }
+
+    @Test
+    void personalKeyIsAcceptedWhileItsOwnerHoldsTheAccount() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        org.mockito.Mockito.when(mapper.ownerOwnsAccount(ACC, OWNER)).thenReturn(true);
+        assertThat(relationshipVerifier(true, personalKey(), mapper)
+                        .verify(personalAccountToken())
+                        .accountId())
+                .isEqualTo(ACC);
+    }
+
+    @Test
+    void personalKeyIsRefusedWith403WhenItsOwnerNoLongerHoldsTheAccount() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        JwtTokenVerifier verifier = relationshipVerifier(true, personalKey(), mapper);
+        TokenException ex = catchThrowableOfType(TokenException.class, () -> verifier.verify(personalAccountToken()));
+        assertThat(ex).isNotNull();
+        assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(ex.getErrorCode()).isEqualTo("KEY_OWNER_NO_ACCESS");
+    }
+
+    @Test
+    void personalKeyIsNotCheckedWhileTheRelationshipFlagIsOff() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        assertThat(relationshipVerifier(false, personalKey(), mapper)
+                        .verify(personalAccountToken())
+                        .keyType())
+                .isEqualTo(KeyType.PERSONAL);
+        org.mockito.Mockito.verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void businessKeyIsAcceptedWhileItsOwnerIsTheActiveProprietor() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        org.mockito.Mockito.when(mapper.ownerIsActiveProprietor(FIRM, OWNER)).thenReturn(true);
+        assertThat(relationshipVerifier(true, businessKey(), mapper)
+                        .verify(businessToken(b -> {}))
+                        .firmId())
+                .isEqualTo(FIRM);
+    }
+
+    @Test
+    void businessKeyIsRefusedWith403WhenItsOwnerIsNotTheActiveProprietor() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        JwtTokenVerifier verifier = relationshipVerifier(true, businessKey(), mapper);
+        TokenException ex = catchThrowableOfType(TokenException.class, () -> verifier.verify(businessToken(b -> {})));
+        assertThat(ex).isNotNull();
+        assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(ex.getErrorCode()).isEqualTo("KEY_OWNER_NO_ACCESS");
+    }
+
+    @Test
+    void businessKeyIsNotCheckedWhileTheRelationshipFlagIsOff() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        assertThat(relationshipVerifier(false, businessKey(), mapper)
+                        .verify(businessToken(b -> {}))
+                        .keyType())
+                .isEqualTo(KeyType.BUSINESS);
+        org.mockito.Mockito.verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void relationshipFlagDoesNotAffectServiceKeys() {
+        var mapper = org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
+        assertThat(relationshipVerifier(true, serviceKey(), mapper)
+                        .verify(baseBuilder("SERVICE", b -> {}).signWith(KEY).compact())
+                        .keyType())
+                .isEqualTo(KeyType.SERVICE);
+        org.mockito.Mockito.verifyNoInteractions(mapper);
     }
 
     @Test
@@ -151,8 +337,8 @@ class JwtTokenVerifierTest {
                                 "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8)); // 32 bytes
         SecretKey sharedKey = JwtKeys.deriveHmacKey(base64Secret);
 
-        JwtTokenVerifier verifier =
-                new JwtTokenVerifier(sharedKey, stub(keyId -> keyId == KID ? personalKey() : null), enabledFlags());
+        JwtTokenVerifier verifier = new JwtTokenVerifier(
+                sharedKey, stub(keyId -> keyId == KID ? personalKey() : null), noAccessMapper(), enabledFlags());
         String token = baseBuilder("PERSONAL", b -> b.claim("acc", ACC))
                 .signWith(sharedKey, Jwts.SIG.HS256)
                 .compact();
@@ -273,7 +459,8 @@ class JwtTokenVerifierTest {
 
     @Test
     void keyNotFoundInDb_rejectedAsInvalidToken() {
-        JwtTokenVerifier verifier = new JwtTokenVerifier(KEY, stub(keyId -> null), enabledFlags()); // no row
+        JwtTokenVerifier verifier =
+                new JwtTokenVerifier(KEY, stub(keyId -> null), noAccessMapper(), enabledFlags()); // no row
         String token = personalToken(t -> {});
 
         assertInvalid(verifier, token, "INVALID_TOKEN");
@@ -410,7 +597,7 @@ class JwtTokenVerifierTest {
 
     // ── helpers ─────────────────────────────────────────────────────────────────
 
-    // ── consistency checks: report-only by default, rejecting when enforced ─────
+    // ── consistency checks: rejecting by default, warn-only when not enforced ────
 
     private static String noExpiryToken() {
         return Jwts.builder()
@@ -441,7 +628,8 @@ class JwtTokenVerifierTest {
     }
 
     private JwtTokenVerifier verifierFor(ApiKey key, boolean enforce, java.util.function.LongSupplier clock) {
-        return new JwtTokenVerifier(KEY, stub(keyId -> keyId == KID ? key : null), enabledFlags(), enforce, clock);
+        return new JwtTokenVerifier(
+                KEY, stub(keyId -> keyId == KID ? key : null), noAccessMapper(), enabledFlags(), enforce, clock);
     }
 
     private static java.util.List<String> captureWarnings(Runnable action) {
@@ -462,7 +650,7 @@ class JwtTokenVerifierTest {
 
     @Test
     void missingExpiry_isAcceptedAndWarnsWithKeyIdAndCheckOnly() {
-        JwtTokenVerifier verifier = verifierFor(personalKey());
+        JwtTokenVerifier verifier = verifierFor(personalKey(), false, System::nanoTime);
         String token = noExpiryToken();
         var warnings =
                 captureWarnings(() -> assertThat(verifier.verify(token).keyId()).isEqualTo(KID));
@@ -474,7 +662,7 @@ class JwtTokenVerifierTest {
 
     @Test
     void subjectDifferingFromTheKeyOwner_isAcceptedAndWarns() {
-        JwtTokenVerifier verifier = verifierFor(personalKey());
+        JwtTokenVerifier verifier = verifierFor(personalKey(), false, System::nanoTime);
         var warnings = captureWarnings(
                 () -> assertThat(verifier.verify(otherSubjectToken()).keyId()).isEqualTo(KID));
         assertThat(warnings)
@@ -484,7 +672,7 @@ class JwtTokenVerifierTest {
 
     @Test
     void serviceTokenCarryingAccountOrFirmScope_isAcceptedAndWarns() {
-        JwtTokenVerifier verifier = verifierFor(serviceKey());
+        JwtTokenVerifier verifier = verifierFor(serviceKey(), false, System::nanoTime);
         var warnings = captureWarnings(() -> {
             assertThat(verifier.verify(baseBuilder("SERVICE", b -> b.claim("acc", ACC))
                                     .signWith(KEY)
@@ -522,6 +710,12 @@ class JwtTokenVerifierTest {
     }
 
     @Test
+    void defaultVerifier_rejectsMismatches() {
+        assertInvalid(verifierFor(personalKey()), otherSubjectToken(), "INVALID_TOKEN");
+        assertInvalid(verifierFor(personalKey()), noExpiryToken(), "INVALID_TOKEN");
+    }
+
+    @Test
     void enforced_rejectsEachMismatch() {
         assertInvalid(verifierFor(personalKey(), true, System::nanoTime), noExpiryToken(), "INVALID_TOKEN");
         assertInvalid(verifierFor(personalKey(), true, System::nanoTime), otherSubjectToken(), "INVALID_TOKEN");
@@ -539,7 +733,12 @@ class JwtTokenVerifierTest {
     }
 
     private JwtTokenVerifier verifierFor(ApiKey key) {
-        return new JwtTokenVerifier(KEY, stub(keyId -> keyId == KID ? key : null), enabledFlags());
+        return new JwtTokenVerifier(KEY, stub(keyId -> keyId == KID ? key : null), noAccessMapper(), enabledFlags());
+    }
+
+    /** An access mapper the verifier never reaches while the access-check flag is off. */
+    private static GovernmentKeyAccessMapper noAccessMapper() {
+        return org.mockito.Mockito.mock(GovernmentKeyAccessMapper.class);
     }
 
     /** Minimal hand-rolled ApiKeyMapper; only findByKeyId is exercised by the verifier. */

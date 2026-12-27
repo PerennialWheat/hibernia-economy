@@ -7,6 +7,54 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Pre-8D economy merge
+
+Integrated the 72 upstream commits in `6b7e02ae..e1ec7bfc` into the NeoForge
+line starting at `40ed3783`. The other repositories and submodule pins are unchanged.
+
+- Treasury uses NeoForge senders and the framework scheduler for the new
+  admin confirmations, audited transfers and external ledger notifications.
+  The default limit on balance tax proration is four weeks. Explicit zero
+  still means unlimited. Business uses the existing main-thread permission
+  adapter for the staff sync override and the new firm lifecycle rules.
+- Preserved the upstream key checks, REST enforcement, Wrapped page and seed,
+  Explorer configuration, CI and operator guidance. The Paper ChestShop
+  resolution changes remain in the excluded source tree. Elements still handles shops.
+- Applied 73 existing migrations up to V75, then the five unchanged incoming
+  scripts as V76–V80. The upgraded and empty-start MariaDB 11.7 databases
+  matched on 78 version, script and checksum tuples and column definitions.
+  Explorer checks V79 for firm role management. See [mapping](NEOFORGE.md#flyway-migration-numbering).
+- The final serial Gradle build, framework tests and release task passed
+  with CI database settings (MariaDB 10.11). Reports including up-to-date
+  tasks total 2,825 tests across nine modules, with zero failures or skips.
+  The serial run regenerated all 607 REST results after overlapping builds
+  interfered with the Gradle report files.
+- Explorer passed type checking, lint, 2,686 regular and integration cases and
+  four separate scale cases (four days at 35,000 transactions per day).
+  Wrapped passed 227 cases, deployment tooling 24, workflow and release
+  scripts 15 and migration checks 46. The workflow tests normalize CRLF input.
+- A disposable NeoForge 21.1.268 server ran V80 with both Fabric clients.
+  The ordinary player could not run admin set or staff disband. The operator
+  previewed and confirmed a set from $10,000 to $12,000 and a reset to $10,000.
+  Missing, mismatched and replayed confirmations were rejected. A daily tax
+  trigger fired once. Both owner-confirmed and operator disbands succeeded.
+  Enabling announcements initialized the cursor at transaction 4. A synthetic
+  balanced REST ledger entry advanced it to 5 and delivered one $12.34 message
+  to client2. Its sender label was the personal account UUID. This exercised
+  the consumer through SQL, without an HTTP request. The traced gameplay
+  window had zero server-thread checkouts. No existing server was deployed to.
+
+### MariaDB concurrency follow-up
+
+On MariaDB 11.7.2 with the default `innodb_snapshot_isolation=ON`, seven
+Treasury and two REST cases reported stale records during transfers, name
+claims, fine revocation, daily limits and account archival. Recompiled
+Treasury and REST from `40ed3783` in a temporary directory and reran the
+same unchanged tests with V75. All nine reproduced there. On the merged
+code all nine passed in the disposable 11.7 instance with the setting off.
+No production setting or transaction isolation policy was changed. Track
+this separately from Business, which already uses READ COMMITTED.
+
 ## Batch 8C upstream parity and reload performance
 
 Checked economy `1b143fab`, Realty `b799809a` then `8da7608f`, Framework

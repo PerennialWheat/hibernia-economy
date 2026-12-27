@@ -12,8 +12,8 @@ requires no API token.
 |---|---|
 | Player with `treasuryapi.government.issue` | Issue and reissue their own keys only for active government accounts where they are a member or authorizer, directly or through a group. The permission defaults to false even for operators. Keep it off general government roles. |
 | Original issuer | List and revoke their own keys with the default list and revoke permissions, even during a pause. Reissue is limited to the key's current owner. |
-| Current authorizer of the account | List and revoke every government key of that account, including keys another official issued, even during a pause. This covers authorizer access recorded directly on the account; access held only through a group is not included. |
-| Token holder | Act within the stored account scope and rotate the token through REST. Removing the issuer's permission leaves existing credentials active. Revoke a compromised key. |
+| Current authorizer of the account | List and revoke every government key of that account, including keys another official issued, even during a pause. Authorizer access recorded directly on the account and access held through a group both count; the group is read from LuckPerms for the player running the command. |
+| Token holder | Act within the stored account scope and rotate the token through REST. Removing the issuer's permission leaves existing credentials active while `treasury.government_key_access_check` is off. Revoke a compromised key. |
 
 TreasuryAPI stores the issuer, key type, account ID and token identifier in
 `api_keys`. The token appears once in chat. REST requires a positive integer
@@ -31,6 +31,40 @@ account, or removing their permission, does not revoke the keys they issued.
 Include revoking their keys in the removal. A key can be revoked by its owner, by a current authorizer of the
 account with `/treasuryapi government revoke <keyId>` (`/treasuryapi government list`
 shows the account's keys), or by an admin in **Admin → API keys**.
+
+## Key owner access check
+
+While `treasury.government_key_access_check` is on, REST accepts a government key
+only while its owner can spend from the key's account. This is checked on every
+request, including `POST /api/v1/auth/rotate`. The owner can spend when they are:
+
+- the owner of the account, or
+- a member or authorizer of the account recorded directly (`account_access`, not removed), or
+- in a LuckPerms group holding a member or authorizer grant on the account
+  (`account_group_access` joined to `explorer_lp_group_member`).
+
+Otherwise REST answers `403 KEY_OWNER_NO_ACCESS` and the key stays valid, so it
+works again when the owner regains access. The rule is the same one webhook
+subscriptions use to stay tied to a government account.
+
+LuckPerms is the source of truth for group access. `GroupReconciliationTask` in
+TreasuryAPI copies group membership into `explorer_lp_group_member` about every 30
+minutes, including offline players. REST counts a group membership only from a row
+written in the last two hours, so a membership the sync stopped refreshing expires.
+If no row in the table was written in the last two hours, the sync is not running and
+group membership can't be judged. A key whose owner fails the check is then still
+accepted when its account grants access to a group, and REST logs one WARN per key
+and hour (key id only). A key on an account with no group grant is always decided from
+ownership and direct rows.
+
+The flag is registered by V76 and is off by default. Before enabling it, confirm the
+sync is running:
+
+```sql
+SELECT MAX(synced_at) FROM explorer_lp_group_member;
+```
+
+The lookup adds one indexed query to each government request. With the flag off, every otherwise valid key is accepted.
 
 ## Spending and activity
 
@@ -102,6 +136,46 @@ covers payment history, reports and withdrawals. Payroll payments count
 against existing per-key limits. Fines are collected when issued, like
 in-game `/fine`; the Idempotency-Key is stored on the fine row.
 
+The REST API cannot reach online players or Treasury's fine webhook, so an
+API fine is announced by a Treasury task instead: see
+[External announcements](feature-flags.md#external-announcements-adt-310). While
+`treasury.external_announcements` is off, an API fine debits the player and is
+recorded, but the player gets no in-game notice and the fines Discord channel gets
+no post. Once it is on, both happen about a minute after the request (the task
+waits 60 seconds for a transaction to settle, then runs every 10 seconds), for
+online players only, as with `/fine`.
+
 For department mandates, deploy the [Business job](direct-debits.md#verify-before-enabling)
 before REST. Pausing government keys blocks API calls. Existing agreements
 remain subject to the separate direct debit flag.
+
+## Personal and business keys (ADT-296, ADT-307)
+
+While `treasury.key_owner_relationship_check` (V80, off by default, independent of the
+government flag) is on, REST also checks on every request that the key owner still holds
+the relationship the key was issued for, answering `403 KEY_OWNER_NO_ACCESS` otherwise:
+
+- **Personal key:** the owner still owns the key's account (`accounts.owner_uuid_bin`).
+  Personal keys are only issued on the owner's own personal account, so member and
+  authorizer rows are not read.
+- **Business key:** the owner is the proprietor of the key's firm and the firm is not
+  archived (`firm.proprietor_uuid_bin`, `is_archived = 0`). This is the rule
+  `ApiKeyServiceImpl` applies to issue and rotate a business key; employees and roles,
+  and so `business.permissions.enabled`, play no part.
+
+One primary-key lookup per request; nothing is cached. A missing flag row reads as off,
+so REST can deploy before V80 has run. The key stays valid and works again when the
+owner regains the relationship.
+
+Before turning the flag on, count the unrevoked keys it would refuse and tell their owners:
+
+```sql
+SELECT k.key_type, COUNT(*) FROM api_keys k
+  LEFT JOIN firm f ON f.firm_id = k.firm_id
+  LEFT JOIN accounts a ON a.account_id = k.account_id
+ WHERE k.revoked = 0 AND (k.expires_at IS NULL OR k.expires_at > NOW())
+   AND ((k.key_type = 'BUSINESS' AND (f.firm_id IS NULL OR f.is_archived = 1
+         OR f.proprietor_uuid_bin <> k.owner_uuid_bin))
+     OR (k.key_type = 'PERSONAL' AND (a.account_id IS NULL OR a.owner_uuid_bin <> k.owner_uuid_bin)))
+ GROUP BY k.key_type;
+```

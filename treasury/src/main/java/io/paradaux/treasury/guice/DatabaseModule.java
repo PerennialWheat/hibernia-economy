@@ -51,6 +51,7 @@ public class DatabaseModule extends AbstractModule {
                 addMapperClass(ExplorerAuditMapper.class);
                 addMapperClass(EconomyConfigMapper.class);
                 addMapperClass(WrappedMapper.class);
+                addMapperClass(ExternalAnnouncementMapper.class);
 
                 addTypeHandlerClass(UuidBinaryTypeHandler.class);
                 addTypeHandlerClass(Sha256BinaryTypeHandler.class);

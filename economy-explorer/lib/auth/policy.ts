@@ -13,6 +13,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "account.read.all": "Read private history for any account.",
   "firm.read": "Read firm rosters through membership or ownership.",
   "firm.read.all": "Read rosters and roles for any firm.",
+  "firm.roles.manage": "Edit the roles of firms you are allowed to edit, on the web.",
   "firm.financials.read": "Read financials for firms you own or have finance access to.",
   "firm.financials.read.all": "Read financials for any firm.",
   "government.read": "Read government records for related government accounts.",
@@ -60,6 +61,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "roles.delete": "Delete roles and their assignments.",
   "roles.assign": "Manage direct role assignments, limited to permissions you hold.",
   "docs.admin.read": "Read administrator documentation.",
+  "wrapped.read": "Read every player's stored Treasury Wrapped recap, including their year's income, spending and trading partners.",
   "audit.read": "Read the full explorer audit log, including what each admin change altered."
 } as const;
 export type Permission = keyof typeof PERMISSION_DESCRIPTIONS;

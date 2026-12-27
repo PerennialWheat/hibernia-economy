@@ -383,7 +383,7 @@ public class FirmCommands implements CommandHandler {
         }
 
         var onlineEmployees = staff.getOnlineEmployees(firm);
-        FirmService.DisbandResult result = firms.adminDisbandFirm(firm);
+        FirmService.DisbandResult result = firms.adminDisbandFirm(firm, sender.getUUID());
         reportDisband(sender, f, result, onlineEmployees, "/firm admin disband " + f.getDisplayName());
     }
 

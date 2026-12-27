@@ -91,6 +91,7 @@ class FirmFinancialParityIT extends IntegrationTestBase {
                         addMapperClass(FirmAccountsMapper.class);
                         addMapperClass(FirmRoleMapper.class);
                         addMapperClass(FirmRequestMapper.class);
+                        addMapperClass(io.paradaux.business.mappers.DirectDebitMapper.class);
                     }
                 },
                 new AbstractModule() {
@@ -99,6 +100,8 @@ class FirmFinancialParityIT extends IntegrationTestBase {
                         bind(DataSource.class).toInstance(dataSource);
                         bind(TreasuryApi.class).toInstance(treasury);
                         bind(io.paradaux.treasury.api.FeatureFlagApi.class).toInstance(key -> false);
+                        bind(io.paradaux.business.threading.BusinessMessages.class)
+                                .toInstance(mock(io.paradaux.business.threading.BusinessMessages.class));
                         bind(FirmService.class).to(FirmServiceImpl.class);
                         bind(FirmConfiguration.class).toInstance(firmConfig);
                         bind(FirmStaffService.class).toInstance(mock(FirmStaffService.class));

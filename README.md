@@ -126,6 +126,9 @@ There are two audiences, two doc sets:
 - **Developers & contributors → the [Wiki](wiki/README.md).** Architecture, the
   build system, the database, CI/CD, and the project conventions. It's a plain
   folder in this repo (not a GitHub wiki) so it versions with the code.
+- **Running your own server → [Self-hosting](wiki/self-hosting.md).** The
+  database, the plugins, the first start, how money first enters the ledger,
+  and the optional REST API and Explorer.
 
 ## Getting started (development)
 

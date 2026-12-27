@@ -396,7 +396,7 @@ public class GovCommand implements CommandHandler {
             return;
         }
 
-        List<AccountMember> uuidMembers = membershipService.getMembers(account.getAccountId());
+        List<AccountMember> uuidMembers = membershipService.getEffectiveMembers(account.getAccountId());
         List<String> groupMembers = membershipService.getGroupMembers(account.getAccountId());
 
         if (uuidMembers.isEmpty() && groupMembers.isEmpty()) {
@@ -663,7 +663,7 @@ public class GovCommand implements CommandHandler {
             return;
         }
 
-        List<AccountMember> uuidAuths = membershipService.getAuthorizers(account.getAccountId());
+        List<AccountMember> uuidAuths = membershipService.getEffectiveAuthorizers(account.getAccountId());
         List<String> groupAuths = membershipService.getGroupAuthorizers(account.getAccountId());
 
         if (uuidAuths.isEmpty() && groupAuths.isEmpty()) {

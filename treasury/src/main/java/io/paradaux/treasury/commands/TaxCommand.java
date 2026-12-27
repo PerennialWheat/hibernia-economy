@@ -10,6 +10,7 @@ import io.paradaux.treasury.events.TaxCycleBusEvent;
 import io.paradaux.treasury.internal.model.config.TaxCycleConfiguration;
 import io.paradaux.treasury.internal.model.tax.TaxCycleReport;
 import io.paradaux.treasury.model.tax.TaxCycleType;
+import io.paradaux.treasury.services.AdminConfirmationService;
 import io.paradaux.treasury.services.TaxCycleRegistry;
 import io.paradaux.treasury.services.TaxWebhookService;
 import net.kyori.adventure.text.Component;
@@ -41,6 +42,7 @@ public class TaxCommand implements CommandHandler {
     private final TaxCycleConfiguration cycleConfig;
     private final TaxWebhookService webhookService;
     private final Message message;
+    private final AdminConfirmationService confirmations;
 
     @Inject
     public TaxCommand(
@@ -48,12 +50,14 @@ public class TaxCommand implements CommandHandler {
             TaxCycleRegistry cycleRegistry,
             TaxCycleConfiguration cycleConfig,
             TaxWebhookService webhookService,
-            Message message) {
+            Message message,
+            AdminConfirmationService confirmations) {
         this.taxApi = taxApi;
         this.cycleRegistry = cycleRegistry;
         this.cycleConfig = cycleConfig;
         this.webhookService = webhookService;
         this.message = message;
+        this.confirmations = confirmations;
     }
 
     @Route("")
@@ -116,13 +120,39 @@ public class TaxCommand implements CommandHandler {
 
     @Route("trigger <cycle>")
     @Async
-    @Description("Immediately fire a tax cycle event for testing (uses Instant.now() as period start)")
+    @Description("Immediately fire a tax cycle event (asks for confirmation; admin only)")
     public void trigger(@Sender CommandSourceStack sender, @Arg("cycle") String cycleArg) {
+        doTrigger(sender, cycleArg, false);
+    }
+
+    @Route("trigger <cycle> confirm")
+    @Async
+    @Description("Confirm firing a tax cycle event")
+    public void triggerConfirm(@Sender CommandSourceStack sender, @Arg("cycle") String cycleArg) {
+        doTrigger(sender, cycleArg, true);
+    }
+
+    private void doTrigger(CommandSourceStack sender, String cycleArg, boolean confirmed) {
         TaxCycleType cycleType;
         try {
             cycleType = TaxCycleType.valueOf(cycleArg.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             message.send(sender, "treasury.tax.unknown-cycle", "cycle", cycleArg);
+            return;
+        }
+
+        String cycleName = cycleType.name().toLowerCase(Locale.ROOT);
+        if (!AdminConfirmations.confirmed(
+                confirmations, sender, CommandSenders.actorOf(sender), "tax trigger " + cycleName, confirmed)) {
+            message.send(
+                    sender,
+                    confirmed ? "treasury.admin.confirm.expired" : "treasury.tax.trigger.confirm",
+                    "cycle",
+                    cycleName,
+                    "command",
+                    "/tax trigger " + cycleName + " confirm",
+                    "seconds",
+                    AdminConfirmationService.TTL_SECONDS);
             return;
         }
 

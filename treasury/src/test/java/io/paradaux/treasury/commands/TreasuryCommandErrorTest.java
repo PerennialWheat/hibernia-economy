@@ -4,6 +4,8 @@ import static org.mockito.Mockito.*;
 
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.api.ingest.IngestApi;
+import io.paradaux.treasury.services.AccountService;
+import io.paradaux.treasury.services.AuditService;
 import io.paradaux.treasury.services.ConfigReloadService;
 import io.paradaux.treasury.services.LedgerService;
 import java.math.BigDecimal;
@@ -22,7 +24,7 @@ class TreasuryCommandErrorTest {
         IngestApi ingest = mock(IngestApi.class);
         when(ingest.supportedSources()).thenReturn(Set.of("legacy"));
         when(ingest.ingest("legacy")).thenThrow(new PersistenceException("private SQL details"));
-        var command = new TreasuryCommand(null, message, null, null, null, null, null, null);
+        var command = new TreasuryCommand(null, message, null, null, null, null, null, null, null);
 
         IngestProviders.register(ingest);
         try {
@@ -56,7 +58,7 @@ class TreasuryCommandErrorTest {
                         new SQLIntegrityConstraintViolationException("foreign key violation")))
                 .when(ledger)
                 .adminTransfer(any());
-        var command = new TreasuryCommand(null, message, null, ledger, null, resolver, null, null);
+        var command = new TreasuryCommand(null, message, null, ledger, null, resolver, null, null, null);
 
         command.adminTransfer(sender, "account", "1", "account", "2", BigDecimal.TEN);
 
@@ -77,11 +79,45 @@ class TreasuryCommandErrorTest {
         doThrow(new RuntimeException("private configuration details"))
                 .when(reload)
                 .reloadAll();
-        var command = new TreasuryCommand(null, message, null, null, null, null, reload, null);
+        var command = new TreasuryCommand(null, message, null, null, null, null, reload, null, null);
 
         command.reload(sender);
 
         verify(message).send(sender, "treasury.admin.reload.failed", "error", "Could not reload configuration");
         verifyNoMoreInteractions(message);
+    }
+
+    @Test
+    void successfulAdminTransferIsAudited_andAFailedOneIsNot() {
+        Message message = mock(Message.class);
+        CommandSourceStack sender = mock(CommandSourceStack.class);
+        when(sender.getTextName()).thenReturn("Admin");
+        LedgerService ledger = mock(LedgerService.class);
+        AuditService audit = mock(AuditService.class);
+        AccountService accounts = mock(AccountService.class);
+        AccountResolver resolver = mock(AccountResolver.class);
+        when(resolver.resolve(sender, "from", "account", "1", true))
+                .thenReturn(new AccountResolver.Resolved(1, "Source"));
+        when(resolver.resolve(sender, "to", "account", "2", true))
+                .thenReturn(new AccountResolver.Resolved(2, "Destination"));
+        when(ledger.adminTransfer(any())).thenReturn(77L);
+        var command = new TreasuryCommand(null, message, accounts, ledger, null, resolver, null, audit, null);
+
+        command.adminTransfer(sender, "account", "1", "account", "2", BigDecimal.TEN);
+
+        verify(audit)
+                .recordAdminTransfer(
+                        any(),
+                        eq("Admin"),
+                        eq(1),
+                        eq(2),
+                        eq(new BigDecimal("10.00")),
+                        eq("Admin transfer Source -> Destination"),
+                        eq(77L));
+
+        reset(audit);
+        when(ledger.adminTransfer(any())).thenThrow(new IllegalStateException("insufficient"));
+        command.adminTransfer(sender, "account", "1", "account", "2", BigDecimal.TEN);
+        verifyNoInteractions(audit);
     }
 }

@@ -27,6 +27,7 @@ import io.paradaux.treasury.internal.api.TaxApiImpl;
 import io.paradaux.treasury.internal.api.TreasuryApiImpl;
 import io.paradaux.treasury.internal.model.config.CoreConfigValidation;
 import io.paradaux.treasury.internal.model.config.DatabaseConfiguration;
+import io.paradaux.treasury.internal.model.config.ExternalAnnouncementConfiguration;
 import io.paradaux.treasury.internal.model.config.GovernmentConfiguration;
 import io.paradaux.treasury.internal.model.config.LoggingConfiguration;
 import io.paradaux.treasury.internal.model.config.SalaryConfiguration;
@@ -42,8 +43,10 @@ import io.paradaux.treasury.services.TaxWebhookService;
 import io.paradaux.treasury.services.cache.AccountRedirectCache;
 import io.paradaux.treasury.services.impl.GroupResolvers;
 import io.paradaux.treasury.startup.SchemaMigrator;
+import io.paradaux.treasury.services.impl.ExternalAnnouncementService;
 import io.paradaux.treasury.tasks.AccountRedirectRefreshTask;
 import io.paradaux.treasury.tasks.AccountResolutionAuditTask;
+import io.paradaux.treasury.tasks.ExternalAnnouncementTask;
 import io.paradaux.treasury.tasks.SalaryTask;
 import io.paradaux.treasury.tasks.TaxCycleTask;
 import lombok.Getter;
@@ -206,6 +209,7 @@ public class Treasury {
                 .configurationComponents(
                         io.paradaux.treasury.internal.model.config.DatabaseConfiguration.class,
                         io.paradaux.treasury.internal.model.config.EconomyConfiguration.class,
+                        ExternalAnnouncementConfiguration.class,
                         io.paradaux.treasury.internal.model.config.GovernmentConfiguration.class,
                         io.paradaux.treasury.internal.model.config.LoggingConfiguration.class,
                         io.paradaux.treasury.internal.model.config.BytebinConfiguration.class,
@@ -314,6 +318,9 @@ public class Treasury {
         scheduleSalaries();
         scheduleAccountResolutionAudit();
         scheduleAccountRedirectRefresh();
+        new ExternalAnnouncementTask(injector.getInstance(ExternalAnnouncementService.class))
+                .schedule(injector.getInstance(HiberniaScheduler.class),
+                        injector.getInstance(ExternalAnnouncementConfiguration.class).getIntervalSeconds());
         io.paradaux.treasury.deployment.TasklieDeploymentListener.register(
                 frameworkMod, getConfig(), injector.getInstance(HiberniaScheduler.class), VERSION);
         logger.info("Treasury enabled (NeoForge port " + VERSION + ").");

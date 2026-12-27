@@ -30,7 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 /** {@code /sales} takes its page and day window straight from chat; both must be clamped. */
 @ExtendWith(MockitoExtension.class)
-class SalesCommandTest {
+class SalesCommandTest implements io.paradaux.treasury.MinecraftTest {
 
     @Mock
     SalesQueryApi sales;
@@ -45,16 +45,6 @@ class SalesCommandTest {
     ServerPlayer sender;
 
     private SalesCommand command;
-
-    @org.junit.jupiter.api.BeforeAll
-    static void bootstrapMinecraft() {
-        try (var mods = org.mockito.Mockito.mockStatic(net.neoforged.fml.loading.LoadingModList.class)) {
-            var empty = org.mockito.Mockito.mock(net.neoforged.fml.loading.LoadingModList.class);
-            mods.when(net.neoforged.fml.loading.LoadingModList::get).thenReturn(empty);
-            net.minecraft.SharedConstants.tryDetectVersion();
-            net.minecraft.server.Bootstrap.bootStrap();
-        }
-    }
 
     @BeforeEach
     void setUp() {
