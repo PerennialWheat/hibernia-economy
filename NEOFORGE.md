@@ -129,7 +129,7 @@ for selection requirements, offer disambiguation and the NeoForge event contract
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault 155e9fc and Elements Economy 015be13
+Deploy Treasury with the paired Elements Vault 155e9fc and Elements Economy 76c21c0
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 When an external provider such as Treasury is primary, Elements skips the
 operator setup prompt. No currency preference is written by this check.
@@ -140,8 +140,19 @@ If a container or either chest half loses its marker, trades close immediately
 and Treasury suspends the listing on refresh. Restore the original block entity
 data or remove the old shop and register the replacement after verifying ownership.
 Do not copy markers to unrelated inventory. A clone including block data carries
-the same marker. Existing shops, modded containers and linked vaults are not
-automatically bound.
+the same marker. New shops on blocks tagged
+`elements_economy:bindable_containers` also use markers. The default additions
+are Sophisticated Storage regular and gold barrels. Check marker persistence
+through restart and upgrades before adding other blocks. This tag does not
+grant shop creation permissions.
+
+New stock vault links store a separate controller ID. If the original vault
+is missing, its overflow is unavailable. Verify the inventory and ownership
+before using /shop vault remove on the controller, /shop vault link and then
+/shop vault add at each shop. Relinking during a payment can require manual
+review. Legacy vaults still use position and owner until the owner selects
+the verified original with /shop vault link. Legacy shops require removal
+and recreation for binding. No automatic backfill is performed.
 
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.

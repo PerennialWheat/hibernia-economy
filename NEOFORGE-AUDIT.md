@@ -7,6 +7,66 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 8B financial and storage reliability
+
+Tested economy `b9897571` with Elements Economy `76c21c0` and Vault `155e9fc`.
+The existing server stayed on port 25565. Both Fabric MCP clients joined an
+isolated NeoForge server on 25585 with MariaDB 11.7. A separate native storage
+server ran on 25586. No production deployment or historical migration.
+
+### Linked inventory
+
+- New stock vault registrations pair a random ID in Elements storage with
+  the controller block entity. Stock reads and movement verify the owner,
+  tag, controller and binding without loading missing chunks. Selecting a
+  replacement cannot silently redirect every linked shop. Unlinking emits
+  VAULT_CHANGED for each affected shop. Restocking avoids a duplicate scan.
+- For the client run a data pack tagged a dispenser as a stock vault.
+  The initial shop showed 18 plus eight diamonds. After one purchase the
+  registry showed 25. Replacing the vault with one holding 21 reduced the
+  registry and customer view to 17. The replacement retained all 21.
+  Restoring the original block data restored overflow. The non-owner could
+  neither claim nor remove the link.
+- The owner placed a second chest next to a registered shop. Both halves
+  carried the same marker. The customer opened the new half, saw 11 diamonds
+  and bought one. The registry showed ten.
+- A server-side probe exercised actual Create 6.0.10 item vault and
+  Sophisticated Storage 1.6.32.2295 regular and gold barrel handlers.
+  Across restart, both shops retained nine diamonds and the linked vault
+  retained 12. After same-type replacement and reseeding, the raw counts
+  were unchanged but the shop handlers exposed zero. Restoring only the
+  shop marker restored its nine while the replaced vault still exposed zero.
+  This checks a single controller, not multiblock reconstruction or every
+  upgrade. The Fabric clients did not load these mods.
+
+### Interrupted settlement
+
+- With the shop full, a nine-second BEFORE INSERT delay held a customer
+  sale while the owner unlinked and relinked the same vault. The changed
+  registration invalidated the reservation. The seller retained the diamond,
+  the balance stayed at $9,990 and the transaction rolled back.
+- A disposable Treasury jar delayed the worker response for 14 seconds after
+  payReserved returned. Transaction 7 was visible before the owner repeated
+  the unlink and relink. Payment posted once for $5 and transaction 8 taxed
+  $0.25. The new link received nothing. Trade
+  `b6fff2e7-af63-4447-95d3-70912942a631` remained pending.
+- Restarted with the unmodified release jar. Operator inspection reported
+  paid, non-operator access was denied, and no automatic replay occurred.
+  Confirmed the saved shop held 27 full stacks, the vault still held eight,
+  and the seller held zero with a $9,994.75 balance. Restored the one missing
+  diamond to the verified test vault and archived the intent through
+  /shop deliveries resolve. The pending count dropped to zero without a
+  second posting. Two further purchases succeeded.
+- All four completed sales had distinct trade IDs. Tax totaled $1.75 and
+  every ledger transaction balanced. Three marked server SQL windows passed.
+  This simulates delayed delivery after commit, not a lost wire response.
+  No delay code or test trigger ships with the release.
+
+Elements Economy passed eight unit tests and built all configured version
+targets. Runtime verification covered 1.21.1 only. No new release blocker
+was observed in these scenarios. Legacy records keep positional semantics
+until explicitly upgraded. Preserve manual review for ambiguous trades.
+
 ## Batch 8A test isolation and storage integrity
 
 Started from economy `216577fe`. Tested Realty `b799809a`, Elements Vault

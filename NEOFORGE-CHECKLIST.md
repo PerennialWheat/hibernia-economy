@@ -135,6 +135,22 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 - [x] Refuse trades against replaced vanilla containers for new shops, including the second half of a double chest. Check registry suspension, restoration and restart.
 - [x] Reproduce the AE2 command-installed cell discrepancy on a standalone server. Retain manual reconciliation for ambiguous storage.
 - [ ] The 7F new-party error and teardown lock timeout did not recur. Collect the failing statement and lock owner on recurrence before changing transaction retries.
-- [ ] Legacy shops, non-vanilla containers and linked vaults still use location-based access. Verify persistence per provider before expanding binding. Exercise owner chest extension and replacement during an already committed payment separately.
+- [x] 8B verified owner chest extension, controller replacement and relinking across commit. Remaining provider limits are below.
 - [ ] Review existing orphan preview rows with operators before any historical cleanup. Improve the stale-capture message when a region has already been recreated.
 - [ ] Profile forced chunk reload outliers separately. Keep the current worker count and recovery interval.
+
+## 8B · Financial and storage reliability
+
+[Evidence and limitations](NEOFORGE-AUDIT.md#batch-8b-financial-and-storage-reliability)
+
+- [x] Guard new vault registrations against controller replacement and changed links during settlement. Verify owner and non-owner commands with both clients.
+- [x] Verify transaction rollback before reservation and paid manual reconciliation after commit. Four completed trades, four unique IDs, zero unbalanced transactions.
+- [x] Verify native Create vault and Sophisticated Storage barrel persistence, replacement isolation and owner double-chest extension.
+- [x] Build Elements Economy across versions, run eight unit tests and check three server SQL trace windows.
+- [x] Keep legacy data unchanged and document opt-in upgrades. Keep two financial workers and the current sweep interval.
+
+### Release scope
+
+- [ ] 8C · Final upstream parity and performance review. Prioritize reproducible gameplay regressions, accounting risks and measured tick stalls.
+- [ ] 8D · Clean installation, full regression with both clients, deployment and recovery documentation, release candidate.
+- [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
