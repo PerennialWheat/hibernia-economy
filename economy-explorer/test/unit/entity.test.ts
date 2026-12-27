@@ -60,7 +60,10 @@ describe('availability', () => {
     [{ stock_at: new Date(now - 25 * 3_600_000) }, 'buy', 'Recheck', 'warn'],
     [{ current_stock: null }, 'buy', 'Unknown', 'neutral'],
     [{ stock_at: new Date(now + 60_000) }, 'buy', 'Unknown', 'neutral'],
-    [{ admin_shop: 1 }, 'sell', 'Unlimited', 'good'],
+    [{ admin_shop: 1 }, 'sell', 'Limited space', 'warn'],
+    [{ admin_shop: 1, current_space: null }, 'sell', 'Unlimited', 'good'],
+    [{ admin_shop: 1, current_stock: 0 }, 'buy', 'Below one batch', 'warn'],
+    [{ admin_shop: 1, current_stock: null }, 'buy', 'Unlimited', 'good'],
   ] as const)('%o %s → %s', (over, direction, label, tone) => {
     expect(availability({ ...shop, ...over }, direction, now)).toMatchObject({ label, tone });
   });

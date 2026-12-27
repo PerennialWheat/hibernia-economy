@@ -1,5 +1,6 @@
 import 'server-only';
 import { sql, type SqlBool } from 'kysely';
+import { publicShop, shopOwners } from '@/lib/sql/publicShop';
 import { db, binToUuid, uuidToBin } from '@/lib/db';
 import { playersTable, type PlayersTableState } from '@/lib/tables/players';
 import { compileTableState, defineColumnMap } from '@/lib/sql/tableState';
@@ -148,14 +149,16 @@ export async function listPlayerShops(uuid: string, limit: number): Promise<{ ro
       SELECT s.shop_id, s.item_key, s.item_name, s.material, s.item_custom, s.world, s.sign_x, s.sign_y, s.sign_z,
              s.buy_price, s.sell_price, s.batch_qty, s.current_stock, s.is_admin_shop AS admin_shop, s.last_seen
       FROM chestshop_shop s
-      WHERE s.shop_owner_uuid_bin = ${bin} AND s.active = 1 AND s.visible = 1
+      ${shopOwners}
+      WHERE s.shop_owner_uuid_bin = ${bin} AND ${publicShop}
         AND (s.shop_account_type = 'PERSONAL' OR s.shop_account_type IS NULL)
       ORDER BY s.item_name, s.shop_id
       LIMIT ${limit}
     `.execute(db),
     sql<{ c: number | string }>`
       SELECT COUNT(*) AS c FROM chestshop_shop s
-      WHERE s.shop_owner_uuid_bin = ${bin} AND s.active = 1 AND s.visible = 1
+      ${shopOwners}
+      WHERE s.shop_owner_uuid_bin = ${bin} AND ${publicShop}
         AND (s.shop_account_type = 'PERSONAL' OR s.shop_account_type IS NULL)
     `.execute(db),
   ]);

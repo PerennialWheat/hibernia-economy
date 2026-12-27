@@ -104,6 +104,29 @@ name collision blocks fallback to a personal wallet. Reads do not seed accounts.
 write uses the Treasury ledger's starting balance rules. Shop listings pick up redirect changes
 through a queued refresh when the redirect cache changes.
 
+## Public market reads and events
+
+Explorer and REST list active, visible offers with live account and firm references.
+An ownerless admin listing may still appear. A multi-item container can contribute
+several rows. Public counts measure offers. The REST in-stock filter requires a whole
+batch for finite stock and the buy list compares price per item. Explorer checks
+the shop's remaining space when the customer sells. A server shop may have finite
+limits on either side. A null count on that side means unlimited for a server
+listing and unknown for a player listing. A linked government account still
+funds payouts. The next registry refresh updates the server flag on older listings.
+Historical sales remain available after a shop closes or an owner is archived.
+Cached totals may lag a change.
+
+For Elements purchase observers use `ShopSaleEvent.Post` with API events enabled.
+Filter on `sale().customerBought()` for purchases and deduplicate by `sale().tradeId()`.
+Do not count both this event and Treasury's `ChestShopSaleBusEvent` for the same trade.
+A throwing listener can prevent later listeners on that particular bus post from running.
+The mod logs the failure and continues the remaining receipt and delivery steps.
+The pre-trade event remains cancellable. There is no durable event replay guarantee.
+
+See the [Realty adapter guide](realty/realty-neoforge/README.md#region-creation-offers-and-events)
+for selection requirements, offer disambiguation and the NeoForge event contracts.
+
 ## Shop stock and sale delivery
 
 Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 1813cf6

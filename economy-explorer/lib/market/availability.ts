@@ -17,8 +17,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `direction` is the customer's: buy reads the shop's stock, sell its free space. */
 export function availability(shop: AvailabilityInput, direction: 'buy' | 'sell', now: number = Date.now()): Availability {
-  if (shop.admin_shop) return { label: 'Unlimited', tone: 'good', count: null };
   const count = direction === 'buy' ? shop.current_stock : shop.current_space ?? null;
+  if (shop.admin_shop && count === null) return { label: 'Unlimited', tone: 'good', count: null };
   const at = shop.stock_at ? new Date(shop.stock_at).getTime() : NaN;
   if (count === null || !Number.isFinite(at) || at > now || shop.batch_qty < 1) return { label: 'Unknown', tone: 'neutral', count: null };
   if (now - at > DAY_MS) return { label: 'Recheck', tone: 'warn', count };

@@ -682,6 +682,29 @@ d('shop offer comparisons', () => {
       await sql`UPDATE chestshop_shop SET current_stock = 63 WHERE world = 'audit' AND sign_x = 1`.execute(db);
       expect((await listShops({ ...args, direction: 'buy', inStock: true })).map(s => s.sign_x)).toEqual([2]);
       expect(await countShops({ ...args, direction: 'buy', inStock: true })).toBe(1);
+
+      await sql`UPDATE chestshop_shop SET is_admin_shop = 1 WHERE world = 'audit'`.execute(db);
+      expect((await listShops({ ...args, direction: 'buy', inStock: true })).map(s => s.sign_x)).toEqual([2]);
+      expect((await listShops({ ...args, direction: 'sell', inStock: true })).map(s => s.sign_x).sort()).toEqual([1, 3]);
+      expect(await countShops({ ...args, direction: 'sell', inStock: true })).toBe(2);
+      await sql`UPDATE chestshop_shop SET is_admin_shop = 0 WHERE world = 'audit'`.execute(db);
+
+      const { findShopItemsByPrefix } = await import('@/lib/sql/market');
+      await sql`UPDATE chestshop_shop SET visible = 0 WHERE world = 'audit' AND sign_x = 1`.execute(db);
+      await sql`UPDATE chestshop_shop SET shop_firm_id = 1 WHERE world = 'audit' AND sign_x = 2`.execute(db);
+      await sql`UPDATE chestshop_shop SET shop_account_id = 3 WHERE world = 'audit' AND sign_x = 3`.execute(db);
+      expect(await countShops(args)).toBe(2);
+      try {
+        await sql`UPDATE firm SET is_archived = 1 WHERE firm_id = 1`.execute(db);
+        expect((await listShops(args)).map(s => s.sign_x)).toEqual([3]);
+        await sql`UPDATE accounts SET is_archived = 1 WHERE account_id = 3`.execute(db);
+        expect(await listShops(args)).toEqual([]);
+        expect(await countShops(args)).toBe(0);
+        expect(await findShopItemsByPrefix('audit', 10)).toEqual([]);
+      } finally {
+        await sql`UPDATE accounts SET is_archived = 0 WHERE account_id = 3`.execute(db);
+        await sql`UPDATE firm SET is_archived = 0 WHERE firm_id = 1`.execute(db);
+      }
     } finally { await sql`DELETE FROM chestshop_shop WHERE world = 'audit'`.execute(db); }
   });
 });

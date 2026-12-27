@@ -45,6 +45,28 @@ public interface ChestShopMapper {
 
     // ── live shop directory (chestshop_shop) ────────────────────────────────────
 
+    // Keep the directory, item availability and totals aligned with Treasury /find.
+    String SHOP_OWNERS = """
+            FROM chestshop_shop s
+            LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
+            LEFT JOIN accounts a ON a.account_id = s.shop_account_id
+            """;
+    String PUBLIC_SHOPS = """
+            WHERE s.active = 1 AND s.visible = 1
+              AND (s.shop_account_id IS NULL OR a.is_archived = 0)
+              AND (s.shop_firm_id IS NULL OR f.is_archived = 0)
+            """;
+    String SHOP_FILTERS = PUBLIC_SHOPS + """
+              AND (#{itemKey}  IS NULL OR s.item_key = #{itemKey})
+              AND (#{material} IS NULL OR s.material = #{material})
+              AND (#{firmId}   IS NULL OR s.shop_firm_id = #{firmId})
+              AND (#{buyable} = 0 OR s.buy_price IS NOT NULL)
+              AND (#{inStock} = 0 OR COALESCE(s.current_stock >= GREATEST(s.batch_qty, 1), s.is_admin_shop = 1))
+              AND (#{search} IS NULL
+                   OR s.item_name LIKE CONCAT('%', #{search}, '%')
+                   OR s.material  LIKE CONCAT('%', #{search}, '%'))
+            """;
+
     /**
      * Active shops matching the (all-optional) filters, newest-priced first.
      * Ordering: in-stock before sold-out, then priced-to-buy before not, then
@@ -55,25 +77,16 @@ public interface ChestShopMapper {
             SELECT s.shop_id, s.world, s.sign_x, s.sign_y, s.sign_z,
                    s.is_admin_shop AS adminShop, s.shop_account_type, s.shop_firm_id,
                    s.shop_owner_uuid_bin AS shopOwnerUuid,
-                   COALESCE(f.display_name, fp.current_name) AS ownerName,
+                   COALESCE(f.display_name, fp.current_name, a.display_name) AS ownerName,
                    s.material, s.item_key, s.item_name, s.item_custom,
                    s.buy_price, s.sell_price, s.batch_qty, s.current_stock, s.estimated_capacity AS currentSpace, s.stock_at, s.last_seen
-            FROM chestshop_shop s
-            LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
+            """ + SHOP_OWNERS + """
             LEFT JOIN economy_players fp ON fp.player_uuid_bin = s.shop_owner_uuid_bin
-            WHERE s.active = 1
-              AND (#{itemKey}  IS NULL OR s.item_key = #{itemKey})
-              AND (#{material} IS NULL OR s.material = #{material})
-              AND (#{firmId}   IS NULL OR s.shop_firm_id = #{firmId})
-              AND (#{buyable} = 0 OR s.buy_price IS NOT NULL)
-              AND (#{inStock} = 0 OR s.is_admin_shop = 1 OR s.current_stock > 0)
-              AND (#{search} IS NULL
-                   OR s.item_name LIKE CONCAT('%', #{search}, '%')
-                   OR s.material  LIKE CONCAT('%', #{search}, '%'))
-            ORDER BY (s.current_stock IS NOT NULL AND s.current_stock = 0) ASC,
+            """ + SHOP_FILTERS + """
+            ORDER BY (s.current_stock IS NOT NULL AND s.current_stock < GREATEST(s.batch_qty, 1)) ASC,
                      (s.buy_price IS NULL) ASC,
-                     s.buy_price ASC,
-                     s.last_seen DESC
+                     s.buy_price / GREATEST(s.batch_qty, 1) ASC,
+                     s.last_seen DESC, s.shop_id ASC
             LIMIT #{limit} OFFSET #{offset}
             """)
     List<ChestShopShopRow> listShops(
@@ -86,19 +99,7 @@ public interface ChestShopMapper {
             @Param("limit") int limit,
             @Param("offset") int offset);
 
-    @Select("""
-            SELECT COUNT(*)
-            FROM chestshop_shop s
-            WHERE s.active = 1
-              AND (#{itemKey}  IS NULL OR s.item_key = #{itemKey})
-              AND (#{material} IS NULL OR s.material = #{material})
-              AND (#{firmId}   IS NULL OR s.shop_firm_id = #{firmId})
-              AND (#{buyable} = 0 OR s.buy_price IS NOT NULL)
-              AND (#{inStock} = 0 OR s.is_admin_shop = 1 OR s.current_stock > 0)
-              AND (#{search} IS NULL
-                   OR s.item_name LIKE CONCAT('%', #{search}, '%')
-                   OR s.material  LIKE CONCAT('%', #{search}, '%'))
-            """)
+    @Select("SELECT COUNT(*) " + SHOP_OWNERS + SHOP_FILTERS)
     long countShops(
             @Param("itemKey") String itemKey,
             @Param("material") String material,
@@ -170,7 +171,7 @@ public interface ChestShopMapper {
     ChestShopItemWindowRow itemWindow(@Param("itemKey") String itemKey, @Param("since") LocalDateTime since);
 
     /** Count of active live shops trading this item (used for the 404 check). */
-    @Select("SELECT COUNT(*) FROM chestshop_shop WHERE item_key = #{itemKey} AND active = 1")
+    @Select("SELECT COUNT(*) " + SHOP_OWNERS + PUBLIC_SHOPS + " AND s.item_key = #{itemKey}")
     long countActiveShopsForItem(@Param("itemKey") String itemKey);
 
     @Select("""
@@ -188,6 +189,6 @@ public interface ChestShopMapper {
 
     // ── global market stats ─────────────────────────────────────────────────────
 
-    @Select("SELECT COUNT(*) FROM chestshop_shop WHERE active = 1")
+    @Select("SELECT COUNT(*) " + SHOP_OWNERS + PUBLIC_SHOPS)
     long countActiveShops();
 }

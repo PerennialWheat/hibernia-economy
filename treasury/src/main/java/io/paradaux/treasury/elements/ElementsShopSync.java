@@ -325,8 +325,9 @@ public final class ElementsShopSync {
             var old = previous.remove(id.itemKey());
             Integer stock = !offer.measured() && old != null ? old.currentStock() : offer.stock();
             Integer capacity = !offer.measured() && old != null ? old.estimatedCapacity() : offer.capacity();
+            // Server stock can be unlimited even when payouts use a linked government account.
             var parameters = MarketApiImpl.shopParameters(new ChestShopShopRecord(
-                    world, x, y, z, shop.server() && owner.accountId() == null,
+                    world, x, y, z, shop.server(),
                     owner.accountId(), owner.accountType(), owner.firmId(), owner.ownerUuid(),
                     id.material(), id.itemKey(), id.itemName(), id.custom(), id.itemData(),
                     offer.buy(), offer.sell(), offer.per(), stock, capacity, shop.worldUuid()));

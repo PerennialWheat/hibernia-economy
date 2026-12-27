@@ -1,5 +1,6 @@
 import 'server-only';
 import { sql, type RawBuilder, type SqlBool } from 'kysely';
+import { publicShop, shopOwners } from '@/lib/sql/publicShop';
 import { db, binToUuid, uuidToBin } from '@/lib/db';
 import { afterCursor, orderByTime, readDir, type KeysetPage } from '@/lib/sql/keyset';
 import { compileTableState, defineColumnMap, likeContains } from '@/lib/sql/tableState';
@@ -320,6 +321,13 @@ export async function findFirstSaleAtOrAfter(at: Date): Promise<{ sale_id: numbe
 
 // ── Live shops ────────────────────────────────────────────────────────────
 
+// Elements server shops can cap stock and buyback separately. Only a null
+// observation on an admin offer is unlimited. Unknown player stock stays unknown.
+function hasBatch(selling: boolean) {
+  const count = selling ? sql`s.estimated_capacity` : sql`s.current_stock`;
+  return sql<SqlBool>`COALESCE(${count} >= GREATEST(s.batch_qty, 1), s.is_admin_shop = 1)`;
+}
+
 export async function listShops(args: {
   itemKey: string | null;
   material: string | null;
@@ -331,14 +339,14 @@ export async function listShops(args: {
   limit: number;
   offset: number;
 }): Promise<MarketShopRow[]> {
-  const conds: ReturnType<typeof sql>[] = [sql`s.active = 1`];
+  const conds: ReturnType<typeof sql>[] = [publicShop];
   if (args.itemKey) conds.push(sql`s.item_key = ${args.itemKey}`);
   if (args.material) conds.push(sql`s.material = ${args.material}`);
   if (args.firmId !== null) conds.push(sql`s.shop_firm_id = ${args.firmId}`);
   if (args.ownerUuid) conds.push(sql`s.shop_owner_uuid_bin = ${uuidToBin(args.ownerUuid)}`);
   if (args.direction === 'sell') conds.push(sql`s.sell_price IS NOT NULL`);
   else if (args.buyable || args.direction === 'buy') conds.push(sql`s.buy_price IS NOT NULL`);
-  if (args.inStock) conds.push(sql`(s.is_admin_shop = 1 OR s.current_stock >= GREATEST(s.batch_qty, 1))`);
+  if (args.inStock) conds.push(hasBatch(args.direction === 'sell'));
   const where = sql`WHERE ${sql.join(conds, sql` AND `)}`;
 
   const r = await sql<RawShop>`
@@ -348,13 +356,12 @@ export async function listShops(args: {
       s.material, s.item_key, s.item_name, s.item_custom,
       s.buy_price, s.sell_price, s.batch_qty, s.current_stock, s.estimated_capacity AS current_space, s.stock_at, s.last_seen, s.active
     FROM chestshop_shop s
-    LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
-    LEFT JOIN accounts a ON a.account_id = s.shop_account_id
+    ${shopOwners}
     LEFT JOIN economy_players fp ON fp.player_uuid_bin = s.shop_owner_uuid_bin
     ${where}
     ORDER BY ${args.direction === 'sell'
       ? sql`(s.sell_price / GREATEST(s.batch_qty, 1)) DESC`
-      : sql`(s.current_stock IS NOT NULL AND s.current_stock < GREATEST(s.batch_qty, 1) AND s.is_admin_shop = 0), (s.buy_price IS NULL), (s.buy_price / GREATEST(s.batch_qty, 1)) ASC`},
+      : sql`(s.current_stock IS NOT NULL AND s.current_stock < GREATEST(s.batch_qty, 1)), (s.buy_price IS NULL), (s.buy_price / GREATEST(s.batch_qty, 1)) ASC`},
       s.last_seen DESC, s.shop_id ASC
     LIMIT ${args.limit} OFFSET ${args.offset}
   `.execute(db);
@@ -370,16 +377,16 @@ export async function countShops(args: {
   direction?: 'buy' | 'sell';
   inStock: boolean;
 }): Promise<number> {
-  const conds: ReturnType<typeof sql>[] = [sql`s.active = 1`];
+  const conds: ReturnType<typeof sql>[] = [publicShop];
   if (args.itemKey) conds.push(sql`s.item_key = ${args.itemKey}`);
   if (args.material) conds.push(sql`s.material = ${args.material}`);
   if (args.firmId !== null) conds.push(sql`s.shop_firm_id = ${args.firmId}`);
   if (args.ownerUuid) conds.push(sql`s.shop_owner_uuid_bin = ${uuidToBin(args.ownerUuid)}`);
   if (args.direction === 'sell') conds.push(sql`s.sell_price IS NOT NULL`);
   else if (args.buyable || args.direction === 'buy') conds.push(sql`s.buy_price IS NOT NULL`);
-  if (args.inStock) conds.push(sql`(s.is_admin_shop = 1 OR s.current_stock >= GREATEST(s.batch_qty, 1))`);
+  if (args.inStock) conds.push(hasBatch(args.direction === 'sell'));
   const where = sql`WHERE ${sql.join(conds, sql` AND `)}`;
-  const r = await sql<{ c: string | number }>`SELECT COUNT(*) AS c FROM chestshop_shop s ${where}`.execute(db);
+  const r = await sql<{ c: string | number }>`SELECT COUNT(*) AS c FROM chestshop_shop s ${shopOwners} ${where}`.execute(db);
   return Number(r.rows[0]?.c ?? 0);
 }
 
@@ -620,10 +627,9 @@ export async function listNewestShops(limit: number): Promise<MarketShopRow[]> {
       s.material, s.item_key, s.item_name, s.item_custom,
       s.buy_price, s.sell_price, s.batch_qty, s.current_stock, s.estimated_capacity AS current_space, s.stock_at, s.last_seen, s.active
     FROM chestshop_shop s
-    LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
-    LEFT JOIN accounts a ON a.account_id = s.shop_account_id
+    ${shopOwners}
     LEFT JOIN economy_players fp ON fp.player_uuid_bin = s.shop_owner_uuid_bin
-    WHERE s.active = 1 AND s.visible = 1
+    WHERE ${publicShop}
     ORDER BY s.shop_id DESC
     LIMIT ${limit}
   `.execute(db);
@@ -708,9 +714,10 @@ function shopsColumnMap(state: ShopsTableState) {
       // only requires a price on that side.
       direction: { compile: () => (sellSide(state) ? sql<SqlBool>`s.sell_price IS NOT NULL` : sql<SqlBool>`s.buy_price IS NOT NULL`) },
       price: { column: unitPrice(state) },
-      inStock: { compile: (f) => (f.values[0] === 'true'
-        ? sql<SqlBool>`(s.is_admin_shop = 1 OR s.current_stock >= GREATEST(s.batch_qty, 1))`
-        : sql<SqlBool>`(s.is_admin_shop = 0 AND (s.current_stock IS NULL OR s.current_stock < GREATEST(s.batch_qty, 1)))`) },
+      inStock: { compile: (f) => {
+        const available = hasBatch(sellSide(state));
+        return f.values[0] === 'true' ? available : sql<SqlBool>`NOT ${available}`;
+      } },
       owner: {
         compile: (f) => {
           const parts = f.values.map((v) => v === 'admin' ? sql<SqlBool>`s.is_admin_shop = 1`
@@ -732,7 +739,7 @@ function shopsColumnMap(state: ShopsTableState) {
 
 function shopsWhere(state: ShopsTableState) {
   const c = compileTableState(state, shopsColumnMap(state));
-  const conds = [sql<SqlBool>`s.active = 1`, sql<SqlBool>`s.visible = 1`, ...c.conditions];
+  const conds = [publicShop, ...c.conditions];
   if (!state.filters.some((f) => f.field === 'direction')) conds.push(sql<SqlBool>`s.buy_price IS NOT NULL`);
   return { where: sql`WHERE ${sql.join(conds, sql` AND `)}`, orderBy: c.orderBy };
 }
@@ -746,8 +753,7 @@ export async function listShopDirectory(state: ShopsTableState, limit: number, o
       s.material, s.item_key, s.item_name, s.item_custom,
       s.buy_price, s.sell_price, s.batch_qty, s.current_stock, s.estimated_capacity AS current_space, s.stock_at, s.last_seen, s.active
     FROM chestshop_shop s
-    LEFT JOIN firm f ON f.firm_id = s.shop_firm_id
-    LEFT JOIN accounts a ON a.account_id = s.shop_account_id
+    ${shopOwners}
     LEFT JOIN economy_players fp ON fp.player_uuid_bin = s.shop_owner_uuid_bin
     ${where}
     ${orderBy}
@@ -758,7 +764,7 @@ export async function listShopDirectory(state: ShopsTableState, limit: number, o
 
 export async function countShopDirectory(state: ShopsTableState): Promise<number> {
   const { where } = shopsWhere(state);
-  const r = await sql<{ c: number | string }>`SELECT COUNT(*) AS c FROM chestshop_shop s ${where}`.execute(db);
+  const r = await sql<{ c: number | string }>`SELECT COUNT(*) AS c FROM chestshop_shop s ${shopOwners} ${where}`.execute(db);
   return Number(r.rows[0]?.c ?? 0);
 }
 
@@ -767,7 +773,8 @@ export async function findShopItemsByPrefix(prefix: string, limit: number): Prom
   const t = itemKeyPattern(prefix);
   const r = await sql<{ item_key: string; item_name: string }>`
     SELECT s.item_key, MAX(s.item_name) AS item_name FROM chestshop_shop s
-    WHERE s.item_key LIKE ${`${t}%`} AND s.active = 1
+    ${shopOwners}
+    WHERE s.item_key LIKE ${`${t}%`} AND ${publicShop}
     GROUP BY s.item_key ORDER BY s.item_key LIMIT ${limit}
   `.execute(db);
   return r.rows;

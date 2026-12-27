@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ShopOwner } from '@/components/market/ShopOwner';
 import { ShopTable } from '@/components/market/ShopTable';
 import { AccountTransactions } from '@/components/entity/AccountTransactions';
 import { CopyButton } from '@/components/entity/CopyButton';
@@ -12,6 +13,12 @@ import { resetNavigation } from './next-navigation';
 vi.mock('next/navigation', () => import('./next-navigation'));
 
 const MAP = 'https://map.example.net';
+
+it('keeps the linked government name on a server shop', () => {
+  render(<ShopOwner shop={{ admin_shop: 1, shop_account_type: 'GOVERNMENT', shop_firm_id: null,
+    owner_name: 'Transit', shop_owner_uuid: null }} />);
+  expect(screen.getByText('Transit')).toBeInTheDocument();
+});
 
 describe('CopyButton', () => {
   const copy = async (button: HTMLElement) => {

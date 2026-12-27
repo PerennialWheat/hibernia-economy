@@ -97,7 +97,7 @@ public interface ChestShopMarketMapper {
               </foreach>
             ) changeset ON s.stock_token = changeset.token
             SET s.current_stock = changeset.qty, s.estimated_capacity = changeset.room,
-                s.stock_at = IF(changeset.qty IS NULL, NULL, NOW()), s.last_seen = NOW()
+                s.stock_at = IF(changeset.qty IS NULL AND (s.is_admin_shop = 0 OR changeset.room IS NULL), NULL, NOW()), s.last_seen = NOW()
             WHERE s.active = 1
             </script>
             """)
@@ -124,7 +124,9 @@ public interface ChestShopMarketMapper {
                #{shopOwnerUuid,jdbcType=BINARY}, #{material}, #{itemKey}, #{itemName}, #{itemCustom},
                #{itemData,jdbcType=LONGVARCHAR}, #{buyPrice,jdbcType=DECIMAL}, #{sellPrice,jdbcType=DECIMAL},
                #{batchQty}, #{currentStock,jdbcType=INTEGER}, #{estimatedCapacity,jdbcType=INTEGER},
-               CASE WHEN #{currentStock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END, 1, #{stockToken,jdbcType=BINARY})
+               CASE WHEN #{currentStock,jdbcType=INTEGER} IS NULL
+                         AND (#{adminShop} = 0 OR #{estimatedCapacity,jdbcType=INTEGER} IS NULL)
+                    THEN NULL ELSE NOW() END, 1, #{stockToken,jdbcType=BINARY})
             ON DUPLICATE KEY UPDATE
                visible = IF(active = 0 OR (world_uuid IS NOT NULL AND VALUES(world_uuid) IS NOT NULL
                    AND world_uuid <> VALUES(world_uuid)), 1, visible),
@@ -184,7 +186,9 @@ public interface ChestShopMarketMapper {
             UPDATE chestshop_shop
                SET current_stock = #{stock,jdbcType=INTEGER},
                    estimated_capacity = #{capacity,jdbcType=INTEGER},
-                   stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END,
+                   stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL
+                                    AND (is_admin_shop = 0 OR #{capacity,jdbcType=INTEGER} IS NULL)
+                                   THEN NULL ELSE NOW() END,
                    last_seen = NOW()
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
                AND NOT (current_stock <=> #{stock,jdbcType=INTEGER}
@@ -213,7 +217,9 @@ public interface ChestShopMarketMapper {
             UPDATE chestshop_shop
                SET current_stock = #{stock,jdbcType=INTEGER},
                    estimated_capacity = #{capacity,jdbcType=INTEGER},
-                   stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL THEN NULL ELSE NOW() END,
+                   stock_at = CASE WHEN #{stock,jdbcType=INTEGER} IS NULL
+                                    AND (is_admin_shop = 0 OR #{capacity,jdbcType=INTEGER} IS NULL)
+                                   THEN NULL ELSE NOW() END,
                    last_seen = NOW()
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z} AND item_key = #{itemKey}
                AND NOT (current_stock <=> #{stock,jdbcType=INTEGER}

@@ -252,6 +252,39 @@ class ChestShopServiceIT extends EmbeddedDbIT {
     }
 
     @Test
+    void publicShopsRequireLiveOwnersAndWholeBatchesAndSortByUnitPrice() {
+        insertFirm(7, "Archived");
+        for (int x = 1; x <= 5; x++) {
+            insertShop(
+                    "world",
+                    x,
+                    64,
+                    x,
+                    false,
+                    x == 1 ? "BUSINESS" : "PERSONAL",
+                    x == 1 ? 7 : null,
+                    null,
+                    "DIRT",
+                    "dirt",
+                    "Dirt",
+                    x == 4 ? "16.00" : "2.00",
+                    null,
+                    x == 5 ? 1 : 64,
+                    x == 3 ? 63 : 64,
+                    true);
+        }
+        exec("UPDATE firm SET is_archived = 1 WHERE firm_id = 7", ps -> {});
+        exec("UPDATE chestshop_shop SET visible = 0 WHERE sign_x = 2", ps -> {});
+        exec("UPDATE chestshop_shop SET is_admin_shop = 1 WHERE sign_x = 3", ps -> {});
+        var result = service.listShops(null, null, null, true, true, null, 1, 50);
+        assertThat(result.totalItems()).isEqualTo(2);
+        assertThat(result.items()).extracting(ChestShopShopResponse::x).containsExactly(4, 5);
+        assertThat(service.listShops(null, null, null, false, false, null, 1, 50)
+                        .totalItems())
+                .isEqualTo(3);
+    }
+
+    @Test
     void listShops_inStockExcludesSoldOut_buyableExcludesSellOnly() {
         insertShop(
                 "world",

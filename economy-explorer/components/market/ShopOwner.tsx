@@ -5,7 +5,9 @@ import type { MarketShopRow } from '@/lib/sql/market';
 
 /** Who runs a shop: an admin shop, a firm (linked), a government account, or a player (linked, with head). */
 export function ShopOwner({ shop }: { shop: Pick<MarketShopRow, 'admin_shop' | 'shop_account_type' | 'shop_firm_id' | 'owner_name' | 'shop_owner_uuid'> }) {
-  if (shop.admin_shop) return <span className="muted">Admin shop</span>;
+  if (shop.admin_shop && !shop.shop_firm_id && shop.shop_account_type !== 'GOVERNMENT') {
+    return <span className="muted">Admin shop</span>;
+  }
   if (shop.shop_firm_id) {
     return shop.owner_name
       ? <EntityLink kind="firm" href={firmHref(shop.owner_name)} name={shop.owner_name} preview={previewHref('firm', shop.shop_firm_id)} />

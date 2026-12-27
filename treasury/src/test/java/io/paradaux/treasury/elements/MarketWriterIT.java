@@ -212,13 +212,19 @@ class MarketWriterIT extends IntegrationTestBase {
                         """.formatted(x, x == 3 ? 0 : 1, token.toString().replace("-", "")));
                 if (x == 4) token = UUID.randomUUID();
                 writer.queue(new StockWrite(token, 99, 100));
-                writer.queue(new StockWrite(token, x == 2 ? null : 7, null));
+                writer.queue(new StockWrite(token, x == 2 ? null : 7, x == 2 ? 5 : null));
             }
+            // A linked admin listing may have unlimited stock but a measured buyback limit.
+            stmt.executeUpdate("UPDATE chestshop_shop SET is_admin_shop=1 WHERE sign_z=0 AND sign_x=2");
             writer.flushStock();
-            try (var rs = stmt.executeQuery("SELECT current_stock FROM chestshop_shop WHERE sign_z=0 ORDER BY sign_x")) {
+            try (var rs = stmt.executeQuery("SELECT current_stock, estimated_capacity, stock_at FROM chestshop_shop WHERE sign_z=0 ORDER BY sign_x")) {
                 for (Integer expected : new Integer[] {7, null, 4, 4}) {
                     assertThat(rs.next()).isTrue();
                     assertThat(rs.getObject(1, Integer.class)).isEqualTo(expected);
+                    if (expected == null) {
+                        assertThat(rs.getInt(2)).isEqualTo(5);
+                        assertThat(rs.getTimestamp(3)).isNotNull();
+                    }
                 }
             }
         }
