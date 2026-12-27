@@ -48,7 +48,7 @@ and [Realty](/docs/admin/config-realty) have separate tax configuration.
 
 ## Business creation and access recovery
 
-For chat incidents, confirm CarbonChat is available and the employee selected the
+For chat incidents, verify current membership, `business.chat` and the employee's selection of the
 intended firm channel. Authorized staff can toggle `/business admin chatspy [firm]`
 with `business.admin.chatspy`; record the scope and toggle it off after the case.
 
@@ -91,8 +91,7 @@ Elements: Economy is the source of truth for live shops, offers, prices and the
 visibility/hologram flags; Treasury mirrors them into `chestshop_shop` (and records
 sales in `chestshop_sale`). Structural changes (create/remove/offers/prices/flags/
 owner/links) sync on shop lifecycle events; stock refreshes on trades, server-shop
-refills and vault restocks, with a stock-only periodic fallback (loaded shops only,
-unchanged values skipped) for hopper/other-mod/direct chest edits. There are no
+refills and vault restocks, on guarded inserts, menu closes and chunk loads. A recovery sweep checks loaded shops every five minutes by default. There are no
 legacy `/chestshop importlegacy`, `importpreferences` or `/chestshop resync` commands
 in this deployment.
 
@@ -116,15 +115,11 @@ in this deployment.
 
 ### Historical sales without transaction links
 
-New settled sales record their primary transaction ID. Older sales can have a
-NULL `chestshop_sale.txn_id`; this alone does not establish a missing payment.
-The [historical sale-link backfill](https://github.com/ParadauxIO/hibernia-economy/blob/main/ops/sale-ledger-backfill/README.md)
-is a separate bounded operator tool, not a startup repair or Flyway migration.
-Start with its read-only dry-run and review each proposed link before applying.
-For legacy two-hop trades, the canonical link is the seller-credit transaction
-(the customer's credit for SELL). Ambiguous or unmatched sales remain unlinked
-with audit reasons. Do not use the Explorer's Vault bridge estimates as evidence
-for a persisted sale link.
+Paid sales record a primary transaction ID. A free trade can legitimately have
+a null ID. Older missing links need investigation before any correction.
+Use [financial recovery](/docs/admin/financial-recovery) to compare saved stock,
+sale rows, postings and tax. Do not run legacy ChestShop migration or backfill
+jobs on the Elements registry. Keep unmatched records for review.
 
 ## Realty property operations
 

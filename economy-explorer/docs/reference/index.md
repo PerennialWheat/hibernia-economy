@@ -6,9 +6,9 @@ description: The plugins that make up the economy — what each one is, who made
 
 # Plugin reference
 
-The economy is built from several plugins working together. Each page below opens with
-a short note on **what the plugin is and why it exists**, then lists everything it does
-— commands, arguments, examples, and the roles or permissions you need.
+These pages cover the NeoForge server mods. Check each command's arguments,
+examples and permissions before using it. The website keeps the original
+documentation routes for bookmarks.
 
 - **[Treasury](/docs/reference/treasury)** — the server's money system: paying,
   balances, transactions, government accounts, and fines.
@@ -16,6 +16,7 @@ a short note on **what the plugin is and why it exists**, then lists everything 
   money, and tax.
 - **[Elements shops](/docs/reference/chestshop)** — automatic container shops: pricing,
   server shops, `/find` and every command.
+- **[Elements auctions](/docs/guides/auctions)** — sale prices, bids, refunds and collection.
 - **[Realty](/docs/reference/realty)** — land: buying, renting, offers, auctions, and
   plot management.
 

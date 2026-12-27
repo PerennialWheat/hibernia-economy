@@ -1,5 +1,9 @@
 # Release runbook — `develop` → `main` (through V42)
 
+> **NeoForge 1.21.1** — **Historical Paper release.** For current builds use the [SHA version rules](../NEOFORGE.md#rolling-economy-versions)
+> and [NeoForge recovery steps](../NEOFORGE-DEPLOY.md). The upstream staging and
+> promotion steps below do not deploy this fork.
+
 > **Status: Historic. The V42 cutover procedure, which refers to the former `develop` branch. For current releases see [ci-cd.md](ci-cd.md#production-plugin-staging-on-merge) and [database.md](database.md#deploying-a-schema-change).**
 
 > Historical V42 cutover procedure. Current work targets `main`; follow the

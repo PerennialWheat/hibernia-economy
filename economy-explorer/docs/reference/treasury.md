@@ -21,13 +21,20 @@ The commands below cover checking balances, paying people, reviewing your histor
 > `<angle brackets>` are required, `[square brackets]` are optional. Don't type the
 > brackets.
 
+## In-game help
+
+Use `/treasury help` for the main command and `/bal help`, `/pay help`,
+`/transactions help`, `/economy help`, `/baltop help` or `/sales help`
+for a particular task. Staff can check `/government help [page]`, `/fine help`,
+`/tax help` and `/eco help`. Available actions depend on your permissions.
+
 ## Everyday commands
 
 Everyone can use these.
 
-### `/pay <player> <amount>`
+### `/pay <player> <amount> [memo]`
 
-Send money to another player.
+Send money from your personal account. Treasury handles `/pay` even when Elements is installed. Use a memo to identify the payment.
 
 ```text
 /pay Steve 250
@@ -177,10 +184,11 @@ volume, and your top items for the window.
 
 ### `/treasury wrapped`
 
-Your year in review. Wrapped is a short recap of your season on your personal account:
-money in and out, shops, the people you dealt with, and a closing summary. On NeoForge it opens in
-chat. Click Back or Next to turn pages, or use `/treasury wrapped <page>`. The first
-page says which dates it covers.
+Wrapped summarizes money in and out, shops and people you traded with.
+On NeoForge, `/treasury wrapped` opens a private lectern. Turn pages normally.
+**Take Book** closes it without giving an item. For clickable chat pages run
+`/treasury wrapped 1`. Long editions also fall back to chat. Chat page numbers
+count recap screens, which can span several book pages.
 
 ```text
 /treasury wrapped

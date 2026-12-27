@@ -9,6 +9,8 @@ description: Step-by-step walkthroughs for running your part of the server econo
 Follow these guides to manage your money in Minecraft, use the Explorer or
 connect an app to the economy API.
 
+- **[Item auctions](/docs/guides/auctions)** covers bids, refunds, listings and collection.
+
 - **[Getting started](/docs/guides/getting-started)** — your balance, paying players,
   and reading your transaction history.
 - **[Using the Explorer & linking your account](/docs/guides/using-the-explorer)** —

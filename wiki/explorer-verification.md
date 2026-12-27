@@ -1,5 +1,10 @@
 # Economy Explorer verification
 
+> **NeoForge 1.21.1** — Check the [local Explorer workflow](neoforge.md#verify-changes).
+> For market fixtures include one container with multiple offers, linked stock,
+> a free trade and a paid trade. Compare visible offer counts rather than block
+> counts and verify both account directions against Treasury.
+
 The redesign uses summary tables for historical aggregates and bounded ledger
 reads for transaction lists. The [design specification](../economy-explorer/design/redesign-spec.md#11-performance-budgets-and-verification)
 defines the release budgets; the [user guide](../economy-explorer/docs/guides/using-the-explorer.md)

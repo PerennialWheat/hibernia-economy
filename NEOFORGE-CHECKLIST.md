@@ -196,6 +196,11 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Exercise two-client auctions, insufficient funds, duplicate prevention, locked settlement, shutdown, manual recovery and taxed expiry. See [evidence](NEOFORGE-AUDIT.md#9a5-financial-auditability).
 - [x] Add a read-only [reconciliation tool](ops/audit-elements.py) and [recovery procedure](NEOFORGE-DEPLOY.md#auction-recovery).
 
+### Documentation
+
+- [x] Refresh the five repository guides, public and staff Explorer documentation and [port map](wiki/neoforge.md). Preserve historical Paper procedures and release evidence.
+- [x] Check Explorer Markdown rendering, internal links, admin visibility and navigation. Keep the player auction guide separate from the staff recovery procedure.
+
 ### Before deployment
 
 - [ ] Reconcile the target backup. Local historical shop transactions 9, 11, 13 and 14 lack sale rows. Preserve the $1.10 tax reporting discrepancy for investigation. No backfill.

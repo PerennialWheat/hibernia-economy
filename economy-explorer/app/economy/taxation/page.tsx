@@ -70,7 +70,7 @@ async function ByType({ range }: { range: DayRange }) {
   if (!result.ok) return <SectionError title="Revenue by type" />;
   const { byType, totals } = result.value;
   const net = parseMoney(totals.net);
-  return <Section title="Revenue by type" description="Personal and corporate balance taxes, source income tax, ChestShop sales tax and recorded fines. Property taxes and other government transfers are not included.">
+  return <Section title="Revenue by type" description="Personal and corporate balance taxes, source income tax, shop sales tax and recorded fines. Property taxes and other government transfers are not included.">
     <TableWrap label="Revenue by type">
       <table className="data-table econ-table" aria-label="Revenue by type">
         <thead><tr><th scope="col">Type</th><th scope="col" className="amount" data-secondary="true">Collected</th><th scope="col" className="amount" data-secondary="true">Refunded</th><th scope="col" className="amount">Net</th><th scope="col" className="amount">Share</th></tr></thead>
@@ -114,7 +114,7 @@ async function Rates() {
   const result = await attempt('tax rates', getTaxationRates);
   if (!result.ok) return <SectionError title="Rates in effect" />;
   const rates = result.value;
-  return <Section title="Rates in effect" description={<>The latest configuration published by Treasury, whatever period is selected above. Corporate and ChestShop rates are not published here; unavailable does not mean zero. <Link href="/docs/guides/tax">How taxes work</Link></>}>
+  return <Section title="Rates in effect" description={<>The latest configuration published by Treasury, whatever period is selected above. Corporate and shop rates are not published here; unavailable does not mean zero. <Link href="/docs/guides/tax">How taxes work</Link></>}>
     <div className="econ-grid">
       <Section level={3} title="Personal balance tax" description={rates.balanceTax
         ? <>{rates.balanceTax.enabled ? 'Enabled' : 'Disabled'} · published <When value={rates.balanceTax.updatedAt} />. A weekly rate on the whole balance at the highest floor reached, prorated at login.</>

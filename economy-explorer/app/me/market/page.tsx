@@ -13,7 +13,7 @@ import { MeGateView } from '../_components/MeGateView';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata() {
-  return buildMetadata({ title: 'My market activity', description: 'Your ChestShop trades and market activity on {server}.', path: '/me/market' });
+  return buildMetadata({ title: 'My market activity', description: 'Your shop trades and market activity on {server}.', path: '/me/market' });
 }
 
 /** Old links used ?window=7|30|90|all. */
@@ -30,7 +30,7 @@ export default async function MyMarketPage({ searchParams }: { searchParams: Pro
   const m = await getMyMarket(gate.uuid, { from: all ? null : range.range.from, to: all ? null : range.range.to });
 
   return <>
-    <PageHeader title="Market" subtitle="Your ChestShop trades: what you buy at other shops and what sells at your own. Firm shops are on the firm’s pages." />
+    <PageHeader title="Market" subtitle="Your shop trades: what you buy at other shops and what sells at your own. Firm shops are on the firm’s pages." />
     <RangePicker value={range.value} allowCompare={false} presets={['7d', '30d', '90d', '1y', 'all']} max={toDay(new Date())} />
     <MetricRow label="Market summary">
       <MetricCard label="Spent" value={<Money value={m.spent} />} meta={<><Num value={m.buys} /> buys</>} />

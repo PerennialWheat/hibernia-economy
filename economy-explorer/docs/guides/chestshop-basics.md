@@ -115,9 +115,10 @@ The **Find Shops** menu opens:
   0 to 100.
 - **Search** runs the query.
 
-Results are scoped to your current world. Left-click a result to run the transit command
-(`compass transit <x> <y> <z>` by default); right-click runs the GPS command
-(`compass <x> <y> <z>`), or opens the item preview when no right-click command is configured.
+Results are scoped to your current world. With the stock settings and no
+`compass` command, left-click shows coordinates and right-click previews the
+item. With a compass integration, the default actions request transit and GPS.
+A blank right-click command opens the preview.
 Staff can change these commands and the result icons/templates in
 `config/treasury/find.yml` (including `shop-preview-scale` and `shop-preview-default-visibility`);
 see the [Elements shops reference](/docs/reference/chestshop#find-chest-finder).

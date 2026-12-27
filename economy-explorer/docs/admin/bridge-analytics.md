@@ -6,6 +6,11 @@ order: 9
 
 # Vault bridge analytics estimates (PAR-159)
 
+These estimates describe historical Vault-style pairs. Elements: Vault is a
+different API. To investigate missing money, inspect the original ledger entries,
+shop trade UUIDs and [auction receipts](/docs/admin/financial-recovery).
+Do not treat a chart's grouping as proof that a payment settled.
+
 The overview's volume, transaction counts and period comparisons estimate
 adjacent Vault bridge legs as a single economic event. The ledger, transaction
 history, raw REST feed, account history and sale identities are unchanged.

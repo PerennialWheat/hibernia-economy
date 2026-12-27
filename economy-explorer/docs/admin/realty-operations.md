@@ -6,10 +6,26 @@ description: Upgrade Realty's separate schema safely, and operate account and fi
 
 # Realty operations and upgrades
 
-Realty is a separately versioned submodule, pinned at release 2.7.0. Match the
-plugin, modules, REST and property website to the revision pinned by your economy
-release. This page, [commands](/docs/reference/realty) and
-[configuration](/docs/admin/config-realty) describe 2.7.0.
+Use the Realty submodule commit recorded by the economy checkout. Build the
+mod and the separate web distribution from that commit. Install the mod in
+`mods/` alongside Treasury, Business, LuckPerms, WorldGuard and WorldEdit.
+Use the [configuration guide](/docs/admin/config-realty) and
+[command reference](/docs/reference/realty) for this server.
+
+1. Stop writers. Back up the world, WorldGuard regions, Realty database,
+   `config/realty/` and pending notifications together.
+2. Verify credentials and the accounts named by `settings.yml`. Resolve
+   the default authority and landlord in Treasury.
+3. Start Minecraft first to migrate Realty. Verify `/realty version`,
+   `/realty module list`, `/realty info <region>` and the holding account.
+4. Start the companion with the matching database and query secret. Check
+   geometry, parties and preview capture before reopening.
+
+## Paper upgrade history
+
+The following release matrix and pre-2.0 procedure describe the upstream Paper
+modules. Keep them for schema history. Skip the plugin installation, Vault and
+PlayerNotifications steps on NeoForge. Resume at [Parties](#parties-players-accounts-and-groups).
 
 Before changing a live Realty database, read the
 [release notes](https://github.com/MCCitiesNetwork/realty/tree/986d61a03055f11e8cf7d5c559a006257ad8afc3/docs/release-notes)
@@ -152,7 +168,7 @@ transfer. `account-managers: members` lets an account's direct members and
 authorizers act for it; `authorizers` narrows that. Realty reads only direct
 members and authorizers: Treasury LP account-group grants are not seen, so a
 government permission working in game does not by itself establish Realty party
-access. Group parties need Vault's permission service, and account parties need
+access. Group parties use LuckPerms group membership, and account parties need
 Treasury. With the Business plugin, `bus:Acme` names any live firm's default
 account; without it, `bus:` finds only the sender's own business accounts, and a
 firm cannot be let onto a plot. For a firm, Business makes the proprietor and
@@ -188,7 +204,7 @@ offer, starting an auction, transferring the plot, appointing agents and setting
 fees take an authorizer. Spending the account's money with `--as` takes an
 authorizer, and no staff permission replaces that.
 
-For a plot a group holds, the players Vault places in the group take the
+For a plot held by a group, the players in that LuckPerms group take the
 members' part whatever `account-managers` says, and the authorizers of the
 group's account take the authorizers' part.
 
@@ -245,12 +261,11 @@ each fee to its recipient. If the payment deadline passes first, the holding
 account refunds the buyer.
 
 On Treasury the holding account is a `SYSTEM` account named `Realty Holding`,
-which Realty creates on first start and keeps free of overdraft. On a Vault-only
-server it is the `escrow` player's account.
+which Realty creates through Treasury. Check `holding.enabled` in
+`config/realty/config.yml`. NeoForge has no Vault player fallback.
 
-While the holding account cannot be used — it is archived, or no escrow player
-is set — Realty refuses instalments, does not move auctions to payment or accept
-offers, and pauses payment deadlines so no buyer expires because of it. The log
+When the holding account is unavailable, Realty can refuse instalments and
+offers. Check whether payment deadlines are suspended before intervening. The log
 shows one `SEVERE` line when it stops working and one notice when it recovers:
 
 ```text
@@ -272,8 +287,7 @@ cases that need staff at `SEVERE`; each record stays in the database:
 | `was paid, but recording it failed` | The money moved, but Realty could not record it. The record stays claimed and is not paid again. | Mark it paid by hand. |
 | `has been pending since … its transfer may or may not have gone through` | An instalment has been pending for more than 10 minutes, as after a crash mid-payment. Its deadline is suspended. | Check the ledger, then follow the line's instruction for `FreeholdContractBidPayment` or `FreeholdContractOfferPayment`. |
 
-On Vault, changing the escrow player while sales hold money logs a warning, and
-the money stays with the old escrow player until you move it.
+Keep the SYSTEM account available throughout outstanding sales.
 
 In Treasury, bid instalments and an auction seller's payout carry
 `plugin_system=realty-auction`. Fee payouts, refunds and every other Realty
@@ -316,7 +330,7 @@ A player's permissions limit how many extensions they may give a lease:
 
 A wildcard such as `realty.*` grants `.unlimited`; a negated node does not
 count. The cap applies to `/realty create leasehold`, `/realty register
-leasehold`, the subregion dialog, `/realty set maxextensions` and
+leasehold`, the subregion creation menu, `/realty set maxextensions` and
 `/realty modify accept`. It never applies to the console, to a player using
 `realty.command.set.maxextensions.others` or `realty.command.modify.others`, or
 to a change that does not raise a lease's limit.
@@ -381,11 +395,12 @@ region by hand.
 
 ## Modules, REST and preview operations
 
-Use `/realty module list` and `/realty module reload <module>` with compatible
-jars. Since 2.5.0 the PlayerNotifications module stores each notification in the
-player's inbox and sends it at once; a delivery that fails is logged as a
-warning. Without any delivery module, Realty's notifications reach nobody and
-startup logs a warning.
+Use `/realty module list` to inspect the bundled modules. Use
+`/realty module reload offline-notifications` for the built-in offline inbox
+and `/realty module reload query-service` for the private endpoint. Online
+messages use the chat adapter. Offline notices are queued in
+`pending-notifications.json` for login delivery. LuckPerms provides group
+membership for offline recipients. Keep this file with the corresponding backup.
 
 Verify the query-service and REST contracts together:
 

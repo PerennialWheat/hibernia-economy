@@ -1,5 +1,7 @@
 # Contributing to Hibernia Economy
 
+> **Fork development.** Use the [NeoForge checkout map](wiki/neoforge.md), [build checks](NEOFORGE.md#build-and-verify) and [merge procedure](NEOFORGE.md#reviewing-an-upstream-merge). The branching, governance and publication process below describes submissions to upstream.
+
 Thanks for wanting to help! This is a multi-project monorepo that runs a live
 server economy, so a little structure keeps everything coherent. Please skim this
 before opening your first change.

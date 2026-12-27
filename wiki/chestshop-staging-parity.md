@@ -1,5 +1,9 @@
 # ChestShop staging parity audit
 
+> **NeoForge 1.21.1** — **Historical staging evidence.** Elements replaces sign shops.
+> Use [the port audit](../NEOFORGE-AUDIT.md) for observed results and
+> [the checklist](../NEOFORGE-CHECKLIST.md) for outstanding deployment tests.
+
 > **Status: Historic. An audit from 2026-10-18; it cites scratch evidence that is not in the repository.**
 
 Audited 2026-10-18 against source commit

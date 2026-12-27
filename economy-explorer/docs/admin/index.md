@@ -10,6 +10,8 @@ This section is for **server staff** with Explorer admin access. It covers the t
 that keep the economy and this site running — granting access, adjusting balances, and
 the automated systems.
 
+[Investigate a missing payment](/docs/admin/financial-recovery) before retrying a sale or refund.
+
 > [!NOTE]
 > These pages require `docs.admin.read`. Access to a procedure does not grant
 > permission to perform it; each tool/command checks its own permissions.
@@ -40,7 +42,7 @@ routine checklist and procedures by task.
 - **[Shared names](/docs/admin/names)** — find names held by more than one player, firm or
   government account, and the recommended fix for each.
 - **[Account redirects](/docs/admin/account-redirects)** — send a legacy government
-  player's Vault payments to its government account, and review who can spend
+  player's Elements wallet payments to its government account, and review who can spend
   through one.
 - **[Treasury Wrapped recaps](/docs/admin/treasury-wrapped)** — read every player's stored year-end
   recap, before or after release.

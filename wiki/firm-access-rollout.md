@@ -1,5 +1,10 @@
 # PAR-575 firm access rollout
 
+> **NeoForge 1.21.1** — Verify `/business staff list <firm>` and `/business access <firm> <player> finance.read`
+> when `business.permissions.enabled` is on. The vanilla dashboard is available through
+> `/firm menu`. Use the [Business command reference](../economy-explorer/docs/reference/business.md)
+> for changes. Bukkit UI steps below are upstream context.
+
 > **Status: living.**
 
 [PAR-575](https://app.taskl.ie/w/paradaux/issues/PAR-575) covers Business, Treasury,

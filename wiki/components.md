@@ -1,5 +1,12 @@
 # Components
 
+> **NeoForge 1.21.1** — The [component map](neoforge.md) lists the active build roots.
+> The economy source modules still own the same domains. The Paper plugin
+> entry points, Bukkit services, published dependency setup and native dialogs
+> below describe upstream. For a mod integration use `Treasury.api()`,
+> `Treasury.taxApi()` and `Business.api()` after initialization. Use
+> [Elements events](integrations/settled-purchases.md) for completed shop purchases.
+
 Every project in the monorepo, what it's responsible for, and how it's put
 together. For how they fit as a whole, see [architecture.md](architecture.md).
 

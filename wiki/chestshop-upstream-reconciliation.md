@@ -1,5 +1,9 @@
 # ChestShop upstream reconciliation (ADT-217)
 
+> **NeoForge 1.21.1** — **Paper lifecycle history.** Reconcile the Elements registry from
+> [its active offers](../NEOFORGE.md#public-market-reads-and-events).
+> Do not import legacy sign data or register the old plugin.
+
 > **Status: Historic. Records a past reconciliation with upstream ChestShop; its `develop` target no longer exists.**
 
 This selective reconciliation tracks [ADT-217](https://app.taskl.ie/w/paradaux/issues/ADT-217)

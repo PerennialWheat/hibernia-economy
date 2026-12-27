@@ -23,7 +23,7 @@ import { salesTable } from '@/lib/tables/sales';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata() {
-  return buildMetadata({ title: 'Sales', description: 'Trade-by-trade ChestShop sales on {server}.', path: '/chestshop/sales' });
+  return buildMetadata({ title: 'Sales', description: 'Trade-by-trade shop sales on {server}.', path: '/chestshop/sales' });
 }
 
 const TABLE_ID = 'sales-table';
@@ -36,7 +36,7 @@ function fmtDay(d: Date): string {
 export default async function SalesFeedPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const viewer = await getViewer();
   if (viewer.anon) {
-    return <PrivacyGate kind="login" title="ChestShop sales feed" hint="Sign in with moderator or admin access to view trade-by-trade detail with customer attribution." />;
+    return <PrivacyGate kind="login" title="shop sales feed" hint="Sign in with moderator or admin access to view trade-by-trade detail with customer attribution." />;
   }
   if (!hasPermission(viewer, 'market.sales.read')) {
     return <PrivacyGate kind="private" title="Moderators and admins only" hint="Trade-by-trade sales with customer attribution need the market.sales.read permission." />;
@@ -103,7 +103,7 @@ export default async function SalesFeedPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Sales" subtitle="Every ChestShop trade with the customer who made it. Staff only." />
+      <PageHeader title="Sales" subtitle="Every shop trade with the customer who made it. Staff only." />
 
       <FilterBar
         table={salesTable}

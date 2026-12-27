@@ -17,6 +17,8 @@ server-side files (`config/<component>/…` on NeoForge), edited on the host, no
 
 ## Per-plugin guides
 
+- **[TreasuryAPI and services](/docs/admin/config-services)** — use `config/treasuryapi/config.yml` and restart after changes.
+
 - **[Treasury configuration](/docs/admin/config-treasury)** — accounts, currency, tax
   cycles, balance/income tax, salaries, database.
 - **[Business configuration](/docs/admin/config-business)** — firm ownership limit and the
@@ -36,7 +38,7 @@ edit is live:
 | **Treasury** | **`/treasury reload` applies most changes live** — it re-reads `config.yml` + `messages.properties`, refreshing salaries, tax brackets/rates, government account names, and log level. Only `database.*`, the tax/salary schedule intervals, and the `economy.format` currency pattern need a restart. |
 | **Business** | **`/business reload` applies most changes live** — it re-reads `config.yml`, refreshing the firm ownership limit, the creation cooldown, and the balance-tax brackets (plus message strings). Only the database connection needs a restart. |
 | **Elements: Economy** | **`/economy reload`** re-reads the Elements config files live (switches marked `(restart)` need a restart). Treasury-side shop settings live in `config/treasury/config.yml` and reload with `/treasury reload`. |
-| **Realty** | **`/realty reload` applies most changes live**, including `taxes.yml` (it takes effect on the next tax cycle). Database changes still need a restart. |
+| **Realty** | **`/realty reload` applies most changes live**, including `taxes.yml` (it takes effect on the next tax cycle). A changed database is migrated before switching. Check the log to confirm which backend is active. |
 
 ## How the pieces fit together
 

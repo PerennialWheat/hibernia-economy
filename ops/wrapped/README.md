@@ -1,5 +1,7 @@
 # Treasury Wrapped seeding script (PAR-654)
 
+> **NeoForge** uses V70 for Wrapped and V78 for the read permission. After seeding and enabling the edition, check `/treasury wrapped` in the private lectern and `/treasury wrapped 1` in chat. See [player screens](../../NEOFORGE.md#player-screens).
+
 `/treasury wrapped` shows each player a recap of their season. Treasury does no
 arithmetic for it: it shows what is stored in `treasury_wrapped`. This script is
 what stores it. An operator runs it by hand, it reads a season from the economy

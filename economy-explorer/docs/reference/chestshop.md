@@ -64,9 +64,9 @@ screen rejects the change.
 
 ### Shop account and tax
 
-Every trade moves money directly between the customer's account and the shop's owning account.
-Player-owned shops use the owner's personal account; firm/government-owned shops use that
-account. Tax is configured in Treasury's `elements.tax-amount` and
+Paid trades move money between the customer and the shop's settlement account.
+Player wallets follow active government redirects. Business and government shop
+identities select the linked account. A free trade does not require a payment. Tax is configured in Treasury's `elements.tax-amount` and
 `elements.server-tax-amount` (percentages; `0` by default) and is deducted from the money
 recipient. The `ChestShop.notax.buy` permission exempts the initiating player. Server shops use
 a per-shop assigned government account when one is set with
@@ -74,7 +74,7 @@ a per-shop assigned government account when one is set with
 `elements.server-economy-account-uuid` as fallback), otherwise the shared system account.
 A per-shop government assignment behaves like a ChestShop `G:` shop: it uses the normal
 `elements.tax-amount` rate and the government account's own balance; the configured server
-economy account and the shared SYSTEM admin shop use `elements.server-tax-amount`. An assigned
+economy account uses `elements.server-tax-amount`. A shared SYSTEM shop does not pay tax on customer purchases. Sales to that shop can tax the customer at the server rate. An assigned
 account that is later archived or blocked fails closed instead of falling back to SYSTEM.
 Government accounts listed in `elements.government-shop-blocked-accounts` (by default
 `starting-balances`, `GovernmentFines` and `TreasuryIngest`) can never back a shop. Archived
@@ -88,7 +88,7 @@ shop accounts cannot trade and are excluded from shop spending power.
 | `/shop manage` | Open the owner screen for the shop you are looking at. |
 | `/shop rename <name>` | Rename your shop. |
 | `/shop remove` | Remove the shop (the container stays). |
-| `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to any account UUID (including a firm/government account). An untouched default name follows the new owner; custom names are kept. |
+| `/shop owner <uuid> [display name...]` | Staff: transfer a player shop to a supported owner UUID (including a firm/government account). An untouched default name follows the new owner; custom names are kept. |
 | `/shop admin <true\|false>` | Staff with `economy.shop.admin`: turn the container shop you are looking at into an admin shop (unlimited stock and server-account payments), or back into a normal container shop. |
 | `/shop vault link` | Register the Create stock vault you are looking at. |
 | `/shop vault add` | Link the registered vault to the shop you are looking at. |
@@ -96,9 +96,10 @@ shop accounts cannot trade and are excluded from shop spending power.
 | `/shop toggle visibility <true\|false>` | Show or hide your shop in `/find` and the Explorer. |
 | `/shop toggle hologram <true\|false>` | Show or hide the floating item display above your shop (the text sign stays). |
 | `/shop toggle preview <true\|false>` | Show or hide floating item displays for yourself (the text sign stays). |
-| `/find [item]` | Search shops in your current world and open the chest finder. |
+| `/find [item]` | Browse available offers or search directly. One shop can have several results. |
+| `/find toggle visibility\|hologram\|preview <true\|false>` | Treasury's aliases for the display controls. |
 | `/chestshop toggle visibility\|hologram\|preview <true\|false>` | Compatibility aliases for the `/shop toggle` controls. When Treasury is installed both command families share ownership rules and `SHOP »` messages; linked server shops can be toggled with `/chestshop toggle`. |
-| `/chestshop server-account <shop> <account\|clear>` | Staff: route a server shop's (or admin container shop's) trades through a live government account (name, `G:<name>`, `#<base36 id>` or `account:<id>`), or clear the assignment. `<shop>` is the server shop id or display name, or an admin container shop's name or id. `/shop server-account` is an equivalent alias. |
+| `/shop server-account <shop> <account\|clear>` | Assign a government account or clear an assignment. Also available as `/chestshop server-account` and `/cs server-account`. |
 | `/economy shop create buy\|sell\|both <name>` | Staff: create a server shop. |
 | `/economy shop edit <name>` | Staff: open the server shop editor. |
 | `/economy shop list` | Staff: list server shops. |
@@ -191,8 +192,7 @@ ranks or plain OP levels when no permission mod is installed). The server shops 
 ## Ownership and account UUIDs
 
 Elements does not require the shop owner to be an online player. A shop's `owner` is any
-account UUID the economy backend can resolve. Treasury maps a player's UUID to their personal
-account and synthetic account UUIDs to firm/government accounts. The sale handler resolves the
+account UUID the economy backend can resolve. Treasury maps a player's UUID to their default wallet (including active redirects) and synthetic account UUIDs to firm/government accounts. The sale handler resolves the
 owner to the right ledger account, and `/shop owner <uuid> [name]` (staff with
 `economy.shop.others`) transfers a shop to such an account. If the shop still has its default
 `<owner>'s shop` name, the transfer updates it to the new owner's name; a custom name is kept.
@@ -242,8 +242,7 @@ key.
   Stock, Remaining Capacity, Quantity and Distance. Each has a direction (Off / Ascending /
   Descending) and a priority from 0 to 100; higher weights sort first, ties keep attribute
   order. Save applies; Back discards.
-- **Results**: up to 45 shops per page. Left-click runs the configured transit command;
-  right-click runs the GPS command, or opens the item preview when that command is blank.
+- **Results** show offers. Without a compass integration the stock left click shows coordinates and right click previews the item. With one installed, the default commands request transit and GPS.
   Previous/Next page, Back, and a summary item sit in the bottom row.
 - **Preview**: the stored item in the middle slot; Back or closing returns to the same results
   page.
@@ -255,8 +254,10 @@ enchantment glint.
 
 ### find.yml templates
 
-`config/treasury/find.yml` controls result icons, names, lore and click commands. The keys match
-the old ChestShop finder settings:
+`config/treasury/find.yml` controls icons, names, lore and click commands.
+On a server without `compass`, the two stock commands below fall back to
+coordinates on the left and an item preview on the right. A blank right-click
+command opens the preview. Custom commands execute as the player.
 
 ```yaml
 shop-icon-left-click-command: "compass transit <x> <y> <z>"

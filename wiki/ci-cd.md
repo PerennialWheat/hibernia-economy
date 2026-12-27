@@ -1,5 +1,11 @@
 # CI / CD
 
+> **NeoForge 1.21.1** — [neoforge.yml](../.github/workflows/neoforge.yml) builds the pinned
+> submodules and sibling Elements checkouts. Configure `HIBERNIA_READ_TOKEN`
+> for private dependencies. The workflow verifies a SHA-based release and does
+> not stage or deploy. Use [the release procedure](../NEOFORGE-DEPLOY.md#upgrade-and-recovery).
+> The image, SFTP and Paper publishing workflows below belong to upstream.
+
 All automation lives at the repo root in **`.github/`** — GitHub only reads
 workflows from the root, which is the natural home in a monorepo. One workflow,
 **`ci.yml`**, gates every pull request and every push to `main`; the

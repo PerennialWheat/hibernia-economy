@@ -1,5 +1,8 @@
 # Explorer documentation coverage (PAR-498)
 
+> **NeoForge 1.21.1** — This is a historical coverage review. Use [the current docs checks](neoforge.md#verify-changes)
+> and compare the port's routes, templates and defaults before copying an upstream guide.
+
 Initial audit baseline: `develop` **99c7a0b5a07d5c509952c2f94bc394e52c164770**,
 verified against the remote branch on 2026-10-20. Realty was checked at
 **95eba03c1041f57e79f9f0a659d9d392d0f2ddab** (release 2.0.0), the revision the

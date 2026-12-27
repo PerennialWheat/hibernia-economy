@@ -7,12 +7,12 @@ description: Every /realty command — buying, renting, offers, auctions, sale f
 # Realty
 
 **Realty** handles land — buying, renting, auctioning, and managing plots. It's an
-open-source plugin created by **md5sha256**, run on our servers and wired into the
+open-source project created by **md5sha256**. The NeoForge port is wired into the
 economy: purchases and rent move real money through
 [Treasury](/docs/reference/treasury), including property tax.
 
 The commands below cover everything from finding a plot to managing one you own. The
-base command is `/realty`.
+base command is `/realty`. Its short alias is `/rl`.
 
 > [!NOTE]
 > Most commands act on the plot you're **standing in**. Where a command lists an
@@ -27,7 +27,9 @@ base command is `/realty`.
 | `/realty info [region]` | Show a plot's type, owner, price, the fees a sale would carry, and who is let in. |
 | `/realty list [owned\|authority\|landlord\|rented] [name] [--page <n>]` | List your plots, or the plots of the [party](#naming-a-party) you name. `owned` and `authority` are freeholds; `landlord` and `rented` are leases. |
 | `/realty me [--page <n>]` | List all the plots you own or rent. |
-| `/realty search` | Open the search dialog to browse available plots (filter by price, tags, type, occupancy). |
+| `/realty search` | Browse a chest menu. Set contract type, price and occupancy, cycle tags through include, exclude and clear, then click a result for details. |
+| `/realty search <text>` | Search by text in chat. |
+| `/realty search results [flags]` | Filter chat results with `--freehold`, `--leasehold`, `--tags a,b`, `--exclude-tags c`, `--min-price 10`, `--max-price 500`, `--occupancy UNOCCUPIED` and `--page 1`. |
 | `/realty history [region]` | Show a plot's transaction history (filter with `--player`, `--event`, `--time`; paginate with `--page`). |
 | `/realty help [category]` | Show in-game help. The categories are `discovery`, `tenancy`, `ownership` and `negotiation`, plus `administration` for staff. |
 | `/realty version` | Show the plugin version. |
@@ -251,10 +253,11 @@ wand. Its rent normally goes to the parent plot's owner, not to whoever creates 
 |---|---|
 | `/realty subregion wand` | Get the footprint selection wand. |
 | `/realty subregion clear` | Clear your selection. |
-| `/realty subregion confirm` | Open the height and terms dialog for the selected footprint. It names the landlord before you confirm. |
+| `/realty subregion confirm` | Open the creation menu. Enter terms and height, preview the footprint and check the selected parent before creating. |
+| `/realty subregion confirm <name> [price] [duration] [maxrenewals] [--floor y --ceiling y] [--tags a,b]` | Submit the current selection with explicit terms instead. |
 | `/realty subregion delete <region>` | Delete a subregion whose landlord you manage. The first run says what will happen and shows a link that confirms it by running the command with `--confirm`. |
 | `/realty subregion delete cancel <region>` | Cancel a delete that is waiting for the tenant to leave. |
-| `/realty subregion redefine <region>` | Reshape a vacant subregion to your wand selection, through a height dialog and a confirm dialog. |
+| `/realty subregion redefine <region> [--floor y --ceiling y]` | Use the Realty wand selection to reshape a vacant subplot. Omitted heights keep the existing bounds. Review the selection before running this command. |
 | `/realty rename <region> <name>` | Rename a subregion whose landlord you manage. Letters, digits and hyphens only. |
 
 A vacant subregion is deleted at once. A rented one is closed to new tenants and
@@ -374,17 +377,17 @@ The console is not capped, and neither is staff acting through
 |---|---|
 | `/realty create leasehold <name> <price> <duration> <maxExtensions> [--landlord <party>]` | Create and register a rentable plot. |
 | `/realty create freehold <name> [--price <price>] [--titleholder <party>] [--authority <party>]` | Create and register a for-sale plot. |
-| `/realty register leasehold <price> <duration> <maxExtensions> [--landlord <party>] [region]` | Register an existing region as a rentable plot. |
-| `/realty register freehold [--price <price>] [--titleholder <party>] [--authority <party>] [region]` | Register an existing region as a for-sale plot. |
-| `/realty delete <region> [true\|false]` | Remove a plot from Realty. Add `true` to delete the WorldGuard region too, which needs `realty.command.delete.includeworldguard`. |
+| `/realty register leasehold <region> <price> <duration> <maxExtensions> [--landlord <party>]` | Register an existing WorldGuard region by ID. |
+| `/realty register freehold <region> [--price <price>] [--titleholder <party>] [--authority <party>]` | Register an existing region for sale. |
+| `/realty delete <region> [true\|false] [--force]` | Remove a registration. Occupied leaseholds are protected unless forced. `true` also deletes the WorldGuard region and requires `realty.command.delete.includeworldguard`. |
 | `/realty rename <region> <name>` | With `realty.command.rename.others` or from the console, rename any registered region. |
 | `/realty redefine <region>` | Reshape any registered region to your WorldEdit selection. There is no confirmation step. |
-| `/realty tp <region>` | Teleport to a plot. |
+| `/realty tp <region>` or `/realty teleport <region>` | Try a safe WorldGuard teleport location, a Realty sign or a safe position inside the region. The server can refuse unsafe destinations. |
 | `/realty sync` | Re-check now who may build on plots held by, or opened to, firms, accounts and groups, instead of waiting for the next check. |
 | `/realty cleanup tags` | Remove unused tags. |
 | `/realty reload` | Reload configuration. |
 | `/realty module list` | List loaded modules. |
-| `/realty module reload <module>` | Reload a module. |
+| `/realty module reload <module>` | Reload a built-in module such as `query-service` or `offline-notifications`. |
 | `/realty schematic capture [region] [--force]` | Capture a plot's exterior preview for the property website. Players only. `--force` skips the cooldown, not the volume limit. |
 
 Schematic capture stores a hollow exterior preview in Realty's own format. It

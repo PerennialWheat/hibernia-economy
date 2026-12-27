@@ -1,5 +1,10 @@
 # Conventions
 
+> **NeoForge 1.21.1** — Use `neoforge` for this repository and both pinned submodules,
+> `hibernia` for Elements. Preserve shared module boundaries. Check
+> [the merge procedure](../NEOFORGE.md#reviewing-an-upstream-merge) before
+> taking Paper changes. The upstream branch model below applies to upstream submissions.
+
 The rules that keep a multi-project monorepo coherent. Most are enforced in
 review; the load-bearing ones hold even if you skip everything else.
 

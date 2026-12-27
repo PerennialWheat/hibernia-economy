@@ -5,6 +5,11 @@
 > economy mods and Elements Economy and Vault. Keep the fork's Flyway chain
 > when upgrading. The Paper release bundles and plugin paths below apply only to Paper.
 
+For the fork, use [Prepare the database](#1-prepare-the-database) for MariaDB
+provisioning, then switch to the [six-mod installation steps](../NEOFORGE-DEPLOY.md#install).
+Copy credentials into the four `config/` directories before boot. Use the
+[port map](neoforge.md) for separate web services and release checks.
+
 This page takes you from an empty MariaDB and a Paper server to a working
 economy: the database, the four plugins, the first start, how money first
 enters the ledger, and the optional REST API and Explorer. It is for a network

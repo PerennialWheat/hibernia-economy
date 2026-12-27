@@ -1,5 +1,11 @@
 # Database & schema
 
+> **NeoForge 1.21.1** — Keep the [fork migration sequence](../NEOFORGE.md#flyway-migration-numbering).
+> Treasury bundles economy Flyway. Realty migrates its own tables. Back up the
+> Elements store, auction journal, world and inventories alongside MariaDB.
+> Use [the reconciliation procedure](../economy-explorer/docs/admin/financial-recovery.md)
+> for discrepancies. The retained `chestshop_*` names now describe Elements activity.
+
 ## One schema, one owner
 
 The whole economy shares **one database**, and its schema has a single owner:

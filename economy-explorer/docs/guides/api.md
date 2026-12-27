@@ -245,11 +245,12 @@ have exhausted their retries.
 
 ## Integrating another server plugin
 
-Paper plugins use the in-process `io.paradaux:treasury-api` and
-`io.paradaux:business-api` libraries, obtained from Bukkit's service registry.
-These are separate from REST tokens and the TreasuryAPI key-issuer plugin.
-Match the library and installed provider versions; use their public interfaces
-instead of querying another plugin's mappers or writing economy tables.
+On NeoForge, compile against the local Treasury and Business APIs. Once the providers
+are running, use `io.paradaux.treasury.Treasury.api()` and
+`io.paradaux.business.Business.api()` from a server mod with the corresponding
+dependencies. The Bukkit service registry applies only to Paper. These calls are
+separate from REST tokens and the TreasuryAPI key issuer. Use public interfaces
+and keep blocking lookups off the game thread.
 
 The [Java API reference notes](https://github.com/ParadauxIO/hibernia-economy/blob/main/wiki/components.md)
 cover typed firm lookup, account resolution, batch reads and shop aliases.

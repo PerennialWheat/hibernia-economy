@@ -1,5 +1,7 @@
 # Historical sale → ledger links (PAR-235)
 
+> **Paper history only.** Do not apply this job to Elements sales. Use [the read-only NeoForge checks](../../economy-explorer/docs/admin/financial-recovery.md) and keep unresolved cases for manual review.
+
 This is a **manual, one-off operator tool**, outside Flyway and application startup.
 It only updates `chestshop_sale.txn_id IS NULL`. It never alters the ledger,
 accounts, balances, existing links, or read-layer analytics. Production execution

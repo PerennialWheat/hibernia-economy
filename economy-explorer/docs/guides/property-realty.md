@@ -216,14 +216,20 @@ current tenancy. Read the returned date/charge before assuming the lease ended.
 
 ## Subplots and previews
 
-Use `/realty subregion wand` to mark a footprint, `/realty subregion confirm` to
-open the height/creation dialog and `/realty subregion clear` to discard it.
-The server checks parent permission, geometry, minimum volume and forbidden tags.
-The dialog names the landlord before you confirm: rent from a subplot normally
-goes to the owner of the plot it was carved from.
+Run `/realty subregion wand` and right-click the corners. Left-click undoes
+a point. Run `/realty subregion confirm` to open the chest menu. Enter a name,
+rent, duration (for example `2w`), renewals, floor and ceiling. Click the output
+paper to accept each anvil entry. Choose tags and preview the outlines.
 
-A landlord can later rename a subplot with `/realty rename`, reshape a vacant one
-with `/realty subregion redefine`, or remove it with `/realty subregion delete`.
+Review the parent plot carefully. The smallest eligible parent is selected first.
+Cycle through other eligible plots before choosing **Create**. The parent determines
+who normally receives the rent. Escape leaves the wand selection intact.
+Use `/realty subregion clear` to discard it. The server rechecks permissions,
+geometry, volume and allowed tags.
+
+A landlord can rename a subplot with `/realty rename <region> <name>`,
+reshape a vacant one with `/realty subregion redefine <region>` after selecting
+the new footprint with the wand, or use `/realty subregion delete <region>`.
 Deleting a rented subplot gives the tenant the usual notice first; the subplot is
 removed once they have left.
 

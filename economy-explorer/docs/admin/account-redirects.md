@@ -1,21 +1,20 @@
 ---
 title: Account redirects
 order: 23
-description: Send a legacy government player's Vault payments to its government account, and control who can spend through one.
+description: Route a Minecraft UUID's Elements wallet to a government account and review who can spend from it.
 ---
 
 # Account redirects
 
 Open **Admin → Account redirects** to see and change which Minecraft accounts
-are redirected. A redirect makes Treasury use a government account whenever a
-plugin pays or charges that Minecraft account through Vault, instead of the
-account's personal wallet. It exists for the "players" that government
-departments used before Treasury. Older plugins still pay those names and UUIDs.
+are redirected. On NeoForge, Elements: Vault uses the target government account
+for the player's default wallet. This supports legacy government identities.
+A balance check alone does not create a personal account.
 
 > [!CAUTION]
-> Whoever controls a redirected Minecraft account can spend from its government
-> account through any plugin that pays with Vault, such as shops and pay
-> commands. Add a redirect only for a Minecraft account the government controls.
+> A player who controls a redirected identity can initiate spending through
+> integrations using that wallet. Only redirect identities controlled by the
+> government. Review the account's authorization requirements first.
 
 ## Permissions
 
@@ -36,7 +35,7 @@ is not configured, the tool says so and is read-only.
 
 | Caller | Effect of a redirect |
 |---|---|
-| A plugin that uses Vault | Balance checks, deposits and withdrawals for that Minecraft account use the government account. Treasury takes no source income tax from a redirected deposit. |
+| An integration using the default Elements wallet | Balance checks, deposits and withdrawals for that Minecraft account use the government account. Treasury takes no source income tax from a redirected deposit. |
 | Treasury's own commands, the REST API, and plugins that name accounts directly, such as Realty | None. They use the account they name, so they can still pay or charge the personal wallet. |
 
 The Minecraft account keeps its personal wallet and the money in it. See
@@ -45,7 +44,7 @@ The Minecraft account keeps its personal wallet and the money in it. See
 ## Name clashes without a redirect
 
 This table appears when a player's current name is also the name of an active
-government account and the player has no redirect. Treasury refuses Vault
+government account and the player has no redirect. Treasury refuses Elements
 payments for these players: their balance reads as zero, and deposits and
 withdrawals fail.
 
@@ -71,12 +70,12 @@ first:
    - the Minecraft account's name, UUID and last visit. **Never seen** means no
      player with that UUID has joined this economy. Check it is the UUID the
      plugin pays;
-   - the government account that Vault will use;
-   - the personal wallet that Vault stops using.
+   - the government account that Elements will use;
+   - the personal wallet that Elements stops using.
 6. Select **Create redirect**.
 
 The redirect appears in the **Redirects** table. Then check, in game, that a
-plugin that uses Vault shows the government account's balance for that player.
+plugin that uses Elements shows the government account's balance for that player.
 See [when changes take effect](#when-changes-take-effect).
 
 The tool refuses a second redirect for the same Minecraft account. Change the
@@ -87,29 +86,28 @@ existing one instead.
 Select **Edit** to choose another government account or change the note. Review
 the old and new account, then select **Save changes**.
 
-Select **Remove** to delete a redirect. The confirmation says what Vault does for
+Select **Remove** to delete a redirect. The confirmation says what Elements does for
 that Minecraft account afterwards:
 
 | Situation | After removal |
 |---|---|
-| The player's name is also the name of an active government account | Treasury refuses the player's Vault payments until one of the names changes. |
-| The Minecraft account has a personal wallet | Vault payments use that wallet again. |
-| The Minecraft account has no personal wallet | Treasury opens one the next time a plugin pays the account through Vault. |
+| The player's name is also the name of an active government account | Treasury refuses the player's Elements wallet payments until one of the names changes. |
+| The Minecraft account has a personal wallet | Elements wallet payments use that wallet again. |
+| The Minecraft account has no personal wallet | Treasury opens one the next time a plugin pays the account through Elements. |
 
 If someone else changed the redirect while your page was open, the save is
 refused. Refresh the page and review the current redirect before you try again.
 
 ### Archived government accounts
 
-A redirect keeps working after its government account is archived. Treasury does
-not refuse payments to an archived account, so Vault payments still reach it. The
-table marks such a redirect **Archived**. Point it at an active account or remove
-it. You can still edit its note.
+An archived, missing or non-government target blocks the Elements wallet.
+Treasury does not silently switch to personal funds. Review the target ID,
+then select an active account or remove the redirect and check for a name clash.
 
 ## Money left in personal wallets
 
 The **Personal wallet** column shows the wallet each redirected account still
-has. Vault no longer uses that wallet. Plugins that name accounts directly can
+has. Elements no longer uses that wallet. Plugins that name accounts directly can
 still pay or charge it, so it can hold government money.
 
 This tool does not move money. To move it, first establish what each amount is,

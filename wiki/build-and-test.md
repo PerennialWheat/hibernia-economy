@@ -1,5 +1,11 @@
 # Build & test
 
+> **NeoForge 1.21.1** — Use Java 21 with the [source build sequence](../NEOFORGE.md#build-and-verify).
+> Run `:jarJar :check` in Elements Economy, `build :hibernia-framework:test release`
+> in the parent, then `build` in Realty. Use `release/` for the economy mods.
+> [Tests tied to Paper](../NEOFORGE-PAPER-TESTS.md) are tracked separately.
+> The single-build Java 25 instructions below describe upstream.
+
 ## One build to rule them all
 
 Every JVM project is part of a **single root Gradle build**. There is one Gradle

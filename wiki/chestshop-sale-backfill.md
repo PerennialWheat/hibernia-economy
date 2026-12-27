@@ -1,5 +1,9 @@
 # Historical ChestShop sale links
 
+> **NeoForge 1.21.1** — **Historical Paper procedure. Do not apply to Elements.** Check the
+> [trade UUID and ledger postings](../NEOFORGE.md#operator-review).
+> Free sales may have no primary payment. Preserve unexplained gaps for review.
+
 [PAR-235's manual backfill tool and operator guide](../ops/sale-ledger-backfill/README.md)
 recover unambiguous historical `chestshop_sale.txn_id` links in bounded time
 batches. Dry-run is read-only; apply requires a separate explicit operator action.

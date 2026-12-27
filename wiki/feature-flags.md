@@ -1,5 +1,9 @@
 # Release feature flags
 
+> **NeoForge 1.21.1** — Compare flag prerequisites with the [NeoForge migration table](../NEOFORGE.md#flyway-migration-numbering).
+> Use `/tax status` to inspect registered cycles. Elements command switches in
+> `config/elements_economy/features.toml` are separate from release flags.
+
 Release flags let you deploy incomplete features while keeping their behavior
 inactive. Each flag has one value per economy database, shared by Paper plugins,
 the REST API and Economy Explorer. Separate environment databases have independent

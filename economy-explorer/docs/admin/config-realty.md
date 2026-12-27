@@ -1,35 +1,31 @@
 ---
 title: Realty configuration
 order: 14
-description: The Realty property-tax formula and exemptions, sale levies, default parties, leases, signs, and tags. Config lives in plugins/Realty/.
+description: The Realty property-tax formula and exemptions, sale levies, default parties, leases, signs, and tags. Config lives in config/realty/.
 ---
 
 # Realty configuration
 
-Realty's config files live in `plugins/Realty/`. **`/realty reload` applies most changes live** — it re-reads every file below except
-`database.yml`; `taxes.yml` changes take effect on the **next tax cycle** with no restart.
-(The database file still needs a restart.)
+NeoForge loads `config/realty/`. Use `/realty version` to identify the mod.
+`/realty reload` re-reads settings, tax and fee rules, profiles, messages and
+region tags. Tax changes apply on the next cycle. Check the log after reload.
 
-Files: `taxes.yml`, `fees.yml`, `settings.yml`, `region-tags.yml`, `profiles.yml`,
-`messages.yml`, `database.yml`.
-
-This page describes Realty 2.7.0, the release this repository pins. The values
-shown are the defaults the plugin ships, not a promise about a particular
-server's deployed configuration. Check the deployed files and plugin version
-(`/realty version`) before changing policy.
+The server also reads `config.yml` and `query-service.yml`. Keep the private query
+endpoint disabled with an empty `shared-secret` until the web companion is configured.
+Use `/realty module reload query-service` after changing that endpoint.
 
 Each time it loads a file, on startup and on `/realty reload`, Realty adds what
 the shipped file has and yours lacks:
 
-- In `taxes.yml`, `fees.yml`, `region-tags.yml`, `profiles.yml`, `messages.yml`
-  and `database.yml`, any missing key at any depth.
+- In `taxes.yml`, `fees.yml`, `region-tags.yml`, `profiles.yml` and `messages.yml`,
+  any missing key at any depth.
 - In `settings.yml`, missing top-level keys only. A setting you wrote is kept
   whole, so a default's `type` is never added to a party you named.
 
 It never changes a value you have, but it treats an empty list as missing. An
 emptied `rules`, `levies` or `tags` list gets the shipped entries back; a list
 with at least one entry is kept as written. After an upgrade, compare your files
-with the reference copies Realty rewrites in `plugins/Realty/defaults/` on every
+with the reference copies Realty rewrites in `config/realty/defaults/` on every
 start.
 
 ---
@@ -253,7 +249,7 @@ already in use are kept.
 | `default-freehold-authority` | `{ name: GovSecurity, type: government }` | Default authority party; must resolve. |
 | `default-leasehold-landlord` | `{ name: GovSecurity, type: government }` | Default landlord party; must resolve. |
 | `default-freehold-titleholder` | *(unset)* | Optional default owner of a new freehold; any type of party, e.g. `{ name: Steve, type: player }`. Leave it out for no titleholder. |
-| `escrow` | *(unset)* | **Vault-only servers:** the player whose account holds sale instalments until a sale finishes, e.g. `{ name: Steve }`. Ignored with Treasury, where Realty creates its own `Realty Holding` account. |
+| `escrow` | Ignored | The Paper Vault option does not select a player here. Use Treasury's `Realty Holding` SYSTEM account and `holding.enabled` in `config.yml`. |
 | `date-format` | `EEE, d MMMM yyyy (HH:mm)` | Date format used in messages and on signs. |
 | `offer-payment-duration-seconds` | `86400` (24h) | How long a buyer has to pay after an offer is accepted before it expires and refunds. |
 | `subregion-min-volume` | `20` | Minimum block volume for a subregion selection. |
@@ -275,7 +271,7 @@ fired can keep building on a firm's plots until the next sync. Lower
 > [!NOTE]
 > Lease **term, price, and max-extensions** are set per-plot with commands (`/realty
 > create leasehold …`, `/realty set duration`, etc.), not in config. The expiry sweep runs
-> every minute and is not configurable. Expired leases return the plot to the landlord and
+> on the `settlement.sweep-interval-ticks` schedule in `config.yml` (200 ticks by default, zero disables the sweep). Expired leases return the plot to the landlord and
 > notify both parties; ending a lease early (`/realty unrent`) gives a prorated refund.
 > How many extensions a player may give a lease is capped by permission, not config:
 > see [Realty operations](/docs/admin/realty-operations#extension-caps).
@@ -334,10 +330,14 @@ ends a lease or an auction. Because the profile is applied again each time, a
 flag set on the region by hand is removed on each of those changes.
 A grouped profile lists regions by name, so update it after `/realty rename`.
 
-## Database (`database.yml`)
+## Database (`config.yml`)
 
-`url`, `username`, `password` for the MariaDB connection. Empty `url` disables DB-backed
-features. Database changes need a **restart** (not just `/realty reload`).
+Set `database.host`, `port`, `database`, `username` and `password` under the
+`database` section. Replace the placeholder password before first start.
+An empty `database.url` builds the connection from those fields. A nonempty
+URL overrides it. Back up both databases before switching. Reload migrates
+the new target before switching connections and keeps the old connection
+if the switch fails. Check logs and verify a known region after a switch.
 
 Realty owns its own schema migration; economy Flyway does not upgrade its
 separate database. See [Realty operations](/docs/admin/realty-operations) for the

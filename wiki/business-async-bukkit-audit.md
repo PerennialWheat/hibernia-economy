@@ -1,5 +1,8 @@
 # Business async Bukkit audit (ADT-70)
 
+> **NeoForge 1.21.1** — Historical Paper call-site audit. Check [current dispatch and tracing](../NEOFORGE.md#queue-limits-and-sql-regression-testing)
+> for NeoForge. Firm chat uses `ServerChatEvent` and checks membership before delivery.
+
 > **Status: Historic. A point-in-time audit of Business thread boundaries (ADT-70).**
 
 The remaining scope of [ADT-70](https://app.taskl.ie/w/paradaux/issues/ADT-70)

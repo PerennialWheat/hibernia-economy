@@ -33,11 +33,12 @@ const ADMIN_GROUP: DocsNavGroup = {
     { title: 'Vault bridge analytics', href: '/docs/admin/bridge-analytics', order: 19 },
     { title: 'Treasury configuration', href: '/docs/admin/config-treasury', order: 20 },
     { title: 'Business configuration', href: '/docs/admin/config-business', order: 21 },
-    { title: 'ChestShop configuration', href: '/docs/admin/config-chestshop', order: 22 },
+    { title: 'Elements shop configuration', href: '/docs/admin/config-chestshop', order: 22 },
     { title: 'Realty configuration', href: '/docs/admin/config-realty', order: 23 },
     { title: 'Account redirects', href: '/docs/admin/account-redirects', order: 25 },
     { title: 'Release feature flags', href: '/docs/admin/feature-flags', order: 24 },
     { title: 'Treasury Wrapped recaps', href: '/docs/admin/treasury-wrapped', order: 26 },
+    { title: 'Investigate a missing payment', href: '/docs/admin/financial-recovery', order: 27 },
   ],
 };
 

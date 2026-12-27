@@ -10,6 +10,8 @@ the code.
 
 ## Contents
 
+- **[NeoForge project map](neoforge.md)** and [installation guide](../NEOFORGE-DEPLOY.md)
+
 - **[NeoForge build and migration guide](../NEOFORGE.md)**
 - **[Paper self-hosting](self-hosting.md)** — stand up your own economy: database, plugins, first start, how money enters the ledger, REST API and Explorer.
 
@@ -53,14 +55,11 @@ the code.
 
 ## Orientation in 60 seconds
 
-- **One ledger.** `treasury` owns every balance and transaction. Nothing else
-  moves money except through `TreasuryApi.transfer(...)`.
-- **One database, one schema.** `economy-flyway` owns the schema; every service
-  points at the same MariaDB.
-- **One build.** A single root Gradle build (`./gradlew build`) compiles and tests
-  every JVM project; `economy-explorer` is the lone Node/npm project.
-- **Two doc sets.** This wiki is for developers; `economy-explorer/docs` is for
-  players and admins.
-- **Work targets `main`.** Branch from main and open pull requests against main.
-  Use [release flags](feature-flags.md) to keep incomplete and migration-dependent
-  features inactive until an operator enables them.
+- Treasury owns the ledger. Elements holds shop and auction state. Realty
+  manages property contracts. Back them up together.
+- Use [the port map](neoforge.md) for builds, command owners and checks.
+  Economy Flyway and Realty have separate migration histories.
+- Work on `neoforge` for the parent and submodules and `hibernia` for
+  Elements. Retain upstream `main` as the comparison source.
+- This wiki is for developers. Player and operator pages live in
+  [Economy Explorer](../economy-explorer/docs/index.md).

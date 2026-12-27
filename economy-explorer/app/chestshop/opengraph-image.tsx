@@ -10,7 +10,7 @@ export const alt = 'Items traded at shops';
 
 /** The item catalogue: how many items trade, and the busiest ones this week. */
 export default function Image() {
-  return drawCard({ eyebrow: 'ChestShop · last 7 days', title: 'Items' }, async () => {
+  return drawCard({ eyebrow: 'Elements shops · last 7 days', title: 'Items' }, async () => {
     const { coverage, week, mostTraded } = await unguardedMarketOverview();
     if (!coverage.coveredFrom || week.items === 0) return {};
     const top = mostTraded[0];

@@ -14,7 +14,7 @@ so every sale pays the company and every buyback is funded by it.
 
 Elements stores a shop's owner as an account UUID. Treasury's Elements backend maps:
 
-- a player's UUID to their personal account;
+- a player's UUID to their default wallet, including any active government redirect;
 - a synthetic account UUID to a firm or government account in the ledger.
 
 The shop's sale handler resolves that UUID when a trade settles, and the Explorer mirrors the
@@ -22,7 +22,14 @@ resolved `shop_account_type` and `shop_account_id` on the shop and sale rows.
 
 ## Transfer a shop to an account
 
-Staff with `economy.shop.others` can transfer a player shop to any account UUID:
+Verify the numeric account ID and active status first. The shop integration represents
+an account as `new UUID(0xC5B0000000000000L, accountId)`. For example, decimal ID
+42 becomes `c5b00000-0000-0000-0000-00000000002a`. Use the actual account ID,
+not the firm ID. This identity is for shop ownership only. It cannot be used
+as an Elements player wallet. Confirm the new owner and a small test sale before
+opening the shop to customers.
+
+Staff with `economy.shop.others` can transfer a player shop to a supported owner UUID:
 
 ```text
 /shop owner <account-uuid> <display name>

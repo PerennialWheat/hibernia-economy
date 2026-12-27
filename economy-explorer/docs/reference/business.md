@@ -7,7 +7,7 @@ description: Every /business command — firms, staff, roles, accounts, money, a
 # Business
 
 **Business** lets players form companies — *firms* — that can hold money, employ other
-players, and own ChestShops. It turns a solo player's wallet into a company with shared
+players, and own Elements shops. It turns a solo player's wallet into a company with shared
 accounts, defined roles, and staff. It works hand-in-hand with
 [Treasury](/docs/reference/treasury), which holds the actual money.
 
@@ -15,7 +15,7 @@ accounts, defined roles, and staff. It works hand-in-hand with
 StateCraft) so players can run real businesses inside the economy.
 
 Everything you can do with a firm is below. The base command is `/business`, and it also
-answers to `/firm`, `/company`, `/db`, and `/democracybusiness`.
+answers to `/firm`, `/company`, `/db`, and `/democracybusiness`. Use `/business help [page]` for in-game help.
 
 > [!NOTE]
 > `<angle brackets>` are required, `[square brackets]` are optional — don't type the
@@ -23,7 +23,7 @@ answers to `/firm`, `/company`, `/db`, and `/democracybusiness`.
 > `_`, `.`, or `-`) — e.g. `Acme`, `RedStone`, `North_Mining`. A name with spaces or other
 > symbols is refused rather than cleaned up. A name is 2–32 characters
 > and **can't start with a digit**. Where a command asks for `<accountId>`, use an ID from
-> `/business account list`.
+> `/business account list <firm>`.
 
 ## Firms
 
@@ -76,7 +76,7 @@ moderation — see [Permission nodes](#permission-nodes).
 | `/business admin set hq <firm> <plot>` | Set any firm's HQ plot. |
 | `/business admin set discord <firm> <url>` | Set any firm's Discord invite. |
 | `/business admin set proprietor <firm> <player>` | Transfer the firm and its linked account ownership and access to a new proprietor. |
-| `/business admin chatspy [firm]` | Toggle chat oversight for all firms or the named firm; requires CarbonChat and `business.admin.chatspy` (operator default). |
+| `/business admin chatspy [firm]` | Toggle chat oversight for all firms or the named firm; requires `business.admin.chatspy` (operator default). |
 
 ## Staff
 
@@ -87,6 +87,8 @@ moderation — see [Permission nodes](#permission-nodes).
 | `/business offer accept <firm>` | Accept a job offer made to you. |
 | `/business offer reject <firm>` | Decline a job offer. |
 | `/business staff list <firm>` | List the firm's employees. |
+| `/business assign <firm> <player> <role>` | Assign a non-owner role directly. Requires `business.staff.promote` and authority in the firm. |
+| `/business access <firm> <player> <action>` | Inspect an individual action such as `finance.read`. Requires firm membership, `business.staff.role.list` and the `business.permissions.enabled` flag. |
 | `/business staff promote <firm> <player>` | Move an employee up one role. |
 | `/business staff demote <firm> <player>` | Move an employee down one role. |
 | `/business fire <firm> <player>` | Remove an employee (needs staff.remove). |
@@ -206,7 +208,7 @@ and memo together, up to 255 characters in total.
 > give the player a role with the right permission instead.
 
 See the **[Business accounts guide](/docs/guides/business-accounts)** to put this
-together, and **[ChestShops for your firm](/docs/guides/chestshop-business)** to route
+together, and **[Elements shops for your firm](/docs/guides/chestshop-business)** to route
 shop sales into an account.
 
 ## Quick money (default account)
@@ -301,9 +303,9 @@ firm's books, not public.
 
 ## Chat
 
-A firm-member chat channel (like Factions' `/f chat`); authorized staff can monitor
-it through `admin chatspy`. Requires
-CarbonChat; messages route through the firm's channel once selected.
+Select a channel with `/business chat`. Business handles ordinary chat through
+NeoForge's server chat event. Only eligible online firm members and authorized
+spies receive it. Leave with `/business chat off` before speaking publicly.
 
 | Command | What it does |
 |---|---|
@@ -383,18 +385,11 @@ in-firm role.
 
 Use `/firm menu` to choose an active firm you own or work for. Archived firms are hidden;
 hover over a firm to see its ID, owner and headquarters (when set). Use `/firm menu <firm>`
-(with a name or numeric ID) to open a firm's overview. The Curator chest dashboard shows
-its aggregate balance and opens paginated staff and account lists. Money actions
-and the **Manage** button on each list open Usher input dialogs. Staff forms
-send employment offers or fire employees; account forms create accounts or change
-the default account. Money forms support deposits (`business.pay`), withdrawals and payments to a
-player, another firm, or the selected firm from your personal account.
+(with a name or numeric ID) to open the vanilla chest dashboard. Click **Money**
+to run the firm's balance command, **Staff** or **Accounts** to page through the
+lists, and the clock to refresh the overview. The icons are controls.
 
-Choose an action, fill its required fields and press **Submit**. Enter ordinary decimal amounts such as `10.50`. Recipient
-names/IDs and new account names use one word per field (letters, numbers, `.`, `_` and `-` only), and an invalid entry keeps the form open. **Set default account** is chosen from a list of the firm's accounts. Actions run the existing
-commands with current server and firm-role permissions. An open menu does not
-retain permissions after they are revoked. Each menu session submits once; reopen
-`/firm menu` after an action to see updated data. **Refresh overview** reloads the
-selected firm. **Back** in a form reloads the dashboard without submitting; **Close**
-dismisses it. List arrows page through firms, staff and accounts. Menu icons are
-display controls and cannot be taken into your inventory.
+Use commands for changes. For example, `/firm offer Acme Steve` offers a job,
+`/firm account list Acme` lists account IDs and `/firm deposit Acme 10.50`
+moves money into the default account. Check the firm and account before confirming
+a transfer. The Paper Curator and Usher forms are unavailable on 1.21.1.

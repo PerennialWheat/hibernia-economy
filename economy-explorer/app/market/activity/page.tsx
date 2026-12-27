@@ -15,7 +15,7 @@ import { priceToCents } from '@/lib/shopPrice';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata() {
-  return buildMetadata({ title: 'Market activity', description: 'ChestShop trades on {server} over time: volume, trades and the items that moved the most money.', path: '/market/activity' });
+  return buildMetadata({ title: 'Market activity', description: 'Shop trades on {server} over time: volume, trades and the items that moved the most money.', path: '/market/activity' });
 }
 
 /** Market-wide trades over a range, from the item rollup. */
@@ -33,7 +33,7 @@ export default async function MarketActivityPage({ searchParams }: { searchParam
   ];
 
   return <>
-    <PageHeader title="Market activity" subtitle="Every ChestShop trade on the server, added up by day." />
+    <PageHeader title="Market activity" subtitle="Every shop trade on the server, added up by day." />
     <RangePicker value={range.value} max={range.range.to} />
     <MetricRow label="Market summary">
       <MetricCard label="Trades" value={<Num value={trades} />} meta={range.label} />

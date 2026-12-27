@@ -1,7 +1,15 @@
 # Hibernia Economy
 
-**NeoForge 1.21.1** — Follow [the fork build and upstream merge guide](NEOFORGE.md).
-The original Paper architecture and deployment notes below remain as reference.
+**Minecraft 1.21.1 · NeoForge 21.1.268 · Java 21**
+
+- Players can start with [money](economy-explorer/docs/guides/getting-started.md),
+  [shops](economy-explorer/docs/guides/chestshop-basics.md),
+  [item auctions](economy-explorer/docs/guides/auctions.md) and
+  [property](economy-explorer/docs/guides/property-realty.md).
+- Operators should follow [installation and recovery](NEOFORGE-DEPLOY.md)
+  and [financial reconciliation](economy-explorer/docs/admin/financial-recovery.md).
+- Developers should use [the build and upstream merge guide](NEOFORGE.md)
+  and [the port map](wiki/neoforge.md). Paper history remains in the tree.
 
 A complete, server-grade economy for Minecraft networks — a double-entry ledger,
 companies and staff, automated shops, property, taxation, a REST API, and a
@@ -31,29 +39,28 @@ piece either records into that ledger through a published API, or reads from it.
   transaction.
 - **Business** lets players form companies, hire staff with roles, and hold
   company money.
-- **Elements: Economy** provides container shops, server shops, floating displays and `/find`
-  on NeoForge 1.21.1, settling through Treasury via Elements: Vault. (The upstream Paper
+- **Elements: Economy** provides container shops, server shops, floating displays and item
+  auctions. Treasury supplies `/find` and settles trades through Elements: Vault. (The upstream Paper
   `chestshop/` sign plugin is kept for reference and excluded from the NeoForge build; Treasury
   mirrors Elements shops into the `chestshop_shop` / `chestshop_sale` tables.)
 - **Realty** handles land — buying, renting, offers, and auctions.
 - **A REST API** exposes the ledger over HTTP for tooling and integrations.
 - **The Economy Explorer** is a public website to browse balances, prices, and
   money flow, and hosts the player-facing documentation.
-- **One Flyway-managed schema** is the single shared database all of the above
-  agree on.
+- **Economy Flyway** owns the shared economy schema. Realty migrates its own
+  tables. Elements also retains shop state and auction claims in its configured store.
 
 ## Architecture at a glance
 
-Treasury is the **system of record**. No other component stores balances or moves
-money on its own — money only moves through `TreasuryApi.transfer(...)`. Plugins
-talk to each other through slim, published `*-api` jars, never by reaching into
-each other's database.
+Treasury owns the double-entry ledger. The mods use the local API projects
+and the Elements integration. Shop stock, unpaid auction claims and property
+contracts have their own state. Back them up together with the ledger.
 
 ```
                     ┌──────────────────────────────────────────────┐
-   in-game  ──────▶ │  Paper plugins                               │
+   in-game  ──────▶ │  NeoForge server mods                        │
    commands         │   Business ─┐                                │
-                    │   ChestShop ─┼─▶ TreasuryApi / TaxApi ─▶ Treasury (the ledger)
+                    │   Elements ──┼─▶ TreasuryApi / TaxApi ─▶ Treasury (the ledger)
                     │   Realty ────┘                         │     │
                     └────────────────────────────────────────┼─────┘
                                                               ▼
@@ -79,39 +86,41 @@ internals.
 
 | Component | Kind | Responsibility |
 |---|---|---|
-| **`treasury/`** | Paper plugin | The double-entry ledger and **system of record** for all balances, transactions, government accounts, fines, and tax. Exposes `TreasuryApi` + `TaxApi`. |
-| **`treasury/treasury-api/`** | Library jar | The public Treasury API surface (`TreasuryApi`, `TaxApi`, model types) downstream plugins compile against. Published as `io.paradaux:treasury-api`. |
-| **`business/`** | Paper plugin | Companies/firms: creation, staff with roles & permissions, firm accounts, sales, and tax — moving money via `TreasuryApi`. |
-| **`business/business-api/`** | Library jar | The public Business API (`FirmApi`, `StaffApi`, `RolePermission`, …). Published as `io.paradaux:business-api`. |
-| **`treasury-api-plugin/`** | Paper plugin | Issues and manages **JWT API keys** that authenticate callers of the REST API. (Not the same as the `treasury-api` jar.) |
+| **`treasury/`** | NeoForge server mod | The double-entry ledger and **system of record** for all balances, transactions, government accounts, fines, and tax. Exposes `TreasuryApi` + `TaxApi`. |
+| **`treasury/treasury-api/`** | Library jar | The public Treasury API surface (`TreasuryApi`, `TaxApi`, model types) downstream plugins compile against. Resolved locally as `io.paradaux:treasury-api`. |
+| **`business/`** | NeoForge server mod | Companies/firms: creation, staff with roles & permissions, firm accounts, sales, and tax — moving money via `TreasuryApi`. |
+| **`business/business-api/`** | Library jar | The public Business API (`FirmApi`, `StaffApi`, `RolePermission`, …). Resolved locally as `io.paradaux:business-api`. |
+| **`treasury-api-plugin/`** | NeoForge server mod | Issues and manages **JWT API keys** that authenticate callers of the REST API. (Not the same as the `treasury-api` jar.) |
 | **`treasury-rest-api/`** | Spring Boot service | A REST/HTTP surface over the ledger for tooling and integrations, with API-key auth and rate limiting. Ships as a Docker image. |
 | **`economy-flyway/`** | Flyway migrations | The **authoritative shared database schema**. All schema changes are versioned migrations here; Treasury bundles and applies them before economy startup. |
 | **`common/`** | Library jar | Framework-free shared kernel used by the MariaDB-writing modules: `UuidBin` and its MyBatis `UuidBinaryTypeHandler` (UUID↔BINARY(16)), `Http.client()` (the HTTP client factory; always sets a connect timeout), `JwtKeys` (the single source of the mint/verify HMAC key derivation), `DataSourceProvider`, `BalanceTaxBrackets`. |
 | **`chestshop/`** | Paper plugin (fork, legacy) | Upstream sign-based ChestShop fork, **not built in the NeoForge port** (excluded in `settings.gradle.kts`). On NeoForge, Elements: Economy + Elements: Vault replace it; Treasury's `elements` / `find` packages integrate them. |
 | **`treasury/` (Elements bridge)** | NeoForge integration | Binds the Elements currency backend, sale settlement handler, shop registry mirror, `/find` chest menus, visibility/hologram/preview toggles, server-shop account routing and the WorldGuard companion. |
 | **`economy-explorer/`** | Next.js app | The public, read-side web explorer (balances, prices, money flow) **and** the player/admin documentation site served at `/docs`. |
-| **`realty/`** | Paper plugin *(submodule)* | Property and land: buying, renting, offers, and auctions. Maintained upstream; consumed here. |
-| **`hibernia-framework/`** | Library *(submodule)* | The shared command (Brigadier-based `@Command`), type-safe configuration, and i18n framework the Paper plugins are built on. Published as `io.paradaux:hibernia-framework`. |
+| **`realty/`** | NeoForge mod and web companion | The submodule builds the shared property backend, server adapter, REST service and browser app. |
+| **`hibernia-framework/`** | Local composite build | Shared commands, configuration, messages and vanilla menus. Treasury includes the runtime. |
 
-> `realty/` and `hibernia-framework/` are git submodules — they live in their own
-> repositories and are consumed here as published `io.paradaux:*` artifacts.
+The submodules are pinned Git checkouts. Elements Economy and Vault are sibling
+repositories. The build resolves Hibernia code locally.
 
 ## Repository layout
 
 ```
 hibernia-economy/
-├── settings.gradle.kts        # single root Gradle build — includes every JVM project
+├── settings.gradle.kts        # economy projects and the Framework composite
 ├── build.gradle.kts           # shared coordinates + centralized plugin versions
-├── gradlew / gradle/          # the one Gradle wrapper for the whole monorepo
+├── gradlew / gradle/          # economy wrapper
 ├── treasury/                  #   └ treasury-api/      (the ledger + its public API)
 ├── business/                  #   └ business-api/      (companies + its public API)
 ├── treasury-api-plugin/       # JWT API-key issuer
 ├── treasury-rest-api/         # Spring Boot REST service (Dockerized)
 ├── economy-flyway/            # the shared database schema (Flyway migrations)
 ├── common/                    # framework-free shared kernel (UuidBin, JwtKeys, DataSourceProvider)
-├── chestshop/                 # sign shops — single module, shades to chestshop-<version>.jar
+├── chestshop/                 # upstream Paper source, excluded
+├── realty/                    # separate build and web companion
+├── hibernia-framework/        # local composite
 ├── economy-explorer/          # Next.js explorer + /docs user guide (npm, not Gradle)
-└── .github/workflows/         # CI for every component (build, test, publish, deploy)
+└── .github/workflows/         # neoforge.yml verifies the fork
 ```
 
 ## Documentation
@@ -126,9 +135,8 @@ There are two audiences, two doc sets:
 - **Developers & contributors → the [Wiki](wiki/README.md).** Architecture, the
   build system, the database, CI/CD, and the project conventions. It's a plain
   folder in this repo (not a GitHub wiki) so it versions with the code.
-- **Running your own server → [Self-hosting](wiki/self-hosting.md).** The
-  database, the plugins, the first start, how money first enters the ledger,
-  and the optional REST API and Explorer.
+- **Running your own server → [NeoForge deployment](NEOFORGE-DEPLOY.md).**
+  Prepare MariaDB, configure the mods and verify startup before opening access.
 
 ## Getting started (development)
 
@@ -139,14 +147,17 @@ this repository as described in [NEOFORGE.md](NEOFORGE.md). From this directory 
 
 ```bash
 git submodule update --init --recursive
-./gradlew build release
+(cd ../Elements-Economy && sh gradlew :jarJar :check)
+sh gradlew build :hibernia-framework:test release
 cd realty
-./gradlew build
+sh gradlew build
 ```
 
 On Windows use `.\gradlew.bat`. Realty's database tests use Docker.
 
 ### The Economy Explorer (web)
+
+From the economy repository root, configure `economy-explorer/.env` from the example before starting.
 
 ```bash
 cd economy-explorer
@@ -160,35 +171,20 @@ with the optional ones commented out next to their defaults. The REST API and th
 migrations have the same kind of file: `treasury-rest-api/.env.example` and
 `economy-flyway/.env.example`.
 
-## Building the plugins
+## Building the server and web artifacts
 
-Everything is one Gradle build, so you can build any artifact from the repo root:
+From the economy root, `sh gradlew release` stages Treasury, Business and
+TreasuryAPI in `release/`. It does not install them. Use the matching Elements
+and Realty runtime jars described in [Build and verify](NEOFORGE.md#build-and-verify).
+Keep the API libraries, Framework and web jars out of `mods/`.
 
-```bash
-# Paper plugin shaded jars  ->  <project>/build/libs/
-./gradlew :treasury:shadowJar
-./gradlew :business:shadowJar
-./gradlew :treasury-api-plugin:shadowJar
-
-# Treasury (NeoForge mod, includes the Elements integration)
-./gradlew :treasury:shadowJar
-
-# REST API (Spring Boot)  ->  treasury-rest-api/build/libs/
-./gradlew :treasury-rest-api:bootJar
-
-# Publish an API jar to the local Maven cache (for cross-project work)
-./gradlew :treasury:treasury-api:publishToMavenLocal
-```
-
-A successful `:treasury:shadowJar` / `:business:shadowJar` also stages the jar into
-`server/plugins/` for a local dev server; pass `-Pci=true` to skip that copy.
-
-See **[wiki/build-and-test.md](wiki/build-and-test.md)** for the full task list
-and notes on running the test suites.
+Build the optional economy REST service with `sh gradlew :treasury-rest-api:bootJar`.
+Run the [property website](realty/realty-web/README.md) separately. Neither
+site belongs in the Minecraft process.
 
 ## Project conventions
 
-- **Branches:** branch from **`main`** and target **`main`** with pull requests.
+- **Branches:** use `neoforge` for Hibernia and the two submodules, and `hibernia` for Elements. Use upstream `main` for comparisons.
   Ship incomplete and migration-dependent features behind default-off
   [release flags](wiki/feature-flags.md), preserving existing behavior until an
   operator enables them after migrations and compatible deployments complete.

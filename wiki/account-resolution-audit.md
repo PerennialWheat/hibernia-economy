@@ -1,5 +1,10 @@
 # Account resolution and collision audit (PAR-144)
 
+> **NeoForge 1.21.1** — For current external wallet behavior see [Elements routing](../NEOFORGE.md#elements-accounts-and-shop-reloads).
+> A broken or archived redirect blocks personal fallback. Synthetic owner IDs
+> are restricted to the shop integration. The upstream Vault caller inventory
+> below does not grant named wallet access.
+
 Operators should use account IDs for government money. A player's name is not
 proof that their personal wallet belongs to a same-named government. This audit
 covers the repository at `8710bb34` plus the PAR-144 changes described here.

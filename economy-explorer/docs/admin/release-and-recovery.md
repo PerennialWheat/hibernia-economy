@@ -6,15 +6,13 @@ description: Prepare and verify releases, schema upgrades, backups, restores, ro
 
 # Release, backup and recovery
 
-Choose one release SHA and a compatible set of plugin jars, REST/Explorer images,
-configurations and schema migrations. Record the current and target versions for
-**every tenant**. Normal releases are staged and migrated automatically (see
-[Normal release](#normal-release)); the manual full-stop procedure below is for
-rehearsal and recovery. The repository's
-[CI/CD page](https://github.com/ParadauxIO/hibernia-economy/blob/main/wiki/ci-cd.md)
-and [database page](https://github.com/ParadauxIO/hibernia-economy/blob/main/wiki/database.md)
-describe the staging and migration mechanics at your release SHA. The plugin bundle requires Java 25 and Paper 26.3. Verify installed integrations
-against that runtime before choosing the maintenance window.
+Use Java 21 and NeoForge 21.1.268 for Minecraft 1.21.1. Record the economy
+commit, both submodule revisions and both Elements commits. The
+[NeoForge workflow](https://github.com/PerennialWheat/hibernia-economy/blob/neoforge/.github/workflows/neoforge.yml)
+checks the build and pins Elements. It does not deploy. Use the
+[build guide](https://github.com/PerennialWheat/hibernia-economy/blob/neoforge/NEOFORGE.md)
+and [installation checklist](https://github.com/PerennialWheat/hibernia-economy/blob/neoforge/NEOFORGE-DEPLOY.md)
+for the selected revision.
 
 ## Migration scope
 
@@ -43,8 +41,8 @@ preparation procedure and its DDL/rollback constraints are in
 
 Inventory the economy schema, Realty/legacy databases where used, LuckPerms,
 worlds/WorldGuard regions and config files. Preserve the Elements data store
-(`elements_economy/store` or the configured backend), Treasury configs, shop logs and
-recovery evidence. Record app versions
+(`elements_economy/store/` or configured backend), Treasury shop journals,
+`elements_economy/auction-audit/` and saved player data. Record app versions
 and secret-store versions securely. Database-only backups cannot restore lost
 physical shop items or region state.
 
@@ -63,28 +61,18 @@ server owner before a production maintenance window.
 
 ## Normal release
 
-A merge to `main` deploys the REST API and Explorer images and stages the plugin
-bundle on the game server over SFTP, in the server's `plugins/update` folder.
-Nothing restarts the server. At the next server start Paper installs the staged
-jars and Treasury applies the bundled Flyway migrations before the other plugins
-use the database. If a migration fails, Treasury stops the server.
+Use the full-stop procedure below. Test the exact six jars in staging first.
+Treasury, Business and TreasuryAPI use one rolling build ID ending in the
+12-character commit SHA. Realty and the two Elements mods version independently.
+Keep the checksums and full revisions. Skip upstream Paper staging.
 
-1. Confirm the release run staged the bundle: workflow success means **staged**, not
-   activated.
-2. Migrations are written to be safe at the moment they merge: they apply to any
-   existing data and change no behaviour until a default-off flag is switched on.
-   Check the release notes for any flag the release adds, and leave it off until
-   the migration has applied.
-3. After the restart, check the four plugin versions and Treasury's
-   `Economy schema ready` startup message, then run the checks below.
-4. The REST API and Explorer are deployed before the plugins, so they must work
-   against the previous schema. No signing-secret rotation or token reissue is part
-   of a normal release.
+Treasury applies the economy migrations at startup. Realty applies its own.
+Check both before opening the server or starting companion services. Keep
+default-off flags disabled until the relevant migrations have been verified.
 
 ## Full-stop procedure (recovery and rehearsal)
 
-Use this only for recovery from a failed migration, a deliberate rehearsal, or a
-release that is explicitly marked as needing a maintenance window.
+Use a maintenance window for releases, rehearsals and recovery.
 
 1. Run `:economy-flyway:flywayInfo` and
    `flywayValidate '-Dflyway.ignoreMigrationPatterns=*:pending'` for each tenant from a
@@ -93,17 +81,17 @@ release that is explicitly marked as needing a maintenance window.
 2. Rehearse migrations and application acceptance on an isolated snapshot. Allow
    space/time for the slowest backfills and index replacements, and measure the
    full upgrade and restore.
-3. Build a local rehearsal bundle from the selected SHA (`./gradlew release -Pci=true`).
-   Production publication uses **Economy · Release plugins and APIs**. Retain its
-   `release/manifest.json`, plugin hashes, immutable image tags/digests and the prior
-   compatible artifacts/configuration.
+3. Run the Elements Economy wrapper with `:jarJar :check`, the economy wrapper
+   with `build :hibernia-framework:test release` and the Realty wrapper with
+   `build` from their respective roots. Keep the prior compatible artifacts,
+   checksums, configuration and image digests.
 4. Hold automatic deployment/image updates. Stop game servers, REST and Explorer
    for every tenant affected by the shared images. Confirm no application writers
    remain, then take and verify the coordinated backups.
 5. Run `:economy-flyway:flywayMigrate` for the confirmed target from a checkout
    of the release revision (or let Treasury apply the bundled migrations when it
    starts). Existing managed databases should not be baselined. Require all expected migrations successful and none pending.
-6. Replace plugin jars and deploy matching images/configs. Rotate the signing
+6. Replace the six mod jars in `mods/` and deploy matching images and configs. Rotate the signing
    secret and reissue tokens only if the release notes say the release changes
    them; if so, coordinate the rotation across TreasuryAPI and REST,
    [renew the Explorer SERVICE credential](/docs/admin/access-and-credentials), and
@@ -142,6 +130,8 @@ after the backup, inventory those transactions first and agree how to preserve o
 reconcile them; do not silently overwrite new financial activity.
 
 ## DemocracyCraft staging refresh
+
+> This section records upstream infrastructure. Use an isolated copy of your own deployment for NeoForge rehearsals.
 
 Follow the guarded
 [staging-refresh procedure](https://github.com/ParadauxIO/hibernia-economy/blob/main/ops/dev-server/staging-refresh.md)

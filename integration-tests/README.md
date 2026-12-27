@@ -1,5 +1,7 @@
 # integration-tests
 
+> **Upstream test harness.** The root NeoForge build excludes the Paper integration harness. For the supported server use the [port test map](../wiki/neoforge.md#verify-changes) and [two-account acceptance checks](../NEOFORGE-DEPLOY.md#acceptance-checks). The acceptance records below describe their original fixtures.
+
 End-to-end integration tests for Paper plugins, plus the standalone mock-player library that drives them.
 
 Four Gradle modules:

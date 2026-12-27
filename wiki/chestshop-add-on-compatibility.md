@@ -1,5 +1,9 @@
 # ChestShop add-on compatibility and cutover
 
+> **NeoForge 1.21.1** — **Paper add-ons only.** For this port use [Elements purchase events](integrations/settled-purchases.md)
+> and [Treasury finder settings](../economy-explorer/docs/admin/config-chestshop.md).
+> A Bukkit listener cannot receive NeoForge events.
+
 Tracked in [PAR-496](https://app.taskl.ie/w/paradaux/issues/PAR-496).
 
 The native fork retains the legacy `com.Acrobot.ChestShop` entry points used by

@@ -42,7 +42,7 @@ const dmSans = localFont({
 export async function generateMetadata(): Promise<Metadata> {
   const id = await brand();
   const site = `${id.name} Economy Explorer`;
-  const description = `Ledger explorer for the ${id.name} economy — balances, transactions, firms and ChestShop market activity.`;
+  const description = `Ledger explorer for the ${id.name} economy — balances, transactions, firms and market activity.`;
   const base = siteUrl();
   return {
     ...(base ? { metadataBase: new URL(base) } : {}),

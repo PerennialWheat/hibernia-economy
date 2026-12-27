@@ -363,11 +363,11 @@ other items to plot their average prices together.
 
 ## Comparing shops
 
-**Find shops** lists shop signs, cheapest first. Add **I want to: Sell** to see
-shops that buy from you, best price first. Prices on signs are for a batch; the
+**Find shops** lists registered offers, cheapest first. Add **I want to: Sell** to see
+shops that buy from you, best price first. A container can have several offers. The shop quotes batches and the
 explorer shows the price per item. **Stock** (or **Space**, when selling) shows
 the last observation: **Below one batch** (**Limited space** when selling) or
-**Recheck** means check before you travel, and admin shops are unlimited. The
+**Recheck** means check before you travel, and unlimited server offers have no finite count. The
 location opens the server map.
 
 ## Search and directories on a phone

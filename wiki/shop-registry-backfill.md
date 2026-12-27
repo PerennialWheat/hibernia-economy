@@ -1,5 +1,10 @@
 # Legacy shop registry backfill (PAR-169)
 
+> **NeoForge 1.21.1** — **Historical Paper procedure. Do not run on Elements.** For this port
+> use [registry diagnostics](../economy-explorer/docs/admin/incidents.md#elements-shop-registry-repair).
+> One shop can produce multiple offer rows. A missing or incomplete store is
+> not evidence that all shops were removed.
+
 `/chestshop importlegacy` imports the old chestshop-database `Shop` registry,
 including shops in unloaded chunks. It requires `ChestShop.admin` and works from
 console. The source is a JSON-lines export, so ChestShop needs no legacy database

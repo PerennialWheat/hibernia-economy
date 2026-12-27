@@ -197,14 +197,11 @@ separate accounts. Use the government account ID when configuring payments.
 `/pay`, `/gov payout` and REST player-name lookups refuse ambiguous names. Explicit
 REST player UUIDs and personal-account operations still address the personal wallet.
 
-Vault integrations honor configured UUID redirects. Redirected deposits do not
-charge source-income tax to the operator's separate personal wallet. Without a redirect, a
-player/government name collision refuses payments and reports no usable personal
-balance. [Account redirects](/docs/admin/account-redirects) lists the redirects and
-the collisions that have none, and is where you add, change or remove one. Elements
-shops retain their single active government-account owner rule, but
-refuses multiple government wallets or a name collision without that owner match.
-A database lookup failure does not select a different wallet.
+Elements player wallets follow configured UUID redirects. Redirected government
+deposits do not incur personal source-income tax. A broken redirect or unresolved
+government name collision blocks personal fallback. Check
+[Account redirects](/docs/admin/account-redirects) before changing ownership.
+Explicit server-shop mappings are separate. A failed lookup blocks paid trades.
 
 Treasury logs an account-resolution collision report at startup and daily. Ask an
 operator to review the IDs and intended receiving account. A reported collision

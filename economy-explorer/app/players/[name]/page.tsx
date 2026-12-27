@@ -70,7 +70,7 @@ export default async function PlayerPage({ params }: { params: Params }) {
       <MetricCard label="First seen" value={player ? <DateWithYear value={player.first_seen} /> : '—'} />
       <MetricCard label="Last seen" value={player ? <When value={player.last_seen} /> : '—'} />
       <MetricCard label="Firms" value={<Num value={profile.firms.length} />} meta={profile.firms.some((f) => f.proprietor) ? 'Including firms they run' : undefined} />
-      <MetricCard label="Shops" value={<Num value={profile.shops.total} />} meta="Their own ChestShop signs" />
+      <MetricCard label="Shops" value={<Num value={profile.shops.total} />} meta="Their registered shop offers" />
     </MetricRow>
 
     <div className="entity-layout">

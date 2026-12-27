@@ -17,6 +17,11 @@ and money flow, or return to the [Economy Explorer](/).
 
 ## New here? Start with the basics
 
+On Minecraft 1.21.1, Treasury handles `/bal`, `/pay` and `/transactions`.
+Use `/find` for [container shops](/docs/guides/chestshop-basics), `/ah` for
+[item auctions](/docs/guides/auctions), `/firm menu` for a company and
+`/realty search` for land. These screens work with vanilla chest and anvil controls.
+
 Business, Treasury, Elements, and TreasuryAPI use light blue for plugin names,
 headings, commands, and highlighted values, with light grey labels and metadata.
 Green marks money and success, soft red marks errors and deductions, and yellow

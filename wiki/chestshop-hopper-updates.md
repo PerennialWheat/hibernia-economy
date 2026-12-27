@@ -1,5 +1,9 @@
 # ChestShop hopper stock updates
 
+> **NeoForge 1.21.1** — **Paper implementation history.** For Elements see [inventory events and recovery](../NEOFORGE.md#shop-stock-and-sale-delivery).
+> Guarded inserts, menu closes, refills and chunk loads queue updates.
+> Direct slot changes can wait for `elements.stock-recovery-seconds` (default 300).
+
 PAR-523 adds a bounded, deferred refresh worker for shop-sign stock counters.
 `USE_STOCK_COUNTER` remains false by default. PAR-544 makes the same refresh keep
 `/find` stock current, and the worker runs for that alone when counters are off.

@@ -9,7 +9,7 @@ export const alt = 'Shop finder';
 
 /** The shop finder: how many shops are listed, and the newest listing. */
 export default function Image() {
-  return drawCard({ eyebrow: 'ChestShop', title: 'Find shops' }, async () => {
+  return drawCard({ eyebrow: 'Elements shops', title: 'Find shops' }, async () => {
     const [shops, { newest }] = await Promise.all([unguardedShopCount(), unguardedMarketOverview()]);
     const latest = newest[0];
     return {

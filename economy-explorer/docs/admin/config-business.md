@@ -19,6 +19,14 @@ The Business (firms) settings live in `plugins/Business/config.yml` on Paper and
 
 ## PlaceholderAPI — firm balance
 
+NeoForge mods can request `Business.placeholders().onRequest("firm_balance_Acme")`.
+The cache holds up to 500 entries for 30 seconds. A cold server-thread lookup queues
+a load and returns an empty string. A missing or archived firm returns null after loading.
+For personal balances use `Treasury.placeholders().onRequest(uuid, "balance")` or
+`"balance_commas"`. A scoreboard needs an adapter to call these Java methods.
+
+### Paper integration reference
+
 > [!NOTE]
 > The PlaceholderAPI expansion is Paper-only. On NeoForge, Business exposes the same
 > firm balances through `BusinessApi.firms().getTotalBalance(firmId)`; there is no

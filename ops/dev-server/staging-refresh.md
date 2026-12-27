@@ -1,5 +1,7 @@
 # Refresh the DemocracyCraft staging databases
 
+> **Upstream staging only.** Use [the fork backup and restore procedure](../../NEOFORGE-DEPLOY.md#upgrade-and-recovery) for NeoForge. A database copy alone omits player inventory, region files and the Elements store and journal.
+
 `refresh-staging.py` exports and restores exactly `s80037_economy`,
 `s80037_chestshops`, `s80037_realty`, and `s80037_luckperms`. It never writes
 to production. Snapshots taken before LuckPerms was added (three databases)

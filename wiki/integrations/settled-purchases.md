@@ -1,5 +1,13 @@
 # Settled ChestShop purchase API
 
+> **NeoForge 1.21.1** — Subscribe to `com.tac5studios.elementsvault.event.ShopSaleEvent.Post` on the NeoForge
+> game bus with Elements API events enabled. Require `event.sale().customerBought()`
+> for purchase objectives. Deduplicate by `event.sale().tradeId()`. Free purchases
+> are possible. Do not count Treasury's `ChestShopSaleBusEvent` as a second trade.
+> A callback is best effort. For financial reconciliation compare
+> `chestshop_sale.elements_trade_id` and the [ledger](../../NEOFORGE.md#operator-review).
+> The Bukkit event below belongs to the excluded upstream plugin.
+
 `io.paradaux.chestshop.api.events.ChestShopPurchaseEvent` is a synchronous,
 non-cancellable Bukkit `PlayerEvent` for a successful client **BUY**. It runs after
 settlement returns successfully and before empty-shop cleanup, market recording,

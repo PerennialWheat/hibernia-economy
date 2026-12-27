@@ -17,6 +17,11 @@ ChestShop `plugins/ChestShop/config.yml` and sign files are not used.
 
 ## Elements: Economy switches
 
+Treasury always owns `/bal`, `/balance`, `/pay`, `/baltop`, `/eco` and starting
+balances when installed. Changing `overlap_guard.force_on` cannot override that.
+Keep `/economy` for the supply summary and its distinct Elements administration
+subcommands. Use `/transactions` for posted money, including [item auctions](/docs/guides/auctions).
+
 `config/elements_economy/features.toml` has master switches and per-feature children. A feature
 turned off disables everything under it; switches marked `(restart)` need a server restart.
 
@@ -59,6 +64,21 @@ turned off disables everything under it; switches marked `(restart)` need a serv
 Create item vaults linked to shops. `api.enabled`, `api.read`, `api.write`, `api.events`,
 `api.external_backends` and `api.named_accounts` control the Elements: Vault registry, sale
 hooks and account backend.
+
+## Item auctions
+
+In `features.toml` use `[auction_house]` for the master switch and individual actions.
+Configure the tax percentage in `config/elements_economy/auction_house.toml` under
+`[tax]` and enable `auction_house.sales_tax` in the feature file. Check
+`economy.ah.notax` for exemptions. A retained cut is separate from Treasury
+shop sales tax. Check outstanding bids and boxes before disabling access.
+
+Staff can remove a listing with `/ah remove <id>`. Review the returned items
+and the bidder's collection box. Use `/ah blacklist list` or hold the item for
+`/ah blacklist add` and `/ah blacklist remove`. Use `/ah link block`,
+`/ah link npc` or `/ah link villager` for an access point and `/ah unlink`
+to remove the link. See [payment recovery](/docs/admin/financial-recovery)
+if an action is suspended.
 
 ## Elements: Economy shop settings
 
@@ -104,8 +124,12 @@ blocked fails closed instead of falling back to SYSTEM. See
 
 Treasury records every trade in `chestshop_sale` and keeps the live shop registry in
 `chestshop_shop`; the Explorer reads those tables. Structural changes sync from Elements shop
-events, and stock updates on trades/refills/vault moves; a stock-only fallback sweep refreshes
-loaded shops every 20 seconds for hopper/other-mod/direct chest edits and skips unchanged rows.
+events. Trades, refills, linked vault changes, guarded hopper inserts, tracked menu
+closes and chunk loads queue stock refreshes. The Treasury key
+`elements.stock-recovery-seconds` defaults to `300` (range 20 to 86400).
+This sweep catches direct slot edits and automation that bypasses inventory hooks.
+Unloaded shops retain their last observation. Missing loaded containers can suspend
+a listing. Check both halves of a double chest before rebuilding anything.
 Each shop row carries a deterministic `world_uuid` derived from the dimension key
 (`UUID.nameUUIDFromBytes("elements_economy:dimension:" + dimensionKey)`), so two worlds with the
 same legacy name never mix in `/find` or previews.

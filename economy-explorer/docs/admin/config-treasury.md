@@ -6,7 +6,7 @@ description: Treasury's config.yml — accounts, currency, tax cycles, balance/i
 
 # Treasury configuration
 
-Treasury's settings live in `plugins/Treasury/config.yml`.
+Treasury reads `config/treasury/config.yml` on NeoForge.
 
 > [!CAUTION]
 > Most changes here are picked up by **`/treasury reload`** (permission
@@ -129,19 +129,21 @@ balance-tax
 
 ## Income tax — `tax.source-income-tax`
 
-An optional tax on money **deposited** through Vault (income), charged to the recipient.
+An optional income tax applies to **personal** deposits explicitly attributed to a
+plugin through Elements: Vault (`Cause.Type.PLUGIN` with a nonblank source).
+Redirected government credits, transfers, refunds, auctions and shop settlement
+do not enter this income-tax path.
 
 | Key | Default | What it does |
 |---|---|---|
 | `tax.source-income-tax.enabled` | `false` | Master switch (off on the shipped config). |
 | `tax.source-income-tax.default-rate` | `0.0` | Rate applied to any plugin not listed below (`0.08` = 8%). |
 | `tax.source-income-tax.government-account` | `DCGovernment` | Where the income tax goes. |
-| `tax.source-income-tax.plugin-rates` | *(empty)* | Per-plugin rate overrides, keyed by the **case-sensitive** Bukkit plugin name. |
+| `tax.source-income-tax.plugin-rates` | *(empty)* | Rates keyed by the case-sensitive source supplied by the integration. |
 
 > [!CAUTION]
-> When enabled with a non-zero `default-rate`, this taxes **every** Vault deposit from
-> **every** plugin. Scope it with `plugin-rates` and keep `default-rate: 0.0` unless you
-> mean it. A misspelled plugin name silently falls through to the default rate.
+> A nonzero default applies to every eligible source without an override. Keep
+> `default-rate: 0.0` for opt-in taxation. Check the source string in the ledger.
 
 In effect on this server:
 
