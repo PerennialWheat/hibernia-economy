@@ -7,6 +7,82 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 8C upstream parity and reload performance
+
+Checked economy `1b143fab`, Realty `b799809a` then `8da7608f`, Framework
+`35ca975`, Elements Economy `76c21c0` and Vault `155e9fc`. Each fetched
+upstream main was an ancestor of the tested branch. The respective upstream
+tips were `6b7e02ae`, `56098ab5`, `bfdfb11`, `7c50c74` and `2f50634`.
+
+### Parity checks
+
+- Compared single-line command annotations by source path, kind and normalized
+  argument in Treasury, Treasury API and Business. The fork retained all 27
+  command declarations, 236 routes, 175 permissions, 446 arguments and 30
+  greedy arguments counted upstream. This checks declarations, not every
+  runtime permission combination. Legacy ChestShop remains excluded.
+- Compared Git blob IDs by migration suffix. All 72 upstream economy SQL
+  migrations matched despite renumbering. The three extra scripts cover
+  multi-offer shops, server accounts and market delivery.
+- Reviewed the latest main changes, Framework route visibility, Explorer
+  shop filters and shared Realty Web sources. The Realty Web diff was confined
+  to the REST build and a test. Framework retains the Paper suggestion helper
+  outside the NeoForge compile set. Neither upstream economy nor Realty used
+  it in a Java source reference. No pending upstream merge was needed.
+- Fixed two NeoForge schematic messages. A deleted and recreated registration
+  now reports an interrupted capture. Failed saves include the region name
+  and log the cause. The Paper sources, schema and capture authorization
+  remain unchanged. The Realty build passed with 49 NeoForge and 13 focused
+  backend tests, including concurrent new-party creation and preview storage.
+  The intermittent MariaDB teardown failure remains unconfirmed.
+
+### Forced reload profile
+
+Both Fabric clients were connected to the isolated NeoForge server. A test
+mod timed server pre-to-post ticks while removing and restoring force tickets
+for 16 remote chunks with 400 stocked barrels. Each row excludes its first
+cycle, then covers six cycles with zero and 16 loaded chunks verified. Timing
+is in milliseconds using nearest-rank percentiles.
+
+| Workload | Ticks | Median | p95 | p99 | Max | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Barrels before shop registration | 258 | 4.39 | 11.94 | 70.03 | 93.00 | 6 |
+| 400 shops | 259 | 4.78 | 20.60 | 49.44 | 53.96 | 2 |
+| 400 shops repeated | 258 | 4.67 | 19.67 | 49.74 | 51.16 | 2 |
+| 400 shops with live trading | 259 | 3.51 | 19.84 | 46.62 | 50.31 | 1 |
+
+An earlier warmup directly after a save and world preparation peaked at
+192.93 ms without registered shops in the remote chunks. The settled runs
+above were sequential, with the gameplay run after a long idle period.
+Startup and JVM warmup make direct speedup claims unreliable.
+
+All 18 measured shop cycles delivered 400 events each, at most 32 per tick.
+The longest event-bearing tick was 32.70 ms. All three shop runs peaked
+during reload with zero probe events on that tick. JFR covered the baseline
+and first two registered runs. The 24 tick windows of at least 40 ms yielded
+37 server execution samples, including palette counting, chunk deserialization
+and heightmap work. None included Hibernia, Realty or Elements frames. Sparse
+sampling cannot exclude their contribution. The registered p95 was higher
+than the baseline. Keep the existing event budget, two financial workers and
+five-minute recovery sweep. Long reloads remain possible.
+
+### Gameplay and recovery
+
+- During chunk cycling client1 paid client2 $17 while client2 confirmed a $10
+  diamond purchase. An overdraw was refused. A $5 resale restored stock to
+  25, with $0.50 and $0.25 tax. The registry held 401 active listings with
+  7,225 units before and after restart. The two clients had died to mobs
+  during the idle interval and respawned before these checks.
+- After restarting without the probe, the non-operator was denied forced
+  capture and bought the $100 freehold. At 100 blocks per tick, deleting and
+  recreating the registration during a 9,261-block capture wrote no preview.
+  A disposable MariaDB trigger then refused a preview write. The message
+  named the region and reported the error. After removing the trigger a fresh
+  capture saved 69 bytes. Deletion left zero regions and previews.
+- All nine ledger transactions balanced individually and both marked bridge
+  logs passed the main-thread SQL checker. These are scoped observations.
+  Full installation and release regression remain in 8D.
+
 ## Batch 8B financial and storage reliability
 
 Tested economy `b9897571` with Elements Economy `76c21c0` and Vault `155e9fc`.

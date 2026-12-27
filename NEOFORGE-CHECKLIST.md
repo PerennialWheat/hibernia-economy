@@ -123,7 +123,7 @@ See the [regression report](NEOFORGE-AUDIT.md#batch-7f-full-regression) for setu
 - [x] Fixed the misleading operator setup prompt when Treasury is primary in Elements Economy `5bbedf0`. Retested with both clients after restart.
 - [ ] Monitor the intermittent MariaDB 11.7 new-party race and subsequent test teardown lock timeout. The full rerun and two additional focused runs passed without source changes.
 - [x] 8A isolated the Explorer failures to shared cache state and reran both time zones.
-- [ ] Forced chunk reload spikes remain open. The short travel profile did not reproduce the earlier worst tick. Keep the two financial workers and current recovery interval.
+- [x] Profiled forced chunk reloads in 8C. Occasional slow ticks remain possible.
 
 ## 8A · Test isolation and storage integrity
 
@@ -136,8 +136,8 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 - [x] Reproduce the AE2 command-installed cell discrepancy on a standalone server. Retain manual reconciliation for ambiguous storage.
 - [ ] The 7F new-party error and teardown lock timeout did not recur. Collect the failing statement and lock owner on recurrence before changing transaction retries.
 - [x] 8B verified owner chest extension, controller replacement and relinking across commit. Remaining provider limits are below.
-- [ ] Review existing orphan preview rows with operators before any historical cleanup. Improve the stale-capture message when a region has already been recreated.
-- [ ] Profile forced chunk reload outliers separately. Keep the current worker count and recovery interval.
+- [ ] Review historical orphan preview rows separately with operators. The stale-capture message was corrected in 8C.
+- [x] See the 8C control and registered reload profiles below.
 
 ## 8B · Financial and storage reliability
 
@@ -149,8 +149,18 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 - [x] Build Elements Economy across versions, run eight unit tests and check three server SQL trace windows.
 - [x] Keep legacy data unchanged and document opt-in upgrades. Keep two financial workers and the current sweep interval.
 
+## 8C · Upstream parity and reload performance
+
+[Audit and timings](NEOFORGE-AUDIT.md#batch-8c-upstream-parity-and-reload-performance)
+
+- [x] Checked five upstream tips, retained command declarations and all 72 upstream economy migrations.
+- [x] Compared unregistered barrels with 400 shops across verified unload and reload cycles. All 7,200 expected measured events arrived. Keep the existing scheduling limits.
+- [x] Verified two-client concurrent payment and buy, refusal, resale, restart and Realty ownership. Nine ledger transactions balanced. Both server SQL checks passed.
+- [x] Corrected Realty interrupted capture and write failure messages. Verified failure, retry and deletion on the rebuilt jar.
+- [ ] Monitor startup and forced reload stalls on the intended modpack. Investigate if repeated slow ticks affect normal gameplay.
+
 ### Release scope
 
-- [ ] 8C · Final upstream parity and performance review. Prioritize reproducible gameplay regressions, accounting risks and measured tick stalls.
+- [x] 8C · Final upstream parity and performance review completed. No additional release blocker identified in the tested scope.
 - [ ] 8D · Clean installation, full regression with both clients, deployment and recovery documentation, release candidate.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
