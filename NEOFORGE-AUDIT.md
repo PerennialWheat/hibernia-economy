@@ -7,6 +7,88 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 7F full regression
+
+Tested Economy `9b2a45fe`, Realty `f76905b6`, framework `35ca975`, Elements Vault
+`ada5015` and Elements Economy `f529ad8` then `5bbedf0`. Both MCP clients joined
+a disposable NeoForge 21.1.268 server on loopback with Java 21, WorldEdit,
+WorldGuard, LuckPerms and MariaDB 11.7. The test recovery interval was 20
+seconds. No changes to financial concurrency, production settings or deployments.
+
+### Automated results
+
+| Suite | Passed |
+| --- | ---: |
+| Treasury, API, API plugin and REST | 927 + 27 + 120 + 566 |
+| Business and API | 801 + 18 |
+| Common, test support and framework | 156 + 15 + 97 |
+| Elements Economy | 6 |
+| Realty backend, NeoForge and REST | 876 + 49 + 345 |
+| Realty UI and Economy Explorer | 274 + 2,585 |
+| Deployment Python and Node scripts | 24 + 51 |
+
+6,937 checks passed across the successful runs. Repeats count once. All six
+Elements targets, Vault, economy release assembly and Realty Web built.
+The count excludes the [Paper fixtures](NEOFORGE-PAPER-TESTS.md) and browser
+screenshot matrices. Tests were forced to execute using a temporary Gradle
+init script. Elements used JDK 21 after the default Java 25 failed in Gradle 8.
+The economy build used the 7F starting revision for Spotless after an initial
+Windows line-ending mismatch. Use the long Windows path for the server.
+With the short PERENN~1 path, MixinExtras failed to initialize correctly
+and WorldGuard reported an invalid SculkBlockMixin descriptor. The long
+path worked with the original WorldGuard jar.
+
+- CI-style MariaDB 10.11 passed the full economy suite. The MariaDB 11.7
+  default repeatable-read pool failed 89 Business cases with stale writes.
+  All 801 passed on 11.7 with the production READ COMMITTED setting.
+- Realty's first 11.7 run reported an AccountParty concurrent insert conflict
+  and a later lock timeout truncating tables before a PlotAccess test. The
+  full rerun and two more runs of the 13 targeted tests passed. A causal
+  link between those two errors has not been established.
+- The first Explorer run with global Redis settings failed three assertions
+  on rollup coverage, government accounts and statement balances. The full
+  UTC run used RUN_INTEGRATION=1, RUN_ROLLUP_SCALE=1 and a dedicated
+  RATE_LIMIT_TEST_REDIS_URL. All 170 files passed with no skips. Changing
+  both the clock and cache settings does not isolate the original cause.
+
+### Live results
+
+- An operator and a regular player exercised a successful payment, refused
+  overdraw, blocked administrative commands, firm creation, deposits, hiring,
+  acceptance, firm chat and the diamond search menu. The buyer confirmed a
+  $10 purchase alongside a $1 payment and sold back for $5 after restart.
+  Taxes were $0.50 and $0.25. The barrel and registry both returned to 25,
+  with zero diamonds on the buyer. All 22 transactions balanced. Materialized
+  balances agreed with postings. No traced server-thread database checkouts
+  appeared in the three marked gameplay windows.
+- Treasury was primary on a fresh install, yet the operator received a
+  currency setup prompt. Elements now recognizes an active external primary
+  before asking. Both source variants were updated. After rebuilding, the
+  operator rejoined without the prompt and the real sale completed.
+- The browser showed four live regions, activity for the buyer and tenant,
+  the correct government landlord and one extension out of five.
+- A disposable Realty jar replaced the balance supplier with a throwing
+  supplier inside the existing reservation guard. Buy, rent and extend each
+  failed before debit. Contract rows, lease dates, offer and payment tables,
+  both histories, ledger count and latest ID, and balances matched the prior
+  snapshot. The offer tables were empty. All three operations succeeded
+  after disabling the fault. The final restart used the stock build output.
+- Direct purchases named a personal, business and mapped group buyer.
+  For the sweep, three separate fully paid offer fixtures were inserted into
+  the isolated database. This exercised finalization, not funding those offers.
+  All three finalized once and no payments remained pending. WorldGuard
+  assigned client2, the business proprietor and g:regents respectively.
+  Both child landlords transferred to the group. The occupied child retained
+  client2 and the vacant child had no owner. A new $2 rent went to the
+  mapped business account and the refund reversed it. Sync reported zero
+  changes and both clients rejoined to verify the persisted state.
+- Client1 flew from x=100 to x=602 in spectator mode with client2 present.
+  Four 100-tick samples had p95 of 10.1–15.5 ms and p99 of 15.4–40.4 ms.
+  Of 255 JFR server-thread execution samples during travel, 228 had a Chunk
+  frame and none sampled ElementsShopSync or StockChanges. This was a
+  short travel test with one shop and concurrent builds. It cannot exclude
+  stalls during a 400-shop forced reload.
+
 ## Registry recovery and chunk loading after 6F
 
 On a disposable NeoForge 21.1.268 server with Java 21 and MariaDB 11.7,

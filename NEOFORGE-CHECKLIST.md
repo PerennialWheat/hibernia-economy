@@ -102,16 +102,25 @@ See [controlled reload tests](NEOFORGE-AUDIT.md#registry-recovery-and-chunk-load
 
 - [x] Suspend player and timestamped admin container listings on confirmed vanilla air. Verified 400 to 398 to 400 active listings through removal, restart and replacement. Existing unloaded stock stayed intact.
 - [x] Separate registry work from world loading. Elements Economy `f529ad8` limits chunk notifications to 32 per tick with a soft 1 ms budget. Six cycles delivered all 2,400 events. The control reached 191 ms with identical barrels and no registered shops.
-- [ ] Remaining chunk stalls also occur without shops. Profile typical player travel before considering any wider changes to world loading.
+- [x] Remaining chunk stalls also occur without shops. Profile typical player travel before considering any wider changes to world loading.
 - [ ] Presence checks cannot distinguish the original inventory from a replacement at the same position. Evaluate an explicit container identity in Elements before extending automatic reconciliation beyond confirmed air. Legacy untimestamped admin shops are treated like plain server links.
 
 ## Live verification still open
 
 - [ ] Separate upstream issue observed during 7E cleanup. Deleting a registered region with a stored preview left an orphan RealtySchematic row. Realty main 56098ab5 has the same V17 schema without a foreign key and the same region deletion code. Review retention and concurrent capture behavior before changing deletion semantics. No historical data cleanup was performed.
 
-- [ ] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
-- [ ] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
+- [x] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
+- [x] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
 
-## Deferred
+## 7F · Full regression
 
-- [ ] 7F full regression
+See the [regression report](NEOFORGE-AUDIT.md#batch-7f-full-regression) for setup, initial failures and scope.
+
+- [x] Passed 6,937 checks across the configured Java, web, Python and Node suites after reruns. Paper-only exclusions remain documented separately.
+- [x] Both Fabric MCP clients verified payment, insufficient funds, permissions, staff membership, firm chat, shop menus and taxed trades. Checked the saved shop after restart and reconciled all 22 ledger transactions.
+- [x] Verified buy, rent and extension rollback after a simulated balance failure, then successful retries. Compared live and sweep ownership for three buyer types, both child occupancy states, group rent, refund, sync and restart.
+- [x] Checked live Realty Web activity and contract details. All three marked server SQL trace windows passed. Profiled 500 blocks of spectator travel using JFR.
+- [x] Fixed the misleading operator setup prompt when Treasury is primary in Elements Economy `5bbedf0`. Retested with both clients after restart.
+- [ ] Monitor the intermittent MariaDB 11.7 new-party race and subsequent test teardown lock timeout. The full rerun and two additional focused runs passed without source changes.
+- [ ] Isolate the three Explorer assertion failures with a global Redis cache and a Pacific host. The full suite passed with UTC and the dedicated rate-limit Redis setting.
+- [ ] Forced chunk reload spikes remain open. The short travel profile did not reproduce the earlier worst tick. Keep the two financial workers and current recovery interval.

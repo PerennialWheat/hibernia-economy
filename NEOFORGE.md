@@ -129,8 +129,10 @@ for selection requirements, offer disambiguation and the NeoForge event contract
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy f529ad8
+Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 5bbedf0
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
+When an external provider such as Treasury is primary, Elements skips the
+operator setup prompt. No currency preference is written by this check.
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
 

@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Economy
-          ref: f529ad83825992bfd43ac083120e74c1902d7a0d
+          ref: 5bbedf0ef87a0c43b621c70f6f8d9b95f0b5e3c2
           path: Elements-Economy
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
