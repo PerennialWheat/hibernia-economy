@@ -7,6 +7,80 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Batch 8A test isolation and storage integrity
+
+Started from economy `216577fe`. Tested Realty `b799809a`, Elements Vault
+`155e9fc` and Elements Economy `015be13` on disposable worlds and databases.
+Both Fabric MCP clients joined the NeoForge 1.21.1 test server. No production
+deployment, historical repair or legacy shop migration.
+
+### Shop identity and persistence
+
+- Before the change an operator created a barrel shop and a customer bought
+  one diamond. Replacing the barrel with a chest holding eight let the old
+  shop sell another diamond from the replacement, leaving seven.
+- New vanilla shops persist their ID on each block entity and a binding flag
+  in shop storage. The optional Vault check lets Treasury suspend a mismatched
+  listing on refresh. Menus, stock access and settlement validate the binding
+  independently of the database refresh. Plain server links remain exempt.
+- With the confirmation open, a fresh barrel at the same position retained
+  all 12 diamonds and the buyer kept $9,880. A chest substitution was also
+  refused. Restoring a copy of the original block data reactivated the listing.
+  One purchase reduced stock from 16 to 15 and charged $10. After restart,
+  the marker and stock survived and a second purchase reduced stock to 14.
+- A double chest showed 11 across two halves. Clearing the second marker
+  before confirmation closed the shop, left the balance at $9,860 and
+  suspended the row. Restoring it allowed a $10 purchase. The database
+  reported 10 and the two halves held six and four. Both post-change bridge
+  windows passed the server SQL checker. The initial reproduction had a
+  duplicate start marker and is excluded from that count.
+- Identity follows saved block data. A full clone can reproduce the marker.
+  Legacy records and third-party containers retain positional behavior.
+  Linked storage has no new identity check. The test interrupted confirmation,
+  not a committed payment. Registry refreshes used the shorter test interval.
+
+### Standalone AE2 control
+
+AE2 19.2.20, GuideME 21.1.22 and a measurement mod ran without Hibernia or
+Elements. Three powered networks received 25 diamonds via grid insertion
+and five via hoppers above ME interfaces. Two cells installed via block data
+commands on assembled networks reported 30 from the grid but 25 on a copied
+cell. The hopper-installed cell reported 30 through both paths. After a clean
+restart the totals were 25, 30 and 25. Installing cells before adding interfaces
+did not reproduce the split in the earlier control. Installation order and
+method matter to this reproduction. No AE2 patch or automatic item replay.
+
+### Realty preview lifecycle
+
+- The upstream V17 table has no cascade. Delete the preview in the region
+  transaction. Validate the registration ID under a row lock before saving
+  a delayed NeoForge capture. Leave older orphan rows untouched.
+- The non-operator was denied forced capture and bought the freehold for
+  $100. The operator captured 9,261 blocks at 100 per tick. Deletion removed
+  the 69-byte preview. Deleting and recreating the same name during another
+  capture left the new registration without a preview. A fresh capture and
+  deletion succeeded. The stale completion message referred to an unregistered
+  region even though the replacement existed.
+- All 878 backend tests passed, including rollback and same-name reuse.
+  The 7F party race and subsequent teardown timeout did not recur in the
+  focused or full run. No new retry policy was introduced.
+
+### Regression evidence
+
+- Business requests production READ COMMITTED isolation in its test pool.
+  MariaDB 11.7 passed 801 Business and 15 test-support cases without an
+  isolation override in the URL. Other suites keep the driver default.
+- Explorer reproduced three failures with shared Redis under both UTC and
+  America/Los_Angeles. Both passed without Redis. The integration project now
+  disables the ambient response cache while rate-limit tests still use the
+  dedicated Redis URL. All four combinations passed 48 focused tests each.
+  The broader run passed 2,581 checks with four opt-in scale cases skipped.
+  Those four passed separately at 35,000 transactions per day over four
+  simulated days. This reduced run did not repeat the 30-day benchmark.
+- Treasury release and 51 Elements package tests passed. Elements
+  Economy passed seven tests and built the version matrix against locally
+  built Vault artifacts. Only the 1.21.1 build was exercised in Minecraft.
+
 ## Batch 7F full regression
 
 Tested Economy `9b2a45fe`, Realty `f76905b6`, framework `35ca975`, Elements Vault

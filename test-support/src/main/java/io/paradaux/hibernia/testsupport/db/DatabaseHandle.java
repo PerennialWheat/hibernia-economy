@@ -76,7 +76,8 @@ final class DatabaseHandle implements AutoCloseable {
                     externalUrl,
                     user != null ? user : "root",
                     pass != null ? pass : "",
-                    spec.databaseName() + "-external");
+                    spec.databaseName() + "-external",
+                    spec.isolation());
         } else {
             try {
                 DBConfigurationBuilder cfg = DBConfigurationBuilder.newBuilder();
@@ -91,7 +92,12 @@ final class DatabaseHandle implements AutoCloseable {
                 embedded = DB.newEmbeddedDB(dbConfig);
                 embedded.start();
                 embedded.createDB(spec.databaseName());
-                ds = pool(cfg.getURL(spec.databaseName()) + "?sslMode=disable", "root", "", spec.databaseName());
+                ds = pool(
+                        cfg.getURL(spec.databaseName()) + "?sslMode=disable",
+                        "root",
+                        "",
+                        spec.databaseName(),
+                        spec.isolation());
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to start embedded MariaDB", e);
             }
@@ -113,9 +119,11 @@ final class DatabaseHandle implements AutoCloseable {
         }
     }
 
-    private static HikariDataSource pool(String url, String user, String pass, String poolName) {
+    private static HikariDataSource pool(
+            String url, String user, String pass, String poolName, @Nullable String isolation) {
         HikariConfig cfg = new HikariConfig();
         cfg.setJdbcUrl(url);
+        if (isolation != null) cfg.setTransactionIsolation(isolation);
         cfg.setUsername(user);
         cfg.setPassword(pass);
         cfg.setMaximumPoolSize(POOL_SIZE);

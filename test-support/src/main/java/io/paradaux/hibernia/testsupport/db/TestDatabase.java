@@ -2,6 +2,7 @@ package io.paradaux.hibernia.testsupport.db;
 
 import java.util.Locale;
 import java.util.Objects;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Identifies one module's integration-test database: the schema name the embedded
@@ -15,9 +16,15 @@ import java.util.Objects;
  * MariaDB4j instead (local dev: no Docker, no system MariaDB).
  *
  * @param databaseName schema name used in embedded mode (e.g. {@code treasury_test})
+ * @param isolation optional JDBC isolation name, or null for the driver default
  * @param envPrefix    upper-case prefix of the external-DB variables (e.g. {@code TREASURY})
  */
-public record TestDatabase(String databaseName, String envPrefix) {
+public record TestDatabase(
+        String databaseName, String envPrefix, @Nullable String isolation) {
+
+    public TestDatabase(String databaseName, String envPrefix) {
+        this(databaseName, envPrefix, null);
+    }
 
     public TestDatabase {
         Objects.requireNonNull(databaseName, "databaseName");

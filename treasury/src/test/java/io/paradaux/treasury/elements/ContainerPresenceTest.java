@@ -1,11 +1,13 @@
 package io.paradaux.treasury.elements;
 
+import com.tac5studios.elementsvault.shop.ShopRegistry;
 import java.util.List;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 import static io.paradaux.treasury.elements.ContainerPresence.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
 
 class ContainerPresenceTest {
     @Test
@@ -39,7 +41,20 @@ class ContainerPresenceTest {
         var shop = new com.tac5studios.elementsvault.shop.ShopInfo("linked",
                 com.tac5studios.elementsvault.shop.ShopSource.SERVER, null, null, "linked",
                 com.tac5studios.elementsvault.shop.ShopType.BUY, true, List.of(), null, List.of(), null);
-        assertThat(inspect(shop)).isEqualTo(PRESENT);
+        var registry = mock(ShopRegistry.class);
+        assertThat(inspect(shop, registry)).isEqualTo(PRESENT);
+        verifyNoInteractions(registry);
+    }
+
+    @Test
+    void confirmedReplacementSuspendsEvenWhenAContainerIsPresent() {
+        var shop = new com.tac5studios.elementsvault.shop.ShopInfo("bound",
+                com.tac5studios.elementsvault.shop.ShopSource.SERVER, null, null, "bound",
+                com.tac5studios.elementsvault.shop.ShopType.BUY, true, List.of(), null, List.of(), java.time.Instant.EPOCH);
+        var registry = mock(ShopRegistry.class);
+        when(registry.containerReplaced(shop)).thenReturn(true);
+        assertThat(inspect(shop, registry)).isEqualTo(MISSING);
+        verify(registry, never()).stock(shop);
     }
 
     private static ContainerPresence probe(ContainerPresence... parts) {

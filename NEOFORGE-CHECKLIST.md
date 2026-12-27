@@ -94,7 +94,7 @@ See the [live report](NEOFORGE-AUDIT.md#batch-6f-payments-recovery-and-automatio
 
 ### Open findings from 6F
 
-- [ ] Isolate the AE2 command-populated cell discrepancy further before treating a network cache count as evidence of durable inventory. Do not replay missing items from cache totals.
+- [x] 8A reproduced the AE2 discrepancy without the economy stack and verified the restart outcome.
 
 ### Registry and chunk follow-up
 
@@ -103,11 +103,11 @@ See [controlled reload tests](NEOFORGE-AUDIT.md#registry-recovery-and-chunk-load
 - [x] Suspend player and timestamped admin container listings on confirmed vanilla air. Verified 400 to 398 to 400 active listings through removal, restart and replacement. Existing unloaded stock stayed intact.
 - [x] Separate registry work from world loading. Elements Economy `f529ad8` limits chunk notifications to 32 per tick with a soft 1 ms budget. Six cycles delivered all 2,400 events. The control reached 191 ms with identical barrels and no registered shops.
 - [x] Remaining chunk stalls also occur without shops. Profile typical player travel before considering any wider changes to world loading.
-- [ ] Presence checks cannot distinguish the original inventory from a replacement at the same position. Evaluate an explicit container identity in Elements before extending automatic reconciliation beyond confirmed air. Legacy untimestamped admin shops are treated like plain server links.
+- [x] 8A added identity checks for new vanilla containers. Legacy and modded inventories remain open below.
 
 ## Live verification still open
 
-- [ ] Separate upstream issue observed during 7E cleanup. Deleting a registered region with a stored preview left an orphan RealtySchematic row. Realty main 56098ab5 has the same V17 schema without a foreign key and the same region deletion code. Review retention and concurrent capture behavior before changing deletion semantics. No historical data cleanup was performed.
+- [x] 8A fixed deletion of registration previews and stale captures. Historical orphans remain untouched.
 
 - [x] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
 - [x] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
@@ -122,5 +122,19 @@ See the [regression report](NEOFORGE-AUDIT.md#batch-7f-full-regression) for setu
 - [x] Checked live Realty Web activity and contract details. All three marked server SQL trace windows passed. Profiled 500 blocks of spectator travel using JFR.
 - [x] Fixed the misleading operator setup prompt when Treasury is primary in Elements Economy `5bbedf0`. Retested with both clients after restart.
 - [ ] Monitor the intermittent MariaDB 11.7 new-party race and subsequent test teardown lock timeout. The full rerun and two additional focused runs passed without source changes.
-- [ ] Isolate the three Explorer assertion failures with a global Redis cache and a Pacific host. The full suite passed with UTC and the dedicated rate-limit Redis setting.
+- [x] 8A isolated the Explorer failures to shared cache state and reran both time zones.
 - [ ] Forced chunk reload spikes remain open. The short travel profile did not reproduce the earlier worst tick. Keep the two financial workers and current recovery interval.
+
+## 8A · Test isolation and storage integrity
+
+See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integrity) for evidence.
+
+- [x] Match Business test isolation to production. All 801 Business cases passed without a JDBC override.
+- [x] Keep Explorer fixtures independent of ambient Redis. Continue exercising rate limits with dedicated Redis.
+- [x] Delete previews transactionally and reject delayed writes after same-name recreation. Tested rollback and both MCP clients.
+- [x] Refuse trades against replaced vanilla containers for new shops, including the second half of a double chest. Check registry suspension, restoration and restart.
+- [x] Reproduce the AE2 command-installed cell discrepancy on a standalone server. Retain manual reconciliation for ambiguous storage.
+- [ ] The 7F new-party error and teardown lock timeout did not recur. Collect the failing statement and lock owner on recurrence before changing transaction retries.
+- [ ] Legacy shops, non-vanilla containers and linked vaults still use location-based access. Verify persistence per provider before expanding binding. Exercise owner chest extension and replacement during an already committed payment separately.
+- [ ] Review existing orphan preview rows with operators before any historical cleanup. Improve the stale-capture message when a region has already been recreated.
+- [ ] Profile forced chunk reload outliers separately. Keep the current worker count and recovery interval.

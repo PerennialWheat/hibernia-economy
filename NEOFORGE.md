@@ -129,10 +129,20 @@ for selection requirements, offer disambiguation and the NeoForge event contract
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault ada5015 and Elements Economy 5bbedf0
+Deploy Treasury with the paired Elements Vault 155e9fc and Elements Economy 015be13
 builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
 When an external provider such as Treasury is primary, Elements skips the
 operator setup prompt. No currency preference is written by this check.
+
+New vanilla chest, trapped chest, barrel and shulker shops store their shop ID
+in NeoForge block entity data. Back up both the world and Elements data together.
+If a container or either chest half loses its marker, trades close immediately
+and Treasury suspends the listing on refresh. Restore the original block entity
+data or remove the old shop and register the replacement after verifying ownership.
+Do not copy markers to unrelated inventory. A clone including block data carries
+the same marker. Existing shops, modded containers and linked vaults are not
+automatically bound.
+
 V73 adds nullable identifiers for
 sale retries and listing updates. Back up before upgrading. The migration does no backfill.
 
@@ -301,6 +311,8 @@ before retrying. A new API call requests a new payment.
 
 ## Database clocks
 
+Explorer integration fixtures disable the shared response cache. Set
+`RATE_LIMIT_TEST_REDIS_URL` to an isolated Redis instance for the rate-limit test.
 Explorer integration checks use UTC for both Node and MariaDB. Mixed offsets can shift
 statement, rollup and reporting windows. Prefer UTC across Explorer, the database and JVMs
 for a new installation. Review existing timestamp conventions before changing a live system.

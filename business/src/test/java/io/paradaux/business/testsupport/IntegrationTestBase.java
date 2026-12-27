@@ -34,7 +34,9 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 @Tag("integration")
 public abstract class IntegrationTestBase {
 
-    public static final TestDatabase DATABASE = TestDatabase.of("business_test", "BUSINESS");
+    // Match DatabaseModule even when the MariaDB server defaults to repeatable read.
+    public static final TestDatabase DATABASE =
+            new TestDatabase("business_test", "BUSINESS", "TRANSACTION_READ_COMMITTED");
 
     @RegisterExtension
     static final TestDatabaseExtension DB = new TestDatabaseExtension(DATABASE);

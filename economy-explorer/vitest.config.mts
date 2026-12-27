@@ -33,6 +33,9 @@ export default defineConfig({
           // vitest's 5 s default on a slow CI runner. A timed-out test's queries keep
           // running and corrupt the next test's data, so give them real headroom.
           name: 'integration',
+          // Fixture writes reset only the in-process cache. Never reuse a developer's
+          // Redis cache across disposable schemas. Rate limits use RATE_LIMIT_TEST_REDIS_URL.
+          env: { REDIS_HOST: '' },
           environment: 'node',
           include: ['test/integration/**/*.test.ts'],
           testTimeout: 30_000,

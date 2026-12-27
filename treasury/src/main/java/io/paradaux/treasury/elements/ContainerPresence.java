@@ -1,6 +1,7 @@
 package io.paradaux.treasury.elements;
 
 import com.tac5studios.elementsvault.shop.ShopInfo;
+import com.tac5studios.elementsvault.shop.ShopRegistry;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
@@ -15,9 +16,10 @@ enum ContainerPresence {
         return this == PRESENT || (this == UNKNOWN && previouslyActive);
     }
 
-    static ContainerPresence inspect(ShopInfo shop) {
+    static ContainerPresence inspect(ShopInfo shop, ShopRegistry registry) {
         // Plain server shops link arbitrary blocks. Elements only timestamps physical shops.
         if (shop.server() && shop.created() == null) return PRESENT;
+        if (registry.containerReplaced(shop)) return MISSING;
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) return UNKNOWN;
         return inspectParts(shop.positions(), part -> {

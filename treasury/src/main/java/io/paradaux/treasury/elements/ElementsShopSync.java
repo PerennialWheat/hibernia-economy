@@ -189,7 +189,7 @@ public final class ElementsShopSync {
         try {
             if (!lastRedirects.containsKey(key) || lastRedirects.get(key) != redirectFor(shop)) syncShop(shop, registry);
             else {
-                var state = ContainerPresence.inspect(shop);
+                var state = ContainerPresence.inspect(shop, registry);
                 if (state == ContainerPresence.MISSING) suspend(key, shop.positions().getFirst());
                 else if (state == ContainerPresence.PRESENT) syncStock(shop, registry);
             }
@@ -253,7 +253,7 @@ public final class ElementsShopSync {
             suspended.remove(shopKey);
             retirePosition(previous);
         }
-        var state = ContainerPresence.inspect(shop);
+        var state = ContainerPresence.inspect(shop, registry);
         if (state == ContainerPresence.MISSING) {
             suspend(shopKey, main);
             return;
