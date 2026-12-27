@@ -8,6 +8,15 @@ The optional web applications and third-party dependencies are separate.
 See the [build guide](NEOFORGE.md)
 for source checkouts and the rolling version format.
 
+## Auction deployment decision
+
+Elements enables auctions by default. The 9A preview improvements cover menu reads.
+A confirmed auction bid still performed synchronous database work. For a new server
+that requires zero server-thread financial SQL, set `enabled = false` under
+`[auction_house]` in `config/elements_economy/features.toml` and restart before
+players join. On an existing server, reconcile active auctions, held bids and
+collection boxes before disabling access.
+
 ## Install
 
 1. Start with a stopped NeoForge installation. Verify the candidate's checksums

@@ -63,7 +63,7 @@ final class FindSortMenu extends FindMenu {
         for (int i = 0; i < PER_PAGE && start + i < attrs.length; i++) {
             ShopAttribute attr = attrs[start + i];
             Draft d = draft.get(attr);
-            int row = i;
+            int row = i + (PER_PAGE - Math.min(PER_PAGE, attrs.length - start)) / 2;
 
             // Four controls spread symmetrically around the center column (1, 3, 5, 7).
             set(row, 1, FindIcons.named(attributeIcon(attr), controller.menuText(attr.displayName())));
@@ -84,7 +84,7 @@ final class FindSortMenu extends FindMenu {
                         refresh();
                     }));
         }
-        set(48, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.save")),
+        set(50, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.save")),
                 (p, click) -> {
                     for (ShopAttribute attr : ShopAttribute.values()) {
                         Draft d = draft.get(attr);
@@ -94,7 +94,7 @@ final class FindSortMenu extends FindMenu {
                     controller.openMain(p, state);
                 }));
         set(49, FindIcons.named(Items.PAPER, controller.menuText("find.sort.page", "page", page + 1, "pages", pages)));
-        set(50, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
+        set(48, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
                 (p, click) -> controller.openMain(p, state)));
         if (page < pages - 1) {
             set(53, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.next")),

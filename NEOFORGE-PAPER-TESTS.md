@@ -1,5 +1,22 @@
 # Paper test review
 
+## 9A review
+
+The current Gradle exclusion lists contain 25 Treasury, 31 Business and 9 TreasuryAPI tests.
+All 65 original fixtures remain available for upstream merges. The earlier counts below are
+historical. The new native suites exercise these portions separately.
+
+| Paper fixture | NeoForge coverage |
+|---|---|
+| TreasuryPlaceholderExpansionTest | TreasuryPlaceholdersTest covers null, missing, unknown, zero, rounding and grouping. |
+| BusinessPlaceholderExpansionTest | BusinessPlaceholdersTest covers names, archived firms, cache timing, stale refresh, failure, bounds and rejection. |
+| MenuCommandsTest | FirmMenuAdapterTest covers archived filtering, independent data grants and revocation before rendering. Live clients checked public rendering. |
+| MembershipCandidatesTest | NeoForgeMembershipCandidatesTest covers six LuckPerms cases including inheritance, node search and single-pass reads. Bukkit permission parents and defaults have no corresponding NeoForge registry. |
+| WrappedDialogTest | WrappedBookTest and ReadOnlyBookTest cover literal text, pagination and navigation. Paper widget layout and reload hooks stay platform-specific. |
+
+No native suite claims to execute the Paper plugin lifecycle or the Bukkit scheduler.
+Permission default and command gate tests compare the port with retained descriptors.
+
 ## Batch two
 
 The Treasury, Business and Treasury API plugin build lists now exclude 65 Paper fixtures.

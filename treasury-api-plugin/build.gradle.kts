@@ -43,6 +43,7 @@ dependencies {
     compileOnly(libs.mybatis.core)
     compileOnly(libs.mybatis.guice)
     compileOnly(libs.luckperms.api)
+    testImplementation(libs.luckperms.api)
 
     // Bundled: JWT signing implementation (Treasury's bundled common only derives keys).
     implementation(libs.jjwt.api)

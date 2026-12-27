@@ -21,7 +21,8 @@ abstract class FindMenu {
 
     protected FindMenu(int rows, Component title) {
         this.rows = Math.max(1, Math.min(6, rows));
-        this.title = title;
+        // Vanilla inventory backgrounds are light. Chat palette colors wash out here.
+        this.title = Component.literal(title.getString());
     }
 
     public int rows() {

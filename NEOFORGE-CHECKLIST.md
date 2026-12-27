@@ -179,3 +179,17 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 - [x] Open separate Treasury Wrapped recaps on both clients and retain explicit chat pages. Test reader navigation and item handling server-side.
 
 See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The archived 8D package predates these changes.
+
+## 9A · Parity and player interfaces
+
+- [x] Review the 65 excluded Paper fixtures in the three economy modules and add native coverage for balance placeholders, firm menus and membership candidates.
+- [x] Exercise command gate and default permission tables and compare the placeholder resolvers with Paper.
+- [x] Verify two eligible parents, particle preview, polygon creation and two search pages. Confirm the chosen parent and bounds in WorldGuard.
+- [x] Check the firm chooser, public overview, staff and accounts, separate Wrapped readers, all five /find screens, and Elements player, server and auction menus.
+- [x] Center sparse results and price icons. Retest absent compass commands, item preview, bid adjustments and a paid purchase on both clients.
+- [x] Update the Elements CI revision and refresh the six-mod candidate. See [9A evidence](NEOFORGE-AUDIT.md#9a-parity-and-player-interfaces).
+
+### Before deployment
+
+- [ ] Decide whether to enable Elements auctions. A confirmed bid still checked out 13 connections on the server thread. Keep auctions off if deployments require zero synchronous financial SQL. Cover escrow, refunds, collection, concurrent bids and interrupted commits before changing settlement.
+- [ ] Run 9B on the intended modpack, including full regression, soak testing, backup and restore. Earlier monitoring items remain open.

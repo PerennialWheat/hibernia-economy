@@ -167,6 +167,17 @@ public final class FindPresentation {
                 .replace("<z>", Integer.toString(shop.z()));
     }
 
+    /** Only replace the stock shortcuts when this server supplies no compass command. */
+    boolean needsFallback(ServerPlayer player, FoundShop shop, boolean transit) {
+        String command = command(shop, transit);
+        return stockCompass(command, transit, shop.x(), shop.y(), shop.z())
+                && player.server.getCommands().getDispatcher().getRoot().getChild("compass") == null;
+    }
+
+    static boolean stockCompass(String command, boolean transit, int x, int y, int z) {
+        return command.equals((transit ? "compass transit " : "compass ") + x + " " + y + " " + z);
+    }
+
     /** Runs a configured navigation command with the player's own permissions, never as console. */
     public void navigate(ServerPlayer player, FoundShop shop, boolean transit) {
         String world = io.paradaux.treasury.elements.ElementsIds.worldName(player.level().dimension());

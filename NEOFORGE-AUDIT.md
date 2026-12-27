@@ -7,6 +7,35 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## 9A parity and player interfaces
+
+Two Fabric 1.21.1 clients used a temporary loopback NeoForge 21.1.268 server with MariaDB 11.7,
+WorldGuard, WorldEdit and LuckPerms. Client1 was an operator. Client2 held the specific wand
+and creation grants, bought both nested freeholds and chose the larger parent. The private
+polygon preview was visible from outside. WorldGuard reported a poly2d child under outer
+with bounds (-2, -61, -2) to (2, -58, 2). Search navigated forward and back across 12 results.
+After creation and restart, 13 results occupied two pages and the final three were centered.
+
+- Both clients opened the Meridian firm overview. The owner used the chooser and staff screen,
+  the non-owner viewed the public account list. Both clients opened their own Wrapped readers.
+  Existing menu commands now take one permission snapshot for loading the overview and
+  check access before rendering. Paper-specific exclusions remain in [the fixture review](NEOFORGE-PAPER-TESTS.md).
+- Checked /find main, filters, both sort pages, results and preview. Both stock click actions
+  initially produced unknown commands without a compass mod. Retest returned the correct
+  coordinates and the diamond preview, including Back. Configured alternatives remain player commands.
+- Checked player-shop owner, pricing, trade and confirmation screens, server-shop editor,
+  pricing and trade, auction sell, browse, listings, collection, bid and confirmation. Two
+  purchases across restarts reduced stock 32 to 30. MariaDB recorded two sales totalling 6.
+- Before the fix, 15 traced server-thread database checkouts originated in auction balance
+  hints (nine browse, six bid). The repeat window with auction menus, six rapid bid increases,
+  cancelled confirmation, /find, Realty paging and a player shop purchase had zero. Bid 5.06
+  and balance 9697 remained distinct. A separate confirmed 5.00 bid notified both players and
+  produced 13 checkouts at AhTrade.bid. The preview change leaves settlement synchronous.
+- Targeted JUnit XML totals were 79 Treasury, 63 Business, 6 TreasuryAPI, 99 Framework,
+  52 Realty NeoForge and 9 Elements Economy, with zero failures or skips. Includes Gradle
+  reuse. Only the 1.21.1 target was built. The version-neutral Elements source was updated
+  in parallel. No production rollout, long soak or complete modpack validation in 9A.
+
 ## Post-8D player screens
 
 Framework `5a8ee55` supplies locked inventory screens, text input and a virtual lectern.

@@ -90,20 +90,26 @@ public final class MenuCommands implements CommandHandler {
             message.send(player, "business.firm.not-found", "firm", ref.value());
             return;
         }
-        if (!mainThread.read(() -> BusinessPermissions.has(player, "business.info"))) {
+        record Access(boolean info, boolean finance, boolean accounts, boolean staff) {}
+        var access = mainThread.read(() -> new Access(
+                BusinessPermissions.has(player, "business.info"),
+                BusinessPermissions.has(player, "business.finance"),
+                BusinessPermissions.has(player, "business.account.list"),
+                BusinessPermissions.has(player, "business.staff.list")));
+        if (!access.info()) {
             message.send(player, "business.general.no-permission");
             return;
         }
-        String balance = mainThread.read(() -> BusinessPermissions.has(player, "business.finance"))
+        String balance = access.finance()
                 ? transactions.getFormattedAggregateBalance(firm.getFirmId())
                 : "—";
-        var accountLines = mainThread.read(() -> BusinessPermissions.has(player, "business.account.list"))
+        var accountLines = access.accounts()
                 ? accounts.listAccounts(firm.getFirmId()).stream()
                         .map(a -> a.getAccountId() + " • " + a.getDisplayName()
                                 + (a.getAccountId().equals(firm.getDefaultAccountId()) ? " ★" : ""))
                         .toList()
                 : List.<String>of();
-        var staffLines = mainThread.read(() -> BusinessPermissions.has(player, "business.staff.list"))
+        var staffLines = access.staff()
                 ? staff.getCurrentEmployees(firm.getFirmId()).stream()
                         .map(e -> players.findByUuid(e.getPlayerUuid())
                                         .map(p -> p.getCurrentName())
@@ -118,6 +124,7 @@ public final class MenuCommands implements CommandHandler {
 
     private void openChoices(ServerPlayer player, State state) {
         if (player.hasDisconnected() || !BusinessPermissions.has(player, "business.menu")) return;
+        if (!BusinessPermissions.has(player, "business.list")) return;
         FirmChestMenu menu = new FirmChestMenu(6, MinecraftText.toMinecraft(messages.component("business.menu.title")));
         menu.fill();
         for (int i = 0; i < state.choices().size() && i < 45; i++) {
@@ -139,6 +146,7 @@ public final class MenuCommands implements CommandHandler {
 
     private void openOverview(ServerPlayer player, State state) {
         if (player.hasDisconnected() || !BusinessPermissions.has(player, "business.menu")) return;
+        if (!BusinessPermissions.has(player, "business.info")) return;
         Component title = MinecraftText.toMinecraft(
                 messages.component("business.menu.overview", "firm", state.name()));
         FirmChestMenu menu = new FirmChestMenu(3, title);
@@ -185,6 +193,8 @@ public final class MenuCommands implements CommandHandler {
     }
 
     private void openListing(ServerPlayer player, State state, String screen) {
+        if (player.hasDisconnected() || !BusinessPermissions.has(player, "business.menu")
+                || !BusinessPermissions.has(player, "business.info")) return;
         boolean staffScreen = screen.equals("staff");
         Component title = MinecraftText.toMinecraft(messages.component(staffScreen ? "business.menu.staff" : "business.menu.accounts"));
         FirmChestMenu menu = new FirmChestMenu(6, title);

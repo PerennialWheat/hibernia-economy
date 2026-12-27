@@ -4,6 +4,7 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.zaxxer.hikari.HikariDataSource;
 import io.paradaux.business.api.BusinessApi;
+import io.paradaux.business.integration.BusinessPlaceholders;
 import io.paradaux.business.commands.*;
 import io.paradaux.business.commands.resolvers.FirmNameResolver;
 import io.paradaux.business.commands.resolvers.FirmPlayerResolver;
@@ -60,13 +61,20 @@ public class Business {
     public static final String VERSION = ModVersion.VALUE;
 
     private static volatile Business instance;
+    private BusinessPlaceholders placeholders;
+
+    public static BusinessPlaceholders placeholders() {
+        Business current = instance;
+        if (current == null || !current.enabled) throw new IllegalStateException("Business is not enabled");
+        return current.placeholders;
+    }
 
     private final Logger logger;
     private final HiberniaMod frameworkMod;
     private HiberniaModule hiberniaModule;
     private Injector injector;
     private DataSource dataSource;
-    private boolean enabled;
+    private volatile boolean enabled;
 
     public Business(IEventBus modEventBus) {
         instance = this;
@@ -214,6 +222,10 @@ public class Business {
         injector.getInstance(DebitReminders.class).schedule();
 
         BusinessApi api = injector.getInstance(BusinessApi.class);
+        placeholders = new BusinessPlaceholders(api, scheduler::runAsync, () -> {
+            var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+            return server == null || server.isSameThread();
+        }, logger);
         try {
             Class<?> treasuryClass = Class.forName("io.paradaux.treasury.Treasury");
             treasuryClass

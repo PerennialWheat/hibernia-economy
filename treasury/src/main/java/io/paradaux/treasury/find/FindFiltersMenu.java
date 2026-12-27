@@ -41,7 +41,7 @@ final class FindFiltersMenu extends FindMenu {
         toggle(14, "find.filter.show-empty", showEmpty, () -> showEmpty = !showEmpty);
         toggle(15, "find.filter.show-full", showFull, () -> showFull = !showFull);
 
-        set(22, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.save")),
+        set(23, FindButton.of(FindIcons.named(Items.LIME_CONCRETE, controller.menuText("find.button.save")),
                 (p, click) -> {
                     List<FindType> types = new ArrayList<>();
                     if (buy) types.add(FindType.BUY);
@@ -52,7 +52,7 @@ final class FindFiltersMenu extends FindMenu {
                     state.setHideFull(!showFull);
                     controller.openMain(p, state);
                 }));
-        set(26, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
+        set(21, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
                 (p, click) -> controller.openMain(p, state)));
     }
 

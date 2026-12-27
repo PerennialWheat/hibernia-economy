@@ -411,3 +411,17 @@ original screens, which can span several book pages.
 
 `/tax status` lists Business under weekly and Realty under daily. Registration reports
 participants and leaves tax calculations and scheduling unchanged.
+
+## Shop discovery and balance placeholders
+
+Vanilla inventory titles use plain text for readability. The /find screen retains the
+server's translated labels. If the server has no `compass` command, the two stock
+`find.yml` actions fall back to coordinates on the left and item preview on the right.
+Existing custom commands still run as the player. A blank right-click action opens preview.
+
+NeoForge integrations can call `Treasury.placeholders().onRequest(uuid, "balance")` or
+`"balance_commas"`, and `Business.placeholders().onRequest("firm_balance_Acme")`.
+These are Java methods for in-process mods. Bukkit PlaceholderAPI strings in third-party
+scoreboards require an adapter. The firm resolver keeps up to 500 entries for 30 seconds.
+A cold server-thread request returns an empty string and queues a load. Stale entries remain
+visible during refresh. Unknown or archived names resolve to null once loaded.

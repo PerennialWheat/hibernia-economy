@@ -1,5 +1,6 @@
 package io.paradaux.treasury.find;
 
+import io.paradaux.hibernia.framework.menu.ChestLayout;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,7 +39,7 @@ final class FindResultsMenu extends FindMenu {
         for (int i = first; i < last; i++) {
             FoundShop shop = results.get(i);
             ItemStack icon = icon(shop);
-            set(i - first, FindButton.of(icon, (p, click) -> clickShop(p, shop, click)));
+            set(resultSlot(i - first, last - first), FindButton.of(icon, (p, click) -> clickShop(p, shop, click)));
         }
 
         set(45, FindButton.of(FindIcons.named(Items.ARROW, controller.menuText("find.button.back")),
@@ -68,6 +69,12 @@ final class FindResultsMenu extends FindMenu {
         }
     }
 
+    static int resultSlot(int index, int count) {
+        int row = index / 9;
+        int firstRow = (5 - (count + 8) / 9) / 2;
+        return (firstRow + row) * 9 + ChestLayout.column(index % 9, Math.min(9, count - 9 * row));
+    }
+
     private ItemStack icon(FoundShop shop) {
         FindPresentation presentation = controller.presentation();
         ItemStack icon = presentation.icon(shop);
@@ -75,6 +82,10 @@ final class FindResultsMenu extends FindMenu {
         icon.set(DataComponents.CUSTOM_NAME, FindIcons.plain(presentation.title(shop)));
         List<Component> lore = new java.util.ArrayList<>();
         for (Component line : presentation.lore(shop)) lore.add(FindIcons.plain(line));
+        if (presentation.needsFallback(player, shop, true))
+            lore.add(controller.menuText("find.results.location-hint"));
+        if (presentation.command(shop, false).isBlank() || presentation.needsFallback(player, shop, false))
+            lore.add(controller.menuText("find.results.preview-hint"));
         icon.set(DataComponents.LORE, new ItemLore(lore));
         if (state.fuzzy() && !state.isSearchedItem(shop.itemKey())) {
             icon.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
@@ -85,7 +96,14 @@ final class FindResultsMenu extends FindMenu {
     private void clickShop(ServerPlayer player, FoundShop shop, FindClick click) {
         FindPresentation presentation = controller.presentation();
         boolean left = click.isLeft();
-        if (!left && presentation.command(shop, false).isBlank()) {
+        boolean fallback = presentation.needsFallback(player, shop, left);
+        if (left && fallback) {
+            close();
+            controller.send(player, "find.results.location", "world", shop.world(),
+                    "x", shop.x(), "y", shop.y(), "z", shop.z());
+            return;
+        }
+        if (!left && (fallback || presentation.command(shop, false).isBlank())) {
             ItemStack preview = FindPresentation.decodePreview(shop, player.server);
             if (preview.isEmpty()) return;
             controller.openPreview(player, state, page, preview);
