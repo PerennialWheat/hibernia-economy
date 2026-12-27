@@ -31,6 +31,7 @@ import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasury.api.SalesQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
+import io.paradaux.treasury.model.tax.TaxCycleType;
 import lombok.extern.slf4j.Slf4j;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -203,6 +204,7 @@ public class Business {
 
         injector.getInstance(CommandManager.class).registerAll();
         injector.getInstance(ListenerManager.class).registerAll();
+        treasury.getTaxApi().registerCycleParticipant("Business", TaxCycleType.WEEKLY);
 
         HiberniaScheduler scheduler = injector.getInstance(HiberniaScheduler.class);
         injector.getInstance(ExpireRequestsJob.class).schedule();

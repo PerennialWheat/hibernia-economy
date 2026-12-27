@@ -396,3 +396,18 @@ last merged upstream revision. Assign the next free consecutive fork version to 
 new script in upstream order, update test resource references, and verify a fresh
 database and an upgrade from the prior fork release. Never renumber an applied file.
 Do not run the Paper migration chain against an upgraded NeoForge database.
+
+## Player screens on 1.21.1
+
+Treasury bundles the shared Framework menus used by Business and Realty. Upgrade the three
+mods together. The [Realty player screens](realty/realty-neoforge/README.md#player-screens)
+use the vanilla chest and anvil interfaces. The Business firm menus use the same chest controls.
+
+With a seeded edition and the `treasury.wrapped` flag enabled, `/treasury wrapped` displays a
+private virtual lectern. Page turns stay in memory. The vanilla **Take Book** button closes
+the reader without producing an item. Use `/treasury wrapped 1` for clickable chat pages.
+Long editions that exceed the reader limits also use chat. Page numbers in chat count the
+original screens, which can span several book pages.
+
+`/tax status` lists Business under weekly and Realty under daily. Registration reports
+participants and leaves tax calculations and scheduling unchanged.

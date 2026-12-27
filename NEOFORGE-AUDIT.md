@@ -7,6 +7,34 @@ Elements Economy `7c50c74` and Elements Vault `2f50634`. The port started this p
 The scope is the NeoForge target. Paper source retained for merging does not establish runtime
 support. No legacy shop migration is needed or performed.
 
+## Post-8D player screens
+
+Framework `5a8ee55` supplies locked inventory screens, text input and a virtual lectern.
+Realty `6da08f92` shares the search mapper and subregion validation with command users.
+The old named subregion route omitted Paper's extension cap. Both routes now use
+`ExtensionCap`. A missing numeric grant permits zero renewals unless unlimited is granted.
+No changes to the tax scheduler, Elements, migrations or upstream Paper sources.
+
+- Targeted Gradle results from the JUnit XML files were 131 Treasury Wrapped and tax cycle
+  tests, 30 Business balance tax tests, 98 Framework tests and 52 Realty NeoForge tests.
+  All passed with zero skips in those suites. The Paper-only menu tests remain excluded.
+- On isolated NeoForge 21.1.268 with MariaDB 11.7 and two Fabric 1.21.1 clients, verified
+  weekly Business and daily Realty reporting, the empty firm screen, distinct private
+  recaps and explicit chat page 2. MCP screenshots confirmed the correct first page
+  for each player. The bridge cannot drive lectern buttons. The server menu test
+  covered page bounds, next, jump and Take Book. No virtual items remained in inventories.
+- The non-operator bought the freehold and selected corners with the wand. Denied creation
+  after permission removal, rejected nonfinite rent, verified rent, duration and extensions.
+  After the cap fix, rejected an over-limit command and removed a two-extension grant at
+  review. The lease count stayed at one. Retrying with zero extensions and two rapid clicks
+  added one residential lease at 14 per 30 days. A second player found it by tag. Concurrent
+  maximum and minimum filters at 20 returned the 14 and 25.50 leases respectively.
+- The SQL trace checker reported no server-thread checkouts in three measured windows.
+  This was targeted verification, not a full release or modpack regression. Multiple eligible
+  parents, multi-page live results and polygon preview rendering remain unverified live.
+  English menu labels, vanilla lectern controls and chat fallback for oversized recaps
+  are presentation differences. Rebuild the matching economy and Realty jars together.
+
 ## 8C.5 and 8D release verification
 
 The changes at `440afba3` retain Hibernia's locking-read behavior on MariaDB

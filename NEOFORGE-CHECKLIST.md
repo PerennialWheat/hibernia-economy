@@ -169,3 +169,13 @@ See the [8A audit](NEOFORGE-AUDIT.md#batch-8a-test-isolation-and-storage-integri
 - [x] 8D · Verified a clean installation and a separate backup restore with both clients. Checked ledger balance, stock, shop access, admin routing, firms and land ownership. See [release verification](NEOFORGE-AUDIT.md#8c5-and-8d-release-verification) and [installation and recovery](NEOFORGE-DEPLOY.md).
 - [x] 8D · Fixed Gradle configuration cache serialization in the shared version generator for Realty's composite build. Release candidate includes the six mods, revisions, templates and checksums. Production rollout remains a separate operator decision.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
+
+### Post-8D player screens and tax reporting
+
+- [x] Register Business for weekly reporting and verify daily Realty and weekly Business in `/tax status`.
+- [x] Share locked vanilla menus, text entry and a private reader in Framework. Check the existing firm menu.
+- [x] Add Realty search filters, tag selection, paging and region information. Verify simultaneous independent queries.
+- [x] Add wand-based creation, editable bounds, preview, tags, eligible parent selection and confirmation. Enforce renewal permissions in both routes. Test refusal after permission changes and a double click.
+- [x] Open separate Treasury Wrapped recaps on both clients and retain explicit chat pages. Test reader navigation and item handling server-side.
+
+See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The archived 8D package predates these changes.

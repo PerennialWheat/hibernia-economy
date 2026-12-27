@@ -50,7 +50,7 @@ public class WrappedCommand implements CommandHandler {
     @Async
     @Description("Open your year-end Wrapped recap")
     public void wrapped(@Sender ServerPlayer player) {
-        page(player, 1);
+        show(player.getUUID(), 1, true);
     }
 
     @Route("wrapped <page>")
@@ -60,6 +60,10 @@ public class WrappedCommand implements CommandHandler {
     }
 
     void show(java.util.UUID uuid, int page) {
+        show(uuid, page, false);
+    }
+
+    private void show(java.util.UUID uuid, int page, boolean book) {
         if (!flags.isEnabled(WrappedService.FLAG)) {
             message.send(uuid, "treasury.wrapped.disabled");
             return;
@@ -75,9 +79,14 @@ public class WrappedCommand implements CommandHandler {
             return;
         }
         int index = Math.clamp(page, 1, screens.size()) - 1;
+        var pages = book ? WrappedBook.pages(screens) : java.util.List.<Component>of();
         scheduler.runSync(() -> {
             ServerPlayer player = PlayerLookup.online(uuid);
             if (player == null) return;
+            if (!pages.isEmpty() && player.containerMenu == player.inventoryMenu) {
+                io.paradaux.hibernia.framework.menu.ReadOnlyBook.open(player, "Treasury Wrapped", "Treasury", pages);
+                return;
+            }
             var screen = screens.get(index);
             player.sendSystemMessage(Component.literal(screen.title()).withStyle(net.minecraft.ChatFormatting.BOLD));
             for (var segments : screen.lines()) {
