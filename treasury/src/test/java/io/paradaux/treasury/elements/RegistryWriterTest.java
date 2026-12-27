@@ -11,6 +11,80 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
     @Test
+    void deadlineDistinguishesUnstartedWorkFromLateCommitAndDrainsExactlyOnce(@TempDir Path dir)
+            throws Exception {
+        var started = new CountDownLatch(2);
+        var released = new CountDownLatch(1);
+        var returned = new CountDownLatch(2);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var replies = new ArrayList<Thread>();
+        var server = Thread.currentThread();
+        var writer = new MarketWriter(null, dir);
+        java.util.function.Supplier<Integer> blocked = () -> {
+            started.countDown();
+            try {
+                // A JDBC driver may return a commit result after ignoring interruption.
+                while (released.getCount() > 0) {
+                    try {
+                        if (released.await(5, TimeUnit.SECONDS)) break;
+                        throw new AssertionError("release timeout");
+                    } catch (InterruptedException ignored) {}
+                }
+                return 42;
+            } finally {
+                returned.countDown();
+            }
+        };
+        try {
+            var transfer = writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    () -> new MarketWriter.Payment<>(1, 2, blocked)).toCompletableFuture();
+            var preview = writer.preview(blocked).toCompletableFuture();
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            var settlement = writer.submitAsync(calls::incrementAndGet).toCompletableFuture();
+            var queued = writer.preview(calls::incrementAndGet).toCompletableFuture();
+            writer.submit(calls::incrementAndGet, (ignored, failure) -> replies.add(Thread.currentThread()));
+            for (var future : java.util.List.of(transfer, preview, settlement, queued)) {
+                future.whenComplete((value, error) -> replies.add(Thread.currentThread()));
+            }
+            writer.close(20, TimeUnit.MILLISECONDS);
+            assertThat(transfer).isCompletedExceptionally();
+            assertThat(transfer.handle((value, error) -> error).join()).isInstanceOf(MarketWriter.OutcomeUnknown.class);
+            assertThat(preview).isCompletedExceptionally();
+            assertThat(settlement.handle((value, error) -> error).join())
+                    .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+            assertThat(queued).isCompletedExceptionally();
+            assertThat(replies).containsExactly(server, server, server, server, server);
+            assertThat(writer.submitAsync(calls::incrementAndGet).toCompletableFuture()).isCompletedExceptionally();
+        } finally {
+            released.countDown();
+            writer.close();
+        }
+        assertThat(returned.await(5, TimeUnit.SECONDS)).isTrue();
+        writer.dispatch();
+        assertThat(calls.get()).isZero();
+        assertThat(replies).hasSize(5);
+    }
+
+    @Test
+    void closePreservesCompletedResultsAndWaitsForTransferBeforeAcknowledgment(@TempDir Path dir)
+            throws Exception {
+        var writer = new MarketWriter(null, dir);
+        var committed = new CountDownLatch(1);
+        var value = writer.transfer(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                () -> new MarketWriter.Payment<>(1, 2, () -> 17)).toCompletableFuture();
+        var acknowledgments = new ArrayList<Integer>();
+        writer.submit(() -> {
+            committed.countDown();
+            return 3;
+        }, (count, error) -> acknowledgments.add(count));
+        assertThat(committed.await(5, TimeUnit.SECONDS)).isTrue();
+        writer.close();
+        writer.close();
+        assertThat(value.join()).isEqualTo(17);
+        assertThat(acknowledgments).containsExactly(3);
+    }
+
+    @Test
     void failedPaymentReleasesSettlementAndLaterTransfers(@TempDir Path directory) throws Exception {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);

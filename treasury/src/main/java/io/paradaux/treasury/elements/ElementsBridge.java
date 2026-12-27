@@ -95,7 +95,7 @@ public final class ElementsBridge {
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
-                writer.recovery().stopped());
+                writer.stopped());
     }
 
     public ElementsCurrency currency() {
@@ -285,7 +285,8 @@ public final class ElementsBridge {
         var paid = saleHandler.takePayment(sale.tradeId());
         var base = paid == null ? snapshot(sale) : paid.sale();
         var lookup = paid == null ? new MarketWriter.Lookup(sale.owner(), sale.server() ? sale.shopId() : null) : null;
-        BigDecimal tax = receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
+        BigDecimal tax = paid != null ? paid.tax()
+                : receipt.tax() == null ? BigDecimal.ZERO : ElementsIds.amount(receipt.tax().amount());
         Long txnId = paid == null ? parseLong(receipt.reference()) : Long.valueOf(paid.transaction());
         var completed = new ChestShopSaleRecord(txnId, base.direction(), base.customerUuid(), base.shopAccountId(),
                 base.shopAccountType(), base.shopFirmId(), base.shopOwnerUuid(), base.adminShop(),

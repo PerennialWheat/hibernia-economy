@@ -133,13 +133,17 @@ trade still checks live funds and inventory. A server shop with an unresolved ac
 write refuses paid trades. Retry the assignment or clear after checking the database.
 An unsuccessful mapping lookup must never select the default account.
 
-For paid trades the ledger and base sale row commit together. Tax collection follows
-the payment. Post-trade stock and actual tax update that row by trade and transaction
-ID. Free sales have no ledger posting. Keep `config/treasury/pending-sales` persistent
-for free sales and updates. The writer retries on database failure and replays files
-on startup. Replay never moves items or money. A crash before journaling can leave
-tax or stock incomplete or lose a free sale. Inventory saves are independent of MariaDB.
-Inspect retained unreadable files and warnings. Notifications are best effort.
+For paid trades the payment, any required sales tax and the sale row commit
+in one MariaDB transaction. A failed required tax posting stops the trade before
+the inventory handoff. Tax notices and cycle reporting follow commit. World saves
+remain independent of MariaDB. Free trades have no ledger posting.
+
+Keep `config/treasury/pending-sales` persistent for free sales and post-trade
+stock updates. The writer retries database failures and replays files at startup.
+A crash before journaling can lose a free sale or leave displayed stock stale.
+Replay never moves money or items. An older receipt can fill in missing tax
+metadata only when the corresponding ledger credit confirms the amount. Inspect
+retained unreadable files and warnings. Notifications are best effort.
 
 At startup and on `/economy reload`, Treasury retires missing positions only for known
 NeoForge dimensions after a complete player shop load. Ownerless rows also require a complete
@@ -163,6 +167,12 @@ Each of the financial and preview queues admits 128 interactive operations
 including results waiting for game-thread dispatch. A queued request older than five seconds is rejected when dequeued.
 An active database operation can take longer. Never repeat a payment until
 its outcome is known. The limits do not discard receipt or registry maintenance.
+
+Shutdown closes admission and gives the market workers a shared ten-second
+deadline. Queued interactive requests can be refused before execution. If a
+payment is still running at timeout, the database may still commit it. Check
+the logged transfer reference or pending delivery against the ledger before
+retrying. A timed-out shutdown keeps the session marker for crash review.
 
 On a disposable server set `-Dhibernia.traceServerSql=true` on its own line in
 `user_jvm_args.txt` before launching. Capture full console output including Java
@@ -188,9 +198,9 @@ game thread to reserve items. It waits up to two seconds for inventory validatio
 while holding the payment transaction open. A busy shop or customer must retry later.
 A stalled database can delay other trades on the same queue.
 
-On startup Treasury checks the ledger key and sale ID. An unpaid server or admin
+On startup Treasury checks the payment key, sale ID and tax key. A server or admin
 purchase with an explicitly read-only reservation is archived automatically when
-both rows are absent. No money or items move. Older files have no such proof.
+all three are absent. No money or items move. Older files have no such proof.
 Other unresolved UUID files block paid trades for that customer and shop. Unreadable
 state suspends paid trades. Do not delete the journal to clear a warning.
 
@@ -217,9 +227,10 @@ interruption in the current session requires a clean restart before review.
    ```
 
 2. Compare saved customer inventory and shop stock, including linked storage,
-   with the intent and postings. Payment can commit before tax collection.
-   `paid` means both the ledger key and sale exist. `unpaid` means both are
-   absent. A disagreement blocks resolution until the records are reconciled.
+   with the intent and postings. For `paid`, the sale must reference the payment,
+   the credit must match the price and any tax debit must agree with the sale.
+   For `unpaid`, payment, sale and tax must all be absent. A disagreement blocks
+   resolution. Check older trades for tax that was due but never posted.
 3. Correct only verified discrepancies and record the correction under the UUID.
    Then use `/shop deliveries resolve <uuid> paid reconciled` or substitute
    `unpaid` for a verified unpaid trade. The command rechecks the state, archives

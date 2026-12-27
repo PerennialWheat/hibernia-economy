@@ -3,6 +3,8 @@ package io.paradaux.treasury.elements;
 import com.google.inject.Inject;
 import io.paradaux.treasury.api.market.ChestShopSaleRecord;
 import io.paradaux.treasury.internal.api.MarketApiImpl;
+import io.paradaux.treasury.internal.api.TaxApiImpl;
+import io.paradaux.treasury.model.tax.TaxCollection;
 import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import io.paradaux.treasury.services.LedgerService;
@@ -16,6 +18,7 @@ import org.mybatis.guice.transactional.Transactional;
 
 /** MyBatis joins the nested ledger call to this transaction. Never publish events inside it. */
 public class ShopPayments {
+    private final TaxApiImpl taxes;
     private final AccountMapper accounts;
     private final LedgerMapper transactions;
     private final LedgerService ledger;
@@ -23,7 +26,8 @@ public class ShopPayments {
 
     @Inject
     public ShopPayments(LedgerService ledger, ChestShopMarketMapper market,
-                        AccountMapper accounts, LedgerMapper transactions) {
+                        AccountMapper accounts, LedgerMapper transactions, TaxApiImpl taxes) {
+        this.taxes = taxes;
         this.transactions = transactions;
         this.accounts = accounts;
         this.ledger = ledger;
@@ -58,27 +62,28 @@ public class ShopPayments {
                 : new Balances(second.getBalance(), first.getBalance()));
     }
 
-    void recordTax(UUID trade, long transaction, BigDecimal tax) {
-        market.completeSale(trade, transaction, tax, null);
-    }
+    record Settlement(long transaction, BigDecimal tax, Runnable afterCommit) {}
 
     @Transactional
-    public long pay(UUID trade, TransferRequest payment, ChestShopSaleRecord sale) {
-        return payReserved(trade, payment, sale, () -> true);
-    }
-
-    @Transactional
-    public long payReserved(UUID trade, TransferRequest payment, ChestShopSaleRecord sale,
-                            java.util.function.BooleanSupplier reserve) {
+    public Settlement payReserved(UUID trade, TransferRequest payment, ChestShopSaleRecord sale,
+                                  TaxCollection tax, java.util.function.BooleanSupplier reserve) {
         if (payment.amount().compareTo(sale.totalPrice()) != 0) throw new IllegalArgumentException("Price mismatch");
         var parameters = MarketApiImpl.saleParameters(sale);
         var transfer = ledger.transferChecked(payment);
         // A duplicate payment cannot authorize a second inventory delivery.
         if (!transfer.created()) throw new IllegalStateException("Already settled " + trade);
+        // Resolve the tax destination before opening this transaction. Both postings
+        // and the receipt must succeed before touching the player's inventory.
+        if (tax != null && tax.sourceAccountId() != payment.toAccountId()) {
+            throw new IllegalArgumentException("Tax source must be the seller");
+        }
+        BigDecimal charged = tax == null ? BigDecimal.ZERO : tax.amount();
+        Runnable notice = tax == null ? () -> {} : taxes.stageShopTax(tax);
+        parameters.put("taxAmount", charged);
         parameters.put("tradeId", trade);
         parameters.put("txnId", transfer.txnId());
         market.insertSale(parameters);
         if (!reserve.getAsBoolean()) throw new IllegalStateException("Inventory reservation declined " + trade);
-        return transfer.txnId();
+        return new Settlement(transfer.txnId(), charged, notice);
     }
 }

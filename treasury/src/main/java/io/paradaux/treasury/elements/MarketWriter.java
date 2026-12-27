@@ -155,8 +155,8 @@ final class MarketWriter implements AutoCloseable {
 
     // A retry never replays the actual trade.
     void enqueue(Sale sale) {
-        // Unlimited, untaxed paid trades already have their complete row. No file or SQL update.
-        if (sale.paid() && sale.record().shopStock() == null && sale.record().taxAmount().signum() == 0) {
+        // Paid trades without a stock update already have their complete row.
+        if (sale.paid() && sale.record().shopStock() == null) {
             notifications.add(sale.record());
             return;
         }
@@ -185,18 +185,25 @@ final class MarketWriter implements AutoCloseable {
     }
 
     private final ConcurrentLinkedQueue<Runnable> completions = new ConcurrentLinkedQueue<>();
+    private final Set<Request<?>> outstanding = ConcurrentHashMap.newKeySet();
+    private volatile boolean aborted;
+
+    static final class OutcomeUnknown extends IllegalStateException {
+        OutcomeUnknown() {
+            super("Market operation interrupted during shutdown. Verify the outcome before retrying.");
+        }
+    }
 
     // The same FIFO worker orders position retirement, reload reconciliation and listing changes.
     <T> void submit(java.util.function.Supplier<T> work, java.util.function.BiConsumer<T, RuntimeException> done) {
-        worker.execute(() -> {
-            try {
-                barrier();
-                T result = work.get();
-                completions.add(() -> done.accept(result, null));
-            } catch (RuntimeException failure) {
-                LOG.warn("Market worker operation failed", failure);
-                completions.add(() -> done.accept(null, failure));
-            }
+        // Accepted registry writes and delivery acknowledgments must drain even after
+        // new interactive work has been disabled.
+        this.<T>bounded(worker, null, request -> {
+            barrier();
+            request.run(work);
+        }).whenComplete((value, failure) -> {
+            if (failure != null) LOG.warn("Market worker operation failed", failure);
+            done.accept(value, failure == null ? null : (RuntimeException) failure);
         });
     }
 
@@ -258,34 +265,52 @@ final class MarketWriter implements AutoCloseable {
             }
         }
 
+        private boolean started;
+        private boolean published;
+
         void run(Supplier<T> work) {
             try {
-                check();
-                T value = work.get();
-                completions.add(() -> {
-                    slots.release();
-                    result.complete(value);
-                });
+                synchronized (this) {
+                    if (published || aborted) return;
+                    if (slots != null) check();
+                    started = true;
+                }
+                publish(work.get(), null);
             } catch (RuntimeException failure) {
                 fail(failure);
             }
         }
 
         void fail(RuntimeException failure) {
+            publish(null, failure);
+        }
+
+        // Publish once, even if JDBC returns after the server's shutdown deadline.
+        synchronized void publish(T value, RuntimeException error) {
+            if (published) return;
+            published = true;
             completions.add(() -> {
-                slots.release();
-                result.completeExceptionally(failure);
+                outstanding.remove(this);
+                if (slots != null) slots.release();
+                if (error == null) result.complete(value);
+                else result.completeExceptionally(error);
             });
+        }
+
+        synchronized void stop() {
+            if (!published) fail(started ? new OutcomeUnknown()
+                    : new RejectedExecutionException("Market stopped before execution"));
         }
     }
 
-    // Admission covers work, database I/O and undelivered completions.
-    private <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots,
-                                            java.util.function.Consumer<Request<T>> start) {
-        if (closing() || !slots.tryAcquire()) {
+    // Serialize admission with shutdown, never with SQL or game-thread callbacks.
+    private synchronized <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots,
+                                                        java.util.function.Consumer<Request<T>> start) {
+        if (closing() || (slots != null && !slots.tryAcquire())) {
             return CompletableFuture.failedFuture(new RejectedExecutionException("Market busy"));
         }
         var request = new Request<T>(slots);
+        outstanding.add(request);
         try {
             executor.execute(() -> {
                 try {
@@ -295,10 +320,16 @@ final class MarketWriter implements AutoCloseable {
                 }
             });
         } catch (RejectedExecutionException stopped) {
-            slots.release();
+            outstanding.remove(request);
+            if (slots != null) slots.release();
             request.result.completeExceptionally(stopped);
         }
         return request.result;
+    }
+
+    void stopped() {
+        // A driver may still finish after the deadline. Preserve the session for review.
+        if (!aborted) recovery.stopped();
     }
 
     boolean closing() {
@@ -332,7 +363,12 @@ final class MarketWriter implements AutoCloseable {
                     var row = sale.record();
                     boolean updated = mapper.completeSale(sale.id(), row.txnId(), row.taxAmount(), row.shopStock()) == 1;
                     if (!updated && !mapper.receiptMatches(sale.id(), row.txnId(), row.taxAmount(), row.shopStock())) {
-                        throw new IllegalStateException("Missing or mismatched paid sale " + sale.id());
+                        if (!restoredPayments.contains(sale.id()) || row.taxAmount().signum() <= 0
+                                || mapper.restoreLegacyTax(sale.id(), row.txnId(), row.taxAmount(), row.shopStock(),
+                                io.paradaux.treasury.utils.Idempotency.sha256("chestshop:tax:" + sale.id())) != 1) {
+                            throw new IllegalStateException("Missing or mismatched paid sale " + sale.id());
+                        }
+                        updated = true;
                     }
                     if (updated || !restoredPayments.contains(sale.id())) notifications.add(row);
                     restoredPayments.add(sale.id()); // also guard a retry after failed file removal
@@ -383,34 +419,54 @@ final class MarketWriter implements AutoCloseable {
 
     @Override
     public void close() {
-        worker.execute(() -> {
-            barrier();
-            retrySales = retryStock = 0;
-            do {
-                flush();
-            } while ((retrySales == 0 && !sales.isEmpty()) || (retryStock == 0 && !pending.isEmpty()));
-        });
-        previews.shutdown();
-        worker.shutdown();
-        // Release any waiting reservation while closing() prevents it from touching inventory.
+        close(10, TimeUnit.SECONDS);
+    }
+
+    void close(long timeout, TimeUnit unit) {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        synchronized (this) {
+            if (closing()) return;
+            worker.execute(() -> {
+                barrier();
+                retrySales = retryStock = 0;
+                while (!aborted) {
+                    flush();
+                    if ((retrySales != 0 || sales.isEmpty()) && (retryStock != 0 || pending.isEmpty())) break;
+                }
+            });
+            previews.shutdown();
+            worker.shutdown();
+        }
+        // Release waiting inventory handoffs. closing() prevents any new reservation.
         for (var task : completions) {
             if (task instanceof java.util.concurrent.FutureTask<?> && completions.remove(task)) task.run();
         }
+        boolean drained = false;
         try {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            if (!worker.awaitTermination(10, TimeUnit.SECONDS)) {
-                worker.shutdownNow();
-                LOG.warn("Market writer timed out. Pending sale files will replay on startup");
-            }
-            if (!previews.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
-                previews.shutdownNow();
+            if (await(worker, deadline)) {
+                transfers.shutdown();
+                drained = await(transfers, deadline) && await(previews, deadline);
             }
         } catch (InterruptedException interrupted) {
-            previews.shutdownNow();
-            worker.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            if (!drained) {
+                aborted = true;
+                LOG.warn("Market shutdown interrupted or timed out. Check unresolved payments and delivery journals.");
+            }
+            // Only the server thread removes outstanding requests. Freeze pending outcomes
+            // before interrupting JDBC so an ambiguous commit cannot look like a refusal.
+            outstanding.forEach(Request::stop);
+            if (!drained) {
+                worker.shutdownNow();
+                transfers.shutdownNow();
+                previews.shutdownNow();
+            }
+            dispatch();
         }
-        transfers.shutdown();
-        dispatch();
+    }
+
+    private static boolean await(ExecutorService executor, long deadline) throws InterruptedException {
+        return executor.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
     }
 }

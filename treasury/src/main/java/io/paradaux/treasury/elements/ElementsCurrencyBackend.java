@@ -278,27 +278,36 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
 
     @Override
     public Optional<Result> transferAtomic(UUID from, UUID to, BigInteger amount, Cause cause) {
-        return Optional.of(transferPlayers(from, to, amount, cause, false).result());
+        return Optional.of(transferPlayers(from, to, amount, cause, null).result());
     }
 
     @Override
     public java.util.concurrent.CompletionStage<Receipt> transferAsync(UUID from, UUID to, BigInteger amount, Cause cause) {
+        // Allocate before queueing so even a JDBC call still blocked at shutdown has a review key.
+        byte[] key = io.paradaux.treasury.utils.Idempotency.sha256("elements:transfer:" + UUID.randomUUID());
         return worker.transfer(from, to, () -> {
             // Government wallets can also fund onboarding. Fence all redirected
             // requests, including broken redirects, and use normal routing there.
             if (amount == null || amount.signum() <= 0 || !playerId(from) || !playerId(to)
                     || !mayDebit(from, cause) || accounts.findRedirectedAccount(from).isPresent()
                     || accounts.findRedirectedAccount(to).isPresent()) {
-                return MarketWriter.Payment.exclusive(() -> transferPlayers(from, to, amount, cause, true));
+                return MarketWriter.Payment.exclusive(() -> transferPlayers(from, to, amount, cause, key));
             }
             int sender = payments.personalWallet(from);
             int receiver = sender < 0 ? -1 : payments.personalWallet(to);
             return new MarketWriter.Payment<>(sender, receiver,
-                    () -> pay(from, sender, receiver, amount, true));
+                    () -> pay(from, sender, receiver, amount, key));
+        }).exceptionallyCompose(error -> {
+            if (error instanceof MarketWriter.OutcomeUnknown) {
+                String reference = java.util.HexFormat.of().formatHex(key);
+                log.error("Interrupted Elements transfer. Verify client_dedup_key {} before retrying", reference);
+                error = new UnknownTransfer(reference, error);
+            }
+            return java.util.concurrent.CompletableFuture.failedFuture(error);
         });
     }
 
-    private Receipt transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause, boolean async) {
+    private Receipt transferPlayers(UUID from, UUID to, BigInteger amount, Cause cause, byte[] key) {
         if (amount == null || amount.signum() <= 0) return new Receipt(Result.fail(Result.Reason.INVALID_AMOUNT, currency.of(0)), null);
         if (!playerId(from) || !playerId(to) || !mayDebit(from, cause)) {
             return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
@@ -306,17 +315,16 @@ public final class ElementsCurrencyBackend implements CurrencyBackend, CurrencyB
         int sender = resolveAccountId(from, true);
         if (sender < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         int receiver = resolveAccountId(to, true);
-        return pay(from, sender, receiver, amount, async);
+        return pay(from, sender, receiver, amount, key);
     }
 
-    private Receipt pay(UUID from, int sender, int receiver, BigInteger amount, boolean async) {
+    private Receipt pay(UUID from, int sender, int receiver, BigInteger amount, byte[] key) {
         if (sender < 0 || receiver < 0) return new Receipt(Result.fail(Result.Reason.ACCOUNT_MISSING, currency.of(amount)), null);
         if (sender == receiver) return new Receipt(Result.fail(Result.Reason.NOT_SUPPORTED, currency.of(amount)), null);
         var request = new TransferRequest(sender, receiver, ElementsIds.amount(amount), "Elements transfer",
-                from, null, "Elements", async ? io.paradaux.treasury.utils.Idempotency.sha256(
-                        "elements:transfer:" + UUID.randomUUID()) : null);
+                from, null, "Elements", key);
         try {
-            if (async) {
+            if (key != null) {
                 var balances = committedBalances(request);
                 var after = ElementsIds.cents(balances.sender());
                 return new Receipt(Result.ok(currency.of(amount), currency.of(after.add(amount)), currency.of(after)),

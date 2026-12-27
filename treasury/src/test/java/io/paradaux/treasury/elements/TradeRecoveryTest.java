@@ -23,7 +23,7 @@ class TradeRecoveryTest {
         original.restore();
         original.prepare(trade);
         for (boolean committed : new boolean[] {false, true}) {
-            when(mapper.settlementEvidence(eq(trade.id()), any())).thenReturn(committed ? 2 : 0);
+            when(mapper.settlementEvidence(eq(trade.id()), any(), any())).thenReturn(committed ? 2 : 0);
             var reopened = new TradeRecovery(dir, mapper);
             reopened.restore();
             assertThatThrownBy(() -> reopened.check(trade.customer(), "elsewhere")).isInstanceOf(IllegalStateException.class);
@@ -31,7 +31,7 @@ class TradeRecoveryTest {
             reopened.check(UUID.randomUUID(), "elsewhere");
             assertThat(dir.resolve(trade.id() + ".json")).exists();
         }
-        verify(mapper, times(2)).settlementEvidence(eq(trade.id()), any());
+        verify(mapper, times(2)).settlementEvidence(eq(trade.id()), any(), any());
         verifyNoMoreInteractions(mapper);
         original.delivered(trade.id());
         try (var files = Files.list(dir)) {
@@ -57,7 +57,7 @@ class TradeRecoveryTest {
         live.restore();
         live.prepare(trade);
         assertThat(live.review(id, "unpaid", operator)).contains("No reviewable");
-        when(mapper.settlementEvidence(eq(id), any())).thenReturn(2, 2, 1, 0);
+        when(mapper.settlementEvidence(eq(id), any(), any())).thenReturn(2, 2, 1, 0);
         var reopened = new TradeRecovery(dir, mapper);
         reopened.restore();
         assertThat(reopened.list(1)).contains(id.toString());

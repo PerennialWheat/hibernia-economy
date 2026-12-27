@@ -35,9 +35,9 @@ public interface ChestShopMarketMapper {
     void insertSale(Map<String, Object> p);
 
     @Update("""
-            UPDATE chestshop_sale SET tax_amount = #{tax}, shop_stock = #{stock,jdbcType=INTEGER}
-            WHERE elements_trade_id = #{trade} AND txn_id = #{txn}
-              AND NOT (tax_amount = #{tax} AND shop_stock <=> #{stock,jdbcType=INTEGER})
+            UPDATE chestshop_sale SET shop_stock = #{stock,jdbcType=INTEGER}
+            WHERE elements_trade_id = #{trade} AND txn_id = #{txn} AND tax_amount = #{tax}
+              AND NOT (shop_stock <=> #{stock,jdbcType=INTEGER})
             """)
     int completeSale(@Param("trade") UUID trade, @Param("txn") long txn,
                      @Param("tax") java.math.BigDecimal tax, @Param("stock") Integer stock);
@@ -52,12 +52,38 @@ public interface ChestShopMarketMapper {
     @org.apache.ibatis.annotations.Select("SELECT EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id})")
     boolean saleRecorded(@Param("id") UUID id);
 
-    // A consistent snapshot could miss an in-flight commit from a previous server process.
-    @org.apache.ibatis.annotations.Select("""
-            SELECT EXISTS(SELECT 1 FROM ledger_txns WHERE client_dedup_key = #{key} LOCK IN SHARE MODE)
-                 + EXISTS(SELECT 1 FROM chestshop_sale WHERE elements_trade_id = #{id} LOCK IN SHARE MODE)
+    // Pre-7C journals could carry a tax that had committed after the sale. Only
+    // restore missing metadata if the corresponding ledger credit proves the amount.
+    @Update("""
+            UPDATE chestshop_sale s
+              JOIN ledger_txns t ON t.client_dedup_key = #{taxKey}
+              JOIN ledger_postings credit ON credit.txn_id = t.txn_id AND credit.amount = #{tax}
+            SET s.tax_amount = credit.amount, s.shop_stock = #{stock,jdbcType=INTEGER}
+            WHERE s.elements_trade_id = #{trade} AND s.txn_id = #{txn}
+              AND s.tax_amount = 0 AND credit.amount > 0
             """)
-    int settlementEvidence(@Param("id") UUID id, @Param("key") byte[] key);
+    int restoreLegacyTax(@Param("trade") UUID trade, @Param("txn") long txn,
+                         @Param("tax") java.math.BigDecimal tax, @Param("stock") Integer stock,
+                         @Param("taxKey") byte[] taxKey);
+
+    // A locking read waits for an in-flight commit. Two unrelated rows do not
+    // establish payment, and a lone tax posting is never proof of an unpaid trade.
+    @org.apache.ibatis.annotations.Select("""
+            SELECT CASE
+              WHEN p.txn_id IS NULL AND s.elements_trade_id IS NULL AND t.txn_id IS NULL THEN 0
+              WHEN p.txn_id = s.txn_id AND seller.amount = s.total_price
+                AND ((t.txn_id IS NULL AND s.tax_amount = 0)
+                     OR (s.tax_amount > 0 AND debit.amount = -s.tax_amount)) THEN 2
+              ELSE 1 END
+            FROM (SELECT 1 AS anchor) a
+            LEFT JOIN ledger_txns p ON p.client_dedup_key = #{key}
+            LEFT JOIN chestshop_sale s ON s.elements_trade_id = #{id}
+            LEFT JOIN ledger_postings seller ON seller.txn_id = p.txn_id AND seller.amount > 0
+            LEFT JOIN ledger_txns t ON t.client_dedup_key = #{taxKey}
+            LEFT JOIN ledger_postings debit ON debit.txn_id = t.txn_id AND debit.account_id = seller.account_id
+            LOCK IN SHARE MODE
+            """)
+    int settlementEvidence(@Param("id") UUID id, @Param("key") byte[] key, @Param("taxKey") byte[] taxKey);
 
     record StockWrite(UUID token, Integer stock, Integer capacity) {}
 

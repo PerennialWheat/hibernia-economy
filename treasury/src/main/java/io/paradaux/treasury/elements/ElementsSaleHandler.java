@@ -13,7 +13,7 @@ import io.paradaux.treasury.internal.model.config.ElementsConfiguration;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.model.economy.TransferRequest;
-import io.paradaux.treasury.model.tax.TaxResult;
+import io.paradaux.treasury.model.tax.TaxCollection;
 import io.paradaux.treasury.services.GroupResolver;
 import io.paradaux.treasury.utils.Idempotency;
 import net.minecraft.network.chat.Component;
@@ -288,7 +288,14 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
                 sale.server() && sale.customerBought());
         var handoff = new Handoff(intent, () -> (!quote.server() || !serverShopAccounts.changes().blocked(quote.shopId()))
                 && reserve.getAsBoolean());
-        return displayWorker.submitAsync(() -> settle(quote, handoff));
+        return displayWorker.submitAsync(() -> settle(quote, handoff)).thenApply(result -> {
+            if (result.success() && displayWorker.closing()) {
+                // World saving may have begun. Leave the durable intent for reconciliation.
+                receipts.remove(sale.tradeId());
+                throw new IllegalStateException("Review paid delivery after shutdown " + sale.tradeId());
+            }
+            return result;
+        });
     }
 
     @Override
@@ -360,13 +367,15 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
 
         String description = memo(sale, account, assignedGovernmentShop);
         boolean receiverIsAdmin = customerBought && server && !assignedGovernmentShop && !serverEconomyConfigured();
-        long txnId;
+        ShopPayments.Settlement settlement;
         ChestShopSaleRecord record;
         try {
             byte[] dedup = Idempotency.sha256("chestshop:settle:" + sale.tradeId());
             record = withOwner(sale.base(), server && !assignedGovernmentShop ? null : account);
-            txnId = payments.payReserved(sale.tradeId(), new TransferRequest(sender, receiver, amount, description,
-                    senderInitiator, null, "ChestShop", dedup), record, reserve);
+            TaxCollection tax = receiverIsAdmin || receiver <= 0 ? null
+                    : salesTax(receiver, receiverInitiator, amount, server, assignedGovernmentShop, sale, description);
+            settlement = payments.payReserved(sale.tradeId(), new TransferRequest(sender, receiver, amount, description,
+                    senderInitiator, null, "ChestShop", dedup), record, tax, reserve);
         } catch (RuntimeException ex) {
             if (reserve instanceof Handoff handoff && handoff.started) throw ex;
             if (reserve instanceof Handoff handoff && handoff.declined) {
@@ -376,30 +385,18 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
             return ShopSaleSettlement.fail(Component.literal("Payment failed."));
         }
 
-        BigDecimal taxCharged = BigDecimal.ZERO;
-        // An admin BUY shop (customer pays, no server economy account) is a money sink: no tax.
-        // An admin SELL shop pays the customer, so the customer is the taxed seller (server rate).
-        if (txnId > 0 && !receiverIsAdmin && receiver > 0) {
-            // A post-commit failure must never make Elements reverse the inventory transfer.
-            try {
-                taxCharged = collectSalesTax(receiver, receiverInitiator, amount, server, assignedGovernmentShop, sale, description);
-            } catch (RuntimeException failure) {
-                log.warn("Sales tax failed after committed shop transaction {}", txnId, failure);
-            }
+        // A notification failure must never reverse committed inventory or money.
+        long txnId = settlement.transaction();
+        receipts.put(sale.tradeId(), new Payment(txnId, record, settlement.tax()));
+        try {
+            settlement.afterCommit().run();
+        } catch (RuntimeException failure) {
+            log.warn("Could not report committed shop tax for transaction {}", txnId, failure);
         }
-        // A disconnect can interrupt delivery before the post event supplies final stock.
-        if (taxCharged.signum() > 0 && reserve instanceof Handoff) {
-            try {
-                payments.recordTax(sale.tradeId(), txnId, taxCharged);
-            } catch (RuntimeException failure) {
-                log.warn("Receipt will retry tax metadata for transaction {}", txnId, failure);
-            }
-        }
-        receipts.put(sale.tradeId(), new Payment(txnId, record));
-        return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(taxCharged)), Long.toString(txnId));
+        return ShopSaleSettlement.ok(currency.of(ElementsIds.cents(settlement.tax())), Long.toString(txnId));
     }
 
-    record Payment(long transaction, ChestShopSaleRecord sale) {}
+    record Payment(long transaction, ChestShopSaleRecord sale, BigDecimal tax) {}
 
     private final java.util.Map<UUID, Payment> receipts = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
@@ -407,23 +404,23 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
         return receipts.remove(tradeId);
     }
 
-    private BigDecimal collectSalesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,
+    private TaxCollection salesTax(int receiverAccount, UUID receiverInitiator, BigDecimal amount,
                                        boolean serverShop, boolean assignedGovernmentShop,
                                        Quote sale, String memo) {
         // A per-shop government account behaves like a G: sign shop (normal tax rate); the shared
         // server-economy/SYSTEM admin shop uses the server tax rate.
         double pct = (serverShop && !assignedGovernmentShop) ? config.getServerTaxAmount() : config.getTaxAmount();
-        if (pct <= 0 || receiverAccount == taxApi.getDefaultTaxAccountId()) return BigDecimal.ZERO;
-        if (sale.taxExempt()) return BigDecimal.ZERO;
+        if (pct <= 0 || sale.taxExempt()) return null;
         BigDecimal rate = BigDecimal.valueOf(pct).divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
-        if (rate.signum() <= 0) return BigDecimal.ZERO;
+        BigDecimal tax = TaxApi.computeTax(amount, rate);
+        if (tax.compareTo(io.paradaux.treasury.internal.utils.Money.MINIMUM_AMOUNT) < 0) return null;
+        int destination = taxApi.getDefaultTaxAccountId();
+        if (receiverAccount == destination) return null;
         byte[] dedup = Idempotency.sha256("chestshop:tax:" + sale.tradeId());
         String description = "ChestShop sales tax ("
                 + rate.movePointRight(2).stripTrailingZeros().toPlainString() + "% of " + amount + ") \u2014 " + memo;
-        TaxResult result = taxApi.collectRateTax(receiverAccount, amount, rate, "chestshop-sales-tax",
+        return TaxCollection.toAccount(receiverAccount, destination, tax, "chestshop-sales-tax",
                 description, receiverInitiator, "ChestShop", dedup);
-        if (result instanceof TaxResult.Collected collected) return collected.amountCharged();
-        return BigDecimal.ZERO;
     }
 
     private String memo(Quote sale, Account account, boolean assignedGovernmentShop) {

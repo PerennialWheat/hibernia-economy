@@ -69,6 +69,25 @@ class TaxApiImplTest {
                 TestConfigs.taxCyclesAllDisabled());
     }
 
+    @Test
+    void shopTaxRecordsSalesClassificationButDefersReportingUntilCommit() {
+        var taxed = new TaxApiImpl(
+                ledger, accounts, TestConfigs.government(), TestConfigs.taxCyclesAllDisabled(),
+                SourceIncomeTaxConfiguration.forTesting(false, BigDecimal.ZERO, "DCGovernment", Map.of()),
+                registry, notifier, TaxApiImpl.RECORD_TAX_FLAG::equals);
+        var amount = new BigDecimal("0.50");
+        var tax = TaxCollection.toAccount(
+                5, 6, amount, "chestshop-sales-tax", "shop", SYSTEM, "ChestShop", new byte[32]);
+        when(ledger.transferTaxChecked(any(), org.mockito.ArgumentMatchers.eq("sales"),
+                org.mockito.ArgumentMatchers.isNull())).thenReturn(created(900L));
+
+        var notice = taxed.stageShopTax(tax);
+        verifyNoInteractions(registry, notifier);
+        notice.run();
+        verify(registry).recordCollected(6, "chestshop-sales-tax", amount);
+        verify(notifier).notifyTaxCollected(5, "chestshop-sales-tax", amount);
+    }
+
     private static Account account(int id) {
         Account a = Account.builder().accountId(id).build();
         return a;

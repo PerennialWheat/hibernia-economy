@@ -104,7 +104,8 @@ final class TradeRecovery {
     }
 
     private String status(UUID id) {
-        return switch (mapper.settlementEvidence(id, Idempotency.sha256("chestshop:settle:" + id))) {
+        return switch (mapper.settlementEvidence(id, Idempotency.sha256("chestshop:settle:" + id),
+                Idempotency.sha256("chestshop:tax:" + id))) {
             case 0 -> "unpaid";
             case 2 -> "paid";
             default -> "inconsistent";

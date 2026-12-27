@@ -91,19 +91,7 @@ public class TaxApiImpl implements TaxApi {
 
         LedgerService.TransferResult transfer;
         try {
-            TransferRequest request = new TransferRequest(
-                    collection.sourceAccountId(),
-                    destinationId,
-                    amount,
-                    collection.description(),
-                    collection.initiator(),
-                    null,
-                    collection.pluginSystem(),
-                    collection.dedupKey());
-            String taxKind = flags.isEnabled(RECORD_TAX_FLAG) ? taxKindOf(collection) : null;
-            transfer = taxKind != null
-                    ? ledgerService.transferTaxChecked(request, taxKind, collection.bracketKey())
-                    : ledgerService.transferChecked(request);
+            transfer = postTax(collection, destinationId);
         } catch (Exception e) {
             log.warn(
                     "Tax collection failed: type={} src={} amount={} reason={}",
@@ -126,6 +114,37 @@ public class TaxApiImpl implements TaxApi {
             log.debug("Tax collection deduplicated onto existing txn={}", txnId);
             return result;
         }
+        reportTax(collection, destinationId, txnId);
+        return result;
+    }
+
+    /** Elements calls this inside the sale transaction. Run the returned notice only after commit. */
+    public Runnable stageShopTax(TaxCollection collection) {
+        int destination = java.util.Objects.requireNonNull(collection.destinationAccountId());
+        var transfer = postTax(collection, destination);
+        if (!transfer.created()) throw new IllegalStateException("Shop tax already posted");
+        return () -> reportTax(collection, destination, transfer.txnId());
+    }
+
+    private LedgerService.TransferResult postTax(TaxCollection collection, int destinationId) {
+        BigDecimal amount = collection.amount();
+        TransferRequest request = new TransferRequest(
+                collection.sourceAccountId(),
+                destinationId,
+                amount,
+                collection.description(),
+                collection.initiator(),
+                null,
+                collection.pluginSystem(),
+                collection.dedupKey());
+        String taxKind = flags.isEnabled(RECORD_TAX_FLAG) ? taxKindOf(collection) : null;
+        return taxKind != null
+                ? ledgerService.transferTaxChecked(request, taxKind, collection.bracketKey())
+                : ledgerService.transferChecked(request);
+    }
+
+    private void reportTax(TaxCollection collection, int destinationId, long txnId) {
+        BigDecimal amount = collection.amount();
         try {
             cycleRegistry.recordCollected(destinationId, collection.taxType(), amount);
         } catch (RuntimeException e) {
@@ -143,7 +162,6 @@ public class TaxApiImpl implements TaxApi {
                 collection.sourceAccountId(),
                 destinationId,
                 txnId);
-        return result;
     }
 
     @Override
