@@ -176,6 +176,19 @@ files cannot authorize a sweep. Deploy Elements Economy and Vault together with 
 
 ### Queue limits and SQL regression testing
 
+Firm chat reserves a private message before doing any database work. A single
+reader processes messages in order with room for 64 waiting messages. A full
+queue or failed membership lookup rejects the send privately. Delivery requires
+the same channel selection and a current roster entry or proprietor match.
+Spies must still be watching the firm and hold permission at delivery. A channel
+change or disconnect can discard a pending message. This queue is separate
+from the financial workers.
+
+Realty resolves group account names on its database pool. For redraws the
+game thread applies WorldGuard changes and blocks captures of that region
+until removal of the previous preview finishes. If deletion fails, check the
+warning in the server log and recapture the preview.
+
 Use the bundled Treasury commands. Keep the Elements overlap guard enabled.
 Elements providers may opt into authoritative async balances separately from
 display previews. Previews run on a single independent reader. The market

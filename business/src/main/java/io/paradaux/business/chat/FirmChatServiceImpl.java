@@ -4,6 +4,7 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.business.Business;
 import io.paradaux.business.internal.model.Firm;
+import io.paradaux.business.mappers.FirmStaffMapper;
 import io.paradaux.business.platform.BusinessPermissions;
 import io.paradaux.business.services.FirmService;
 import io.paradaux.business.services.FirmStaffService;
@@ -25,7 +26,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.logging.Level;
@@ -35,7 +41,7 @@ import java.util.logging.Logger;
  * NeoForge firm chat: intercepts {@link ServerChatEvent} for players with an
  * active firm selection and delivers the message to the firm's tuned-in online
  * members and chat spies. Membership and spy entitlements are re-validated with
- * the same TTL/withdrawal rules as the Paper implementation.
+ * fresh membership reads and delivery-time spy permission checks.
  */
 @Singleton
 public class FirmChatServiceImpl implements FirmChatService {
@@ -46,6 +52,8 @@ public class FirmChatServiceImpl implements FirmChatService {
 
     private final FirmService firms;
     private final FirmStaffService staff;
+    private final FirmStaffMapper roster;
+    private final ExecutorService messages;
     private final Logger log;
     private final LongSupplier clock;
     private final Predicate<UUID> spyPermitted;
@@ -57,14 +65,18 @@ public class FirmChatServiceImpl implements FirmChatService {
     private volatile boolean registered;
 
     @Inject
-    public FirmChatServiceImpl(FirmService firms, FirmStaffService staff, Business plugin, MainThreadAccess mainThread) {
+    public FirmChatServiceImpl(FirmService firms, FirmStaffService staff, Business plugin,
+            MainThreadAccess mainThread, FirmStaffMapper roster) {
         this(
                 firms,
                 staff,
                 plugin.logger(),
                 System::currentTimeMillis,
                 uuid -> mainThread.read(() -> holdsSpyPermission(uuid)),
-                mainThread);
+                mainThread,
+                roster,
+                new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(64),
+                        Thread.ofPlatform().daemon().name("business-firm-chat").factory()));
     }
 
     FirmChatServiceImpl(
@@ -73,7 +85,11 @@ public class FirmChatServiceImpl implements FirmChatService {
             Logger log,
             LongSupplier clock,
             Predicate<UUID> spyPermitted,
-            MainThreadAccess mainThread) {
+            MainThreadAccess mainThread,
+            FirmStaffMapper roster,
+            ExecutorService messages) {
+        this.roster = roster;
+        this.messages = messages;
         this.firms = firms;
         this.staff = staff;
         this.log = log;
@@ -99,6 +115,10 @@ public class FirmChatServiceImpl implements FirmChatService {
 
     @Override
     public void shutdown() {
+        activeFirm.clear();
+        globalSpies.clear();
+        firmSpies.clear();
+        messages.shutdownNow();
         if (registered) {
             NeoForge.EVENT_BUS.unregister(this);
             registered = false;
@@ -114,30 +134,77 @@ public class FirmChatServiceImpl implements FirmChatService {
     public void onChat(ServerChatEvent event) {
         ServerPlayer sender = event.getPlayer();
         UUID senderUuid = sender.getUUID();
-        // A selected channel owns the message even when membership cannot be verified.
-        if (!activeFirm.containsKey(senderUuid)) return;
+        Selection channel = activeFirm.get(senderUuid);
+        if (channel == null) return;
+        // Claim the event before queuing. A failed or rejected lookup must never fall through to public chat.
         event.setCanceled(true);
-        Integer firmId = activeFirm(senderUuid).orElse(null);
-        if (firmId == null) {
-            sender.sendSystemMessage(Component.literal(activeFirm.containsKey(senderUuid)
-                    ? "Firm message not sent. Could not verify your membership."
-                    : "Firm message not sent. You left firm chat because you are no longer a member."));
+        Component body = event.getMessage().copy();
+        Map<UUID, Selection> listeners = new LinkedHashMap<>();
+        activeFirm.forEach((id, selection) -> {
+            if (selection.firmId() == channel.firmId()) listeners.put(id, selection);
+        });
+        Set<UUID> spies = new LinkedHashSet<>(globalSpies);
+        firmSpies.forEach((id, watched) -> {
+            if (watched.contains(channel.firmId())) spies.add(id);
+        });
+        try {
+            messages.execute(() -> {
+                if (activeFirm.get(senderUuid) != channel) return;
+                Audience audience;
+                try {
+                    audience = audience(channel.firmId());
+                } catch (RuntimeException failure) {
+                    log.log(Level.WARNING, "Could not verify firm chat membership", failure);
+                    mainThread.execute(() -> {
+                        if (activeFirm.get(senderUuid) == channel) sender.sendSystemMessage(Component.literal(
+                                "Firm message not sent. Could not verify your membership."));
+                    });
+                    return;
+                }
+                mainThread.execute(() -> deliver(sender, senderUuid, channel, listeners, spies, audience, body));
+            });
+        } catch (RejectedExecutionException busy) {
+            sender.sendSystemMessage(Component.literal("Firm chat is busy. Message not sent."));
+        }
+    }
+
+    private record Audience(String name, Set<UUID> members) {}
+
+    // One active firm and one roster read, regardless of the number of online recipients.
+    private Audience audience(int firmId) {
+        Firm firm = firms.getFirmById(firmId);
+        if (firm == null || Boolean.TRUE.equals(firm.getArchived())) return new Audience("", Set.of());
+        Set<UUID> members = new LinkedHashSet<>();
+        members.add(UUID.fromString(firm.getProprietorUuid()));
+        for (var employee : roster.listCurrentEmployeesByFirm(firmId)) {
+            members.add(UUID.fromString(employee.getPlayerUuid()));
+        }
+        return new Audience(firm.getDisplayName(), members);
+    }
+
+    private void deliver(ServerPlayer sender, UUID senderId, Selection channel, Map<UUID, Selection> listeners,
+            Set<UUID> spies, Audience audience, Component body) {
+        // Identity matters: leaving and rejoining the same firm starts a different selection.
+        if (activeFirm.get(senderId) != channel || sender.isRemoved()) return;
+        if (!audience.members().contains(senderId)) {
+            activeFirm.remove(senderId, channel);
+            sender.sendSystemMessage(Component.literal(
+                    "Firm message not sent. You left firm chat because you are no longer a member."));
             return;
         }
-        Component body = event.getMessage();
-        List<ServerPlayer> recipients = recipients(senderUuid);
-        String firmName = firmName(firmId);
-        for (ServerPlayer recipient : recipients) {
-            boolean participant = firmId.equals(activeFirm(recipient.getUUID()).orElse(null));
-            String line = participant
-                    ? "[Firm] " + sender.getGameProfile().getName() + ": "
-                    : "[Firm Spy] " + (firmName == null ? "?" : firmName) + " "
-                            + sender.getGameProfile().getName() + ": ";
-            recipient.sendSystemMessage(Component.literal(line).append(body));
-        }
-        if (recipients.stream().noneMatch(r -> r.getUUID().equals(senderUuid))) {
-            sender.sendSystemMessage(Component.literal(
-                    "[Firm] " + sender.getGameProfile().getName() + ": ").append(body));
+        Map<UUID, ServerPlayer> recipients = new LinkedHashMap<>();
+        recipients.put(senderId, sender);
+        listeners.forEach((id, selection) -> {
+            if (activeFirm.get(id) == selection && audience.members().contains(id)) addOnline(recipients, id);
+        });
+        Component message = Component.literal("[Firm] " + sender.getGameProfile().getName() + ": ").append(body);
+        for (ServerPlayer recipient : recipients.values()) recipient.sendSystemMessage(message);
+        for (UUID spy : spies) {
+            if (recipients.containsKey(spy) || !isSpyingOn(spy, channel.firmId())) continue;
+            addOnline(recipients, spy);
+            ServerPlayer observer = recipients.get(spy);
+            if (observer != null) observer.sendSystemMessage(Component.literal(
+                    "[Firm Spy] " + audience.name() + " " + sender.getGameProfile().getName() + ": ").append(body));
         }
     }
 

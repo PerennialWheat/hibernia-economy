@@ -73,16 +73,24 @@ Used both Fabric MCP clients on a disposable loopback NeoForge 21.1.268 world wi
 - [x] Admin conversion and demotion invalidated open item editors. Revoking operator status during price entry preserved the $10 price.
 - [x] Used a barrel tagged as a stock vault in the test world. Reassigning the shop detached the old vault. Nine emeralds remained in the vault and twelve in the shop across chunk unload, return and restart. Repeat with native Create storage in 6F.
 
+## 7E · Game-thread SQL and performance
+
+- [x] Realty f76905b6 moved the three traced checkouts (two group account lookups and one schematic deletion) to the existing database pool. Group list also resolves names there. Administrative and subregion redraws share the capture guard and game-thread completion path.
+- [x] Moved the eleven traced firm chat checkouts off the server thread. A bounded FIFO worker reads the active firm and roster once per message. Recheck the selected channel and spy permissions on delivery. The synchronous compatibility methods remain available to callers.
+- [x] Business build and release assembly passed with 801 tests. Realty NeoForge build passed 49 tests. The SQL checker passed both Node tests. Both Fabric MCP clients joined a disposable NeoForge 21.1.268 world using MariaDB 11.7. The marked trace passed with zero server-thread checkouts. This covers the exercised paths only.
+- [x] Verified ordered bidirectional employee chat, bystander exclusion, explicit exit, failed lookup, proprietor and employee revocation, spy withdrawal during a blocked lookup and leaving and rejoining before delivery. Group map, unchanged map, remap and list displayed the expected accounts.
+- [x] Held the schematic table for six seconds during an administrative polygon redraw. Observed the blocked DELETE, refused forced capture, continued chat, removal of the 79-byte preview and successful 83-byte recapture. During a five-second firm table lock spy permission was withdrawn before delivery. Tick query samples of 100 ticks averaged 1.5 ms and 1.3 ms respectively. These are short two-client checks. No deployment.
+
 ## Live verification still open
+
+- [ ] Separate upstream issue observed during 7E cleanup. Deleting a registered region with a stored preview left an orphan RealtySchematic row. Realty main 56098ab5 has the same V17 schema without a foreign key and the same region deletion code. Review retention and concurrent capture behavior before changing deletion semantics. No historical data cleanup was performed.
 
 - [ ] Interrupt the balance read after buy, rent and extension reservation. Confirm prior title, dates, offers, history and ledger. If rollback itself fails, inspect the underlying exception and reconcile manually.
 - [ ] Compare live and sweep completion for personal, group and account buyers. Confirm WorldGuard, rent destinations and occupied versus vacant children after sync and restart. A failed persistent access cleanup is logged for manual repair. Verify stored grants before resyncing.
 
 - [ ] 7C live follow-up with 6F. Interrupt a taxed purchase at commit and during shutdown. Verify the ledger, sale, inventory saves and journal after restart. Review ambiguous outcomes manually before retrying. Older trades with no tax posting or receipt still require inspection.
 
-
 ## Deferred
 
-- [ ] 7E game-thread SQL and performance. The first marked window failed with three checkouts, two in group mapping account display and one in redraw schematic deletion. Eleven more outside that window came from firm chat (six recipient reads, two firm names, three membership checks including failure injection). The post-restart window covering title transfer, buybacks and default deletion passed. Preserve chat privacy and capture ordering when moving these reads and writes.
 - [ ] 6F remains separate. Investigate AE2 persistence, automation during settlement, two-client purchases alongside transfers, concurrent redirects and business accounts, chunk-load spikes and interrupted database soak tests with restarts. Keep two workers.
 - [ ] 7F full regression
