@@ -69,6 +69,20 @@ and remove superseded jars. Realty and both Elements mods version independently.
 
 ## Reviewing an upstream merge
 
+Start with `python -B ops/port-check.py` in the economy root. It reads local Git refs
+without fetching. Check for stale mirrors, unexpected branches, dirty files and mismatched
+submodule or CI pins before choosing a baseline. Pending counts use `upstream/main`.
+Add `--docs` to check simple relative Markdown links in working files, including untracked
+guides. This skips anchors, website routes and external links. Run the Explorer docs tests
+for navigation and visibility.
+
+The source checks compare committed HEAD with its upstream merge base. They flag missing
+literal command, route and permission annotations by Java file in Treasury, Business and
+TreasuryAPI, and edits to just one of two matching Elements Java paths. They cannot prove
+registration, permission binding, Brigadier behavior or version equivalence. A missing
+checkout or failed scan returns nonzero, as do missing local link targets. Review hints
+are advisory. Run `python -B ops/test_port_tools.py` to test the tools in temporary repositories.
+
 Fetch each original repository separately. Before merging, run these from the economy root,
 using the actual incoming ref for each repository.
 
@@ -80,9 +94,14 @@ python ops/review-upstream.py ../Elements-Economy upstream/main
 python ops/review-upstream.py ../Elements-Vault upstream/main
 ```
 
-The report compares the merge base to the incoming revision. For a retrospective report
-supply `--base PREVIOUS_UPSTREAM_SHA`. Categories are review hints. Inspect each diff,
-including deleted files and resources. A conflict-free merge cannot establish gameplay parity.
+For a completed merge, run `python ops/review-upstream.py . --merge ba1c3887 --summary`
+with the actual merge SHA (fork first parent, upstream second). This compares against the
+fork **before** the merge and ignores later edits. The summary singles out incoming paths
+where the result kept the first parent, including a unique byte-identical relocation when
+available. Omit `--summary` to see every path. Inspect partial edits separately. The older
+`UPSTREAM --base PREVIOUS_UPSTREAM_SHA` form looks for that exact second parent on the
+current first-parent history and falls back to current differences if unmatched.
+A conflict-free merge cannot establish gameplay parity.
 
 1. Keep platform-independent changes in their original modules. Resolve Java 21 compatibility,
    database resource loading and NeoForge dependency differences there with small patches.

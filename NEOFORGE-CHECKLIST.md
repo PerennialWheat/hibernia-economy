@@ -201,6 +201,12 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Refresh the five repository guides, public and staff Explorer documentation and [port map](wiki/neoforge.md). Preserve historical Paper procedures and release evidence.
 - [x] Check Explorer Markdown rendering, internal links, admin visibility and navigation. Keep the player auction guide separate from the staff recovery procedure.
 
+### Follow-up from the documentation and tooling review
+
+- [x] Check the five pinned checkouts and review merge `ba1c3887`. Incoming V73–V77 are byte-identical at V76–V80. The retained ChestShop configuration page covers Elements here.
+- [ ] Test a buy and a bid at and after `ends` with the menu already open. `Listing.active()` checks status only and `AhTrade.buy/bid` rely on it. Reject late actions at admission in both Elements source trees while allowing already accepted payments to finish. Keep expired listings eligible for settlement.
+- [ ] Measure simultaneous escrow expirations. `Auctions.onTick` scans every 20 ticks and `AuctionPayments.close` takes the global lock for an escrow winner. At most one such close starts per scan. Measure time to last close, cleanup starvation and checkpoint cost before changing scheduling. Preserve the single pending journal and recovery guarantees.
+
 ### Before deployment
 
 - [ ] Reconcile the target backup. Local historical shop transactions 9, 11, 13 and 14 lack sale rows. Preserve the $1.10 tax reporting discrepancy for investigation. No backfill.
