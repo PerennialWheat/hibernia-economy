@@ -152,7 +152,7 @@ public class FirmChatServiceImpl implements FirmChatService {
                 if (activeFirm.get(senderUuid) != channel) return;
                 Audience audience;
                 try {
-                    audience = audience(channel.firmId());
+                    audience = audience(channel.firmId(), listeners.keySet());
                 } catch (RuntimeException failure) {
                     log.log(Level.WARNING, "Could not verify firm chat membership", failure);
                     mainThread.execute(() -> {
@@ -171,13 +171,14 @@ public class FirmChatServiceImpl implements FirmChatService {
     private record Audience(String name, Set<UUID> members) {}
 
     // One active firm and one roster read, regardless of the number of online recipients.
-    private Audience audience(int firmId) {
+    private Audience audience(int firmId, Set<UUID> listeners) {
         Firm firm = firms.getFirmById(firmId);
         if (firm == null || Boolean.TRUE.equals(firm.getArchived())) return new Audience("", Set.of());
         Set<UUID> members = new LinkedHashSet<>();
         members.add(UUID.fromString(firm.getProprietorUuid()));
-        for (var employee : roster.listCurrentEmployeesByFirm(firmId)) {
-            members.add(UUID.fromString(employee.getPlayerUuid()));
+        List<String> candidates = listeners.stream().filter(id -> !members.contains(id)).map(UUID::toString).toList();
+        if (!candidates.isEmpty()) {
+            roster.currentEmployeeIds(firmId, candidates).forEach(id -> members.add(UUID.fromString(id)));
         }
         return new Audience(firm.getDisplayName(), members);
     }

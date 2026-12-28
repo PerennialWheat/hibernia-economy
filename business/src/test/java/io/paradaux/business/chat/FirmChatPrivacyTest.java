@@ -75,6 +75,22 @@ class FirmChatPrivacyTest implements io.paradaux.business.MinecraftTest {
         assertTrue(chat.activeFirm(id).isEmpty());
     }
 
+    @Test void removedEmployeeIsRecheckedBeforeDelivery() {
+        var message = event();
+        var firm = mock(Firm.class);
+        when(firm.getFirmId()).thenReturn(9);
+        when(firm.getProprietorUuid()).thenReturn(UUID.randomUUID().toString());
+        when(firms.listOwnedOrMemberFirms(id)).thenReturn(List.of(firm));
+        when(firms.getFirmById(9)).thenReturn(firm);
+        chat.enterChat(player, 9);
+        chat.onChat(message);
+        verify(message).setCanceled(true);
+        reads.remove().run();
+        verify(roster).currentEmployeeIds(9, List.of(id.toString()));
+        deliveries.remove().run();
+        assertTrue(chat.activeFirm(id).isEmpty());
+    }
+
     @Test void leavingAndRejoiningInvalidatesPendingDelivery() {
         var message = event();
         var firm = mock(Firm.class);
@@ -85,7 +101,7 @@ class FirmChatPrivacyTest implements io.paradaux.business.MinecraftTest {
         chat.enterChat(player, 9);
         chat.onChat(message);
         reads.remove().run();
-        verify(roster).listCurrentEmployeesByFirm(9);
+        verifyNoInteractions(roster);
         chat.leaveChat(player);
         chat.enterChat(player, 9);
         deliveries.remove().run();

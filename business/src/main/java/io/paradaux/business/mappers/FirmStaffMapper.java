@@ -79,6 +79,20 @@ public interface FirmStaffMapper {
             """)
     int endAllCurrentEmployment(@Param("firmId") int firmId, @Param("actorUuid") String actorUuid);
 
+    /** Check only the selected chat listeners, using the same current-role rules as the roster. */
+    @Select("""
+            <script>
+            SELECT bin_to_uuid(e.player_uuid_bin)
+              FROM firm_employee e
+              JOIN firm_role r ON e.role_id = r.role_id AND r.firm_id = e.firm_id AND r.deleted_at IS NULL
+             WHERE e.firm_id = #{firmId}
+               AND e.is_current = 1
+               AND e.player_uuid_bin IN
+               <foreach item='id' collection='ids' open='(' separator=',' close=')'>uuid_to_bin(#{id})</foreach>
+            </script>
+            """)
+    List<String> currentEmployeeIds(@Param("firmId") int firmId, @Param("ids") List<String> ids);
+
     @Select("""
             SELECT e.firm_id                                AS firmId,
                    bin_to_uuid(e.player_uuid_bin)           AS playerUuid,

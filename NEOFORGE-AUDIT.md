@@ -1670,3 +1670,48 @@ Each hopper delivered five bread, plus six through the linked vault. The
 registry retained 11 for that shop after restock and restart. Handler references
 are never cached across reads, chunk unloads or transactions. The common tree
 uses its version-neutral slot API. No final modpack run.
+
+## 10C — Business and Realty
+
+An isolated 1.21.1 server used two Fabric clients, a restored MariaDB 10.11
+database, 2,001 registered WorldGuard cuboids and 2,000 future leases. Client1
+owned the firm. Client2 was one of 2,001 employees, including 2,000 synthetic
+UUIDs. SQL numbers below are statement digest counts, not end-to-end timings.
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Owner and employee each send one message | 4,002 employee rows returned, 12,016 examined | 2 returned, 2 examined via `uq_emp_one_current` |
+| Manual sync of 2,000 plots sharing a government title and grant | 6,001 account, 4,000 member and 4,000 authorizer selects | 2 account, 1 member and 1 authorizer selects |
+| Startup flag refresh | Full region YAML save per plot. Server thread sampled in `RegionManager.save` and the 60 s watchdog fired | One joined state read for 2,001 properties with static profiles, one save per changed world. Cleared 2,001 stale priorities and flag sets |
+
+Both players saw both firm messages. Removing the employee in SQL while
+chat remained selected stopped both receipt and sending on the next messages.
+Rejoining restored access. The owner deposited $12 and paid client2 $3, leaving
+$9. Client2's balance increased from $9,881.75 to $9,884.75. Employee withdrawal
+was denied. A Manager grant added client2 to one plot, then removed them after
+demotion on the next sync. Both passes changed exactly one region.
+
+The sweep cleared one deliberately expired tenancy, leaving 1,999 active.
+With none due, the two lease scans each examined 2,000 rows and averaged
+under 1 ms each over four samples at a 200-tick interval. Separate endDate
+and terminationEffectiveDate indexes reduced isolated no-match predicate
+scans to zero rows on a temporary copy. No schema fork or interval change
+was justified at this scale. The server captured a 125-block schematic
+(43 bytes) while the owner inspected the plot. Capture already uses a block
+budget and deferred ticks. This was a small functional check.
+
+On restart a static SOLD profile persisted priority 4 and a greeting on all
+2,001 plots. Reload left the YAML timestamp unchanged. The final 100 ticks
+averaged 1.9 ms, p95 2.7 ms and p99 6.6 ms. This short window excludes startup.
+Both clients exchanged messages again and the firm retained $9.
+The traced SQL check passed for restart, chat, reload and unchanged syncs.
+It failed in the separate role-change run with two server-thread checkouts,
+both in RealtyBackendImpl.recordAccessMembers. Those writes bracket WorldGuard
+changes to avoid losing track of grants. Moving them needs coordination with
+ownership changes and manual grants. Searches and dynamic profiles still
+load details per region. No mass grant rewrite or large schematic benchmark.
+
+Gradle passed 930 Business, 878 Realty backend and 55 Realty NeoForge tests.
+The first Business run hit a test database reset lock timeout. The full rerun
+passed. Rebuilding Realty separately cleared a Windows shared JAR lock.
+Realty revision `c59f487d`. No deployment.

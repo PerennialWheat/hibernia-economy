@@ -237,6 +237,14 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Compare 27-offer stock snapshots on a barrel, double chest, Create vault, linked vault, AE2 and Sophisticated Storage. See [measurements](NEOFORGE-AUDIT.md#10a-and-10b--core-economy-and-physical-shops).
 - [ ] Investigate forced chunk restoration spikes if they recur under normal play. A 100-tick window reached p99 84.3 ms. Direct console inventory replacement can wait for recovery. Keep the fallback enabled.
 
+### 10C — Business and Realty
+
+- [x] Check firm chat against current roles for selected listeners only. Recheck both sender and recipients after revocation. Keep ownership and spy rules separate.
+- [x] Reuse Treasury and Business access reads within one sync only. Keep the closed-firm pass once per periodic sync and preserve the manual failure handling.
+- [x] Load static startup and reload profiles from the existing joined contract projection. Keep full placeholder resolution for dynamic flags, sign profiles and searches.
+- [x] Review lease expiry and termination plans, permission indexes and tick-sliced capture. See [measurements](NEOFORGE-AUDIT.md#10c--business-and-realty).
+- [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. A mass membership change needs separate profiling and ordering safeguards before moving those writes.
+
 ### Before deployment
 
 - [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.
