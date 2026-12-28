@@ -162,7 +162,7 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
         return spendable(account);
     }
 
-    private boolean canTrade(Account account) {
+    public boolean canTrade(Account account) {
         return account != null && !account.isArchived()
                 && (account.getAccountType() != AccountType.GOVERNMENT || !config.isGovernmentShopBlocked(account.getDisplayName()));
     }
@@ -481,6 +481,11 @@ public final class ElementsSaleHandler implements ShopSaleHandler, ShopSaleHandl
         int assigned = assignedServerAccountId(shopId);
         if (assigned >= 0) return assigned;
         return serverAccountId();
+    }
+
+    /** Read-only search fallback. Null denotes unlimited SYSTEM, -1 an unresolved configuration. */
+    public Integer previewServerAccountId() {
+        return serverEconomyConfigured() ? resolveServerEconomyAccount(false) : null;
     }
 
     /** Global configured server economy account, else the shared SYSTEM account. */

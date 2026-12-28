@@ -58,7 +58,7 @@ final class StockSchedule<K> {
         // make every outstanding shop due in the same tick.
         // A reload initially has no tracked shops. Start the first real sweep once
         // the rebuild drains instead of spending an entire interval on an empty set.
-        if (ticks >= interval || ticks == 0 || (size == 0 && rebuild.isEmpty() && !next.isEmpty())) {
+        if ((ticks >= interval && recovery.isEmpty()) || ticks == 0 || (size == 0 && rebuild.isEmpty() && !next.isEmpty())) {
             interval = Math.clamp(seconds, 20, 86400) * 20;
             ticks = 0;
             var drained = recovery;
@@ -85,11 +85,15 @@ final class StockSchedule<K> {
             }
         }
         // Spread the sweep across the entire interval, including small registries.
-        int due = (int) ((long) size * ++ticks / interval) - (size - recovery.size());
-        for (int i = 0; i < due && !recovery.isEmpty(); i++) {
+        // If an expensive inventory pushes recovery past its target interval,
+        // drain the remaining keys before rotating. Always allow one for progress.
+        if (ticks < interval) ticks++;
+        int due = (int) ((long) size * ticks / interval) - (size - recovery.size());
+        for (int i = 0; i < Math.min(32, due) && !recovery.isEmpty(); i++) {
             K key = recovery.removeFirst();
             next.add(key);
             if (!dirty.contains(key)) refresh.accept(key);
+            if (clock.getAsLong() - start >= BUDGET_NANOS) break;
         }
     }
 }

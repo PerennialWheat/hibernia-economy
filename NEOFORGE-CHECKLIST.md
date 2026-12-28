@@ -228,6 +228,15 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Force JVM exits after listing and collection, test a locked inventory receipt, verify suspension after restart, and check full inventory with both clients.
 - [x] Recheck fresh taxed purchases and sales. Both reporting paths matched $1.50 overall in the disposable database. Leave the historical test records alone.
 
+### 10A and 10B — Core economy and physical shops
+
+- [x] Review financial admission, shared-account ordering, outage and recovery checks. Retain two transfer workers and bounded admission. Check traced SQL and profile garbage collection during mixed searches and payments.
+- [x] Verify concurrent firm payments to players, government and other firms on the final build. Check balances and the firm-owned listing with both clients.
+- [x] Batch eligible paying accounts in /find, keep previews read-only and apply the settlement government blocklist. Cover stale balances, overdraft limits, archived accounts, capacity and server fallbacks.
+- [x] Exercise 529 shops, 12 results pages, a last-item race, hoppers and remote chunk restoration. Reuse handlers only within a synchronous read. Bound slow recovery work without losing overdue shops.
+- [x] Compare 27-offer stock snapshots on a barrel, double chest, Create vault, linked vault, AE2 and Sophisticated Storage. See [measurements](NEOFORGE-AUDIT.md#10a-and-10b--core-economy-and-physical-shops).
+- [ ] Investigate forced chunk restoration spikes if they recur under normal play. A 100-tick window reached p99 84.3 ms. Direct console inventory replacement can wait for recovery. Keep the fallback enabled.
+
 ### Before deployment
 
 - [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.

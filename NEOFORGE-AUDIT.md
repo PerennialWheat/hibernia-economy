@@ -1581,3 +1581,92 @@ Two Fabric MCP clients used a disposable restore of the 9B snapshot.
 These checks cover process termination and a failed receipt append. Separate
 player, world, journal and database writes still cannot guarantee atomicity
 under hardware failure. Preserve ambiguous evidence for operator review.
+
+## 10A and 10B — Core economy and physical shops
+
+The two Fabric MCP clients used a disposable NeoForge 21.1.268 restore with
+MariaDB 10.11. No changes to auction behavior, tax rates or financial concurrency.
+
+### Search and payment results
+
+Five pairs of simultaneous `/find bread` searches opened the sell results for
+roughly 400 shops with one paying account. Timings include MCP polling and menu
+delivery. The sample is a local comparison of repeated-owner searches.
+
+| Measure | Before | With batched reads |
+| --- | ---: | ---: |
+| Median click to results | 1,223.5 ms | 146.5 ms |
+| Range | 1,100–1,236 ms | 134–299 ms |
+| Account and balance SELECTs over ten searches | ~8,000 | 20 |
+
+MariaDB statement digest deltas include background activity. Search now resolves
+eligible payers in batches of up to 512 distinct IDs. Results are local to each
+request. No price, balance or permission cache survives the search. Invalid
+fallbacks stay unavailable. The final review also switched the configured
+server payer preview to read-only resolution and shared the settlement check
+for blocked government accounts. Settlement still checks actual balances.
+
+Loaded a further 128 shops and paged through 529 bread offers (11 full pages
+and 34 on the last page). A normal customer bought and sold bread. Both
+clients as non-operators confirmed the last loaf at a government-owned shop.
+One $10 sale and $0.50 tax posted, the other request was refused and the
+registry reached zero. A hopper added four items to a 27-offer barrel and
+extraction remained blocked. An independent console slot replacement bypassed
+the event path and converged on recovery. Retain the five-minute fallback.
+
+A rapid command run hit vanilla spam protection. Reconnected and reduced
+the rate to one command per client every two seconds. The mixed run completed
+98 distinct payments between players and to government with 12 additional
+searches while the remote shop chunk was unloaded and restored. The stopped
+audit counted 497 transactions, 994 postings netting to zero and $2.00 tax
+matching sales. No traced main-thread SQL checkout in the marked windows.
+The active run used two transfer workers and the existing admission limits.
+The load rate measures gameplay behavior, not maximum transfer throughput.
+
+A 115-second JFR recording captured eight GC pauses, the longest 36 ms.
+The final 100-tick sample averaged 1.7 ms (p95 2.3, p99 2.5 ms). A sample
+during forced chunk restoration reached p99 84.3 ms. Samples include world
+and lighting work. They do not establish that the registry caused the spike.
+The recovery loop previously lacked an elapsed-time check. It now yields
+after the shared 2 ms target or 32 entries, allowing one for progress.
+Outstanding keys drain before rotation. A single slow handler can overrun.
+The simulated 2,000-shop test covers an overrun beyond the target interval.
+
+### Final build verification
+
+The targeted Gradle run passed 292 Treasury tests, including the ledger, account
+services, worker contention, outage handling, query batching and schedule tests.
+Elements Economy passed 18 tests on the 1.21.1 target. On a fresh disposable
+restore, both clients created and funded separate firms with $100 each. After
+an opposing $1 payment pair, they submitted 30 more payments in pairs to each
+other's firm, the other player and government. All 30 had distinct ledger
+messages and both firms finished at $98 as expected. Both clients found the
+firm-owned shop under TenWorks in sell results. The final audit counted 344
+transactions and 688 postings netting to zero. No traced main-thread checkout.
+These counts describe a separate restore from the 529-shop test.
+
+### Physical inventory comparison
+
+A separate server run used real Create 6.0.10, AE2 19.2.20 and Sophisticated
+Storage 1.6.32.2295. A temporary probe compared the previous independent
+handler lookups against one resolution per synchronous stock read. Each
+case had 27 offers. After 101 warmup ticks, 51 paired samples alternated
+execution order. The table gives median microseconds and allocated bytes on
+the server thread for counts and capacity only. It excludes SQL and menu work.
+The probe was injected into the disposable server copy only.
+
+| Container | Before µs | After µs | Before bytes | After bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Barrel | 65.8 | 52.6 | 84,352 | 81,808 |
+| AE2 sky stone chest | 32.9 | 24.3 | 4,752 | 3,056 |
+| Sophisticated netherite barrel | 131.7 | 118.0 | 8,208 | 6,512 |
+| Create vault | 41.9 | 34.8 | 62,320 | 60,624 |
+| Double chest | 97.2 | 82.0 | 169,888 | 163,528 |
+| Barrel with linked Create vault | 181.8 | 80.2 | 991,984 | 160,944 |
+
+The initial Create fixture required explicit single-block dimensions. The
+table uses the stable restart. All paired stock and capacity checksums agreed.
+Each hopper delivered five bread, plus six through the linked vault. The
+registry retained 11 for that shop after restock and restart. Handler references
+are never cached across reads, chunk unloads or transactions. The common tree
+uses its version-neutral slot API. No final modpack run.

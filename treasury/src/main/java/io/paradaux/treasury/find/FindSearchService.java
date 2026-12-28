@@ -12,7 +12,10 @@ import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.AccountType;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
@@ -53,18 +56,25 @@ public final class FindSearchService {
                 .fuzzy(state.fuzzy())
                 .world(state.queryWorld())
                 .build());
-        List<FoundShop> found = rows.stream()
+        var matches = rows.stream()
                 .filter(r -> state.queryWorldUuid() == null
                         || r.worldUuid() == null
                         || state.queryWorldUuid().equals(r.worldUuid()))
+                .toList();
+        // Resolve the server fallback once, and only when an eligible offer uses it.
+        boolean fallback = matches.stream().anyMatch(r -> r.adminShop() && r.shopAccountId() == null
+                && payableOffer(r) != null);
+        Integer serverAccount = fallback ? saleHandler.previewServerAccountId() : null;
+        var fundsById = loadFunds(matches, serverAccount);
+        List<FoundShop> found = matches.stream()
                 .map(r -> {
-                    boolean roomForBatch = r.estimatedCapacity() == null
-                            || r.estimatedCapacity() >= Math.max(1, r.batchQty());
-                    BigDecimal sellPrice = roomForBatch ? r.sellPrice() : null;
+                    BigDecimal sellPrice = payableOffer(r);
                     BigDecimal balance = null;
                     boolean unlimitedFunds = false;
                     if (sellPrice != null) {
-                        Funds funds = funds(r);
+                        Integer payer = payer(r, serverAccount);
+                        Funds funds = payer == null
+                                ? new Funds(null, r.adminShop()) : fundsById.get(payer);
                         balance = funds.balance();
                         unlimitedFunds = funds.unlimited();
                         if (!unlimitedFunds && (balance == null
@@ -83,22 +93,41 @@ public final class FindSearchService {
 
     private record Funds(BigDecimal balance, boolean unlimited) {}
 
-    private Funds funds(ShopResult shop) {
-        if (shop.adminShop()) {
-            if (shop.shopAccountId() != null) return spendable(shop.shopAccountId());
-            if (!saleHandler.serverEconomyConfigured()) return new Funds(null, true);
-            return spendable(saleHandler.serverAccountId());
+    private static BigDecimal payableOffer(ShopResult shop) {
+        return shop.estimatedCapacity() == null || shop.estimatedCapacity() >= Math.max(1, shop.batchQty())
+                ? shop.sellPrice() : null;
+    }
+
+    private static Integer payer(ShopResult shop, Integer serverAccount) {
+        return shop.adminShop() && shop.shopAccountId() == null ? serverAccount : shop.shopAccountId();
+    }
+
+    // Never cache across requests. Limit SQL parameters even when every result has a different owner.
+    private Map<Integer, Funds> loadFunds(List<ShopResult> rows, Integer serverAccount) {
+        var ids = new LinkedHashSet<Integer>();
+        for (ShopResult row : rows) {
+            if (payableOffer(row) == null) continue;
+            Integer id = payer(row, serverAccount);
+            if (id != null) ids.add(id);
         }
-        if (shop.shopAccountId() == null) return new Funds(null, false);
-        return spendable(shop.shopAccountId());
+        var funds = new HashMap<Integer, Funds>();
+        var owners = List.copyOf(ids);
+        final int batchSize = 512;
+        for (int start = 0; start < owners.size(); start += batchSize) {
+            var batch = owners.subList(start, Math.min(start + batchSize, owners.size()));
+            var accounts = api.getAccountsByIds(batch);
+            var balances = api.getBalancesByIds(batch);
+            for (int id : batch) {
+                funds.put(id, spendable(accounts.get(id), balances.getOrDefault(id, BigDecimal.ZERO)));
+            }
+        }
+        return funds;
     }
 
     /** Available spending balance for a paying account, matching the sale handler's maxSpend rules. */
-    private Funds spendable(int accountId) {
-        Account account = api.getAccountById(accountId);
-        if (account == null || account.isArchived()) return new Funds(null, false);
+    private Funds spendable(Account account, BigDecimal balance) {
+        if (!saleHandler.canTrade(account)) return new Funds(null, false);
         if (account.getAccountType() == AccountType.SYSTEM) return new Funds(null, true);
-        BigDecimal balance = api.getBalanceByAccountId(accountId);
         if (account.isAllowOverdraft()) {
             BigDecimal limit = account.getCreditLimit();
             if (limit != null && limit.signum() < 0) return new Funds(null, true);

@@ -38,6 +38,24 @@ class ElementsSaleHandlerTest {
     }
 
     @Test
+    void browsingCannotSeedAConfiguredWalletOrAdvertiseABlockedGovernmentPayer() {
+        var api = mock(io.paradaux.treasury.api.TreasuryApi.class);
+        var config = mock(io.paradaux.treasury.internal.model.config.ElementsConfiguration.class);
+        var backend = mock(ElementsCurrencyBackend.class);
+        var handler = new ElementsSaleHandler(api, null, null, config, credits, backend, null, null, null, null, null);
+        var id = java.util.UUID.randomUUID();
+        assertNull(handler.previewServerAccountId());
+        when(config.getServerEconomyAccount()).thenReturn(id.toString());
+        when(backend.resolveAccountId(id, false)).thenReturn(-1);
+        assertEquals(-1, handler.previewServerAccountId());
+        verify(backend, never()).resolveAccountId(id, true);
+        when(config.isGovernmentShopBlocked("blocked")).thenReturn(true);
+        assertFalse(handler.canTrade(io.paradaux.treasury.model.economy.Account.builder()
+                .accountType(io.paradaux.treasury.model.economy.AccountType.GOVERNMENT)
+                .displayName("blocked").build()));
+    }
+
+    @Test
     void negativeTotalsAreNotFreeTrades() {
         Money price = credits.of(BigInteger.ONE);
         Money negative = credits.of(BigInteger.ONE.negate());

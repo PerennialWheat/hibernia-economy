@@ -26,6 +26,26 @@ class StockScheduleTest {
     }
 
     @Test
+    void slowRecoveryYieldsWithoutDroppingTheTailOrRotatingEarly() {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var schedule = new StockSchedule<Integer>(clock::get);
+        IntStream.range(0, 2000).forEach(schedule::track);
+        var seen = new ArrayList<Integer>();
+        for (int tick = 0; tick < 1000; tick++) {
+            int before = seen.size();
+            schedule.tick(20, key -> {
+                seen.add(key);
+                clock.addAndGet(1_100_000);
+            });
+            assertThat(seen.size() - before).isEqualTo(2);
+        }
+        assertThat(seen).containsExactlyElementsOf(IntStream.range(0, 2000).boxed().toList());
+        seen.clear();
+        schedule.tick(20, seen::add);
+        assertThat(seen).containsExactly(0, 1, 2, 3, 4);
+    }
+
+    @Test
     void firstSweepAfterRebuildFitsOneConfiguredInterval() {
         for (int seconds : new int[]{20, 60, 300}) {
             var schedule = new StockSchedule<Integer>();
