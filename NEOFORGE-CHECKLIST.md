@@ -37,7 +37,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Drive the Elements owner, pricing, anvil, buyer and confirmation menus with two protocol clients. Verify unauthorized removal fails and the buyer receives one diamond.
 - [x] Select a WorldEdit region, register a WorldGuard freehold, revoke setup privileges and test deletion denial, purchase and ownership.
 - [x] Verify seven transactions and fourteen postings, the shop sale and registry, physical stock, buyer inventory, authority, title and purchase history on fresh startup and restart.
-- [ ] The automated scenario uses a single barrel and a direct freehold sale with default fees. Keep separate coverage for linked or modded storage, automation during settlement, leaseholds and rendering.
+- [x] Linked storage, contention and leaseholds are covered in 11F.
+
+## 11F · Competing buyers, linked stock and leaseholds
+
+- [x] Run three protocol players. Confirm an actual MariaDB balance lock wait, reject competing confirmation, disconnect the blocked buyer before reservation, verify rollback and allow one successful retry.
+- [x] Exercise stock vault linking with a tagged vanilla chest. Check the receipt, restock, saved inventory and vault unlink after restart.
+- [x] Verify rent, denied landlord extension and one tenant extension against contract, history and ledger. Check ten transactions and twenty postings on both boots.
+- [ ] Separate scenarios remain for Create-specific handlers, automation during settlement, hard crashes after reservation or commit and client rendering.
 
 ## 10F · Automated verification
 

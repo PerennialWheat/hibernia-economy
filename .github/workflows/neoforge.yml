@@ -173,7 +173,7 @@ jobs:
         working-directory: hibernia-economy
         run: python3 -B ops/package-release.py --verify-built
 
-      - name: Verify two players on a fresh NeoForge server and after restart
+      - name: Verify three players on a fresh NeoForge server and after restart
         if: vars.MINECRAFT_EULA == 'true'
         working-directory: hibernia-economy
         timeout-minutes: 25

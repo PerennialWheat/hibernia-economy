@@ -204,7 +204,7 @@ npm ci --prefix ops/integration/headless --ignore-scripts
 python -B ops/integration/neoforge-smoke.py --build --runtime ../server --players
 ```
 
-The two-player check uses Node 22 or newer. Install the locked dependencies once and again when
+The multiplayer check uses Node 22 or newer. Install the locked dependencies once and again when
 the lockfile changes. The uuid override keeps the offline driver's transitive dependencies on a
 patched CommonJS release. For server startup alone, omit both the npm install and `--players`.
 
@@ -223,11 +223,11 @@ Normal exit and handled failures remove the world and database. If the host lose
 `docker ps -a --filter name=neoforge-smoke-` and the system temporary directory for leftovers.
 
 With `--players`, only the disposable server uses offline identities. It binds a dynamic loopback
-port and whitelists SmokeAda and SmokeBo. Both start without operator permissions. Do not copy this
+port and whitelists SmokeAda, SmokeBo and SmokeCy. All start without operator permissions. Do not copy this
 configuration to a public server. The clients use the Minecraft 1.21.1 protocol, with no launcher,
 MCP bridge, game account tokens or graphical session. The original installation stays untouched.
 
-Both non-operators verify login, player chat and starting balances. They check unauthorized
+SmokeAda and SmokeBo verify login, player chat and starting balances. They check unauthorized
 government account creation, self-payment, overdraft, invalid amounts and an unknown recipient.
 A $12.34 payment must produce both receipts and appear in transaction history. The players create
 two firms, test account isolation, deposit $75, withdraw $25 and exercise hiring, promotion,
@@ -236,18 +236,26 @@ demotion and dismissal. An employee must be unable to withdraw money or issue a 
 The driver checks personal and firm key issuance, listing, unauthorized management attempts,
 rotation and terminal revocation. It suppresses credentials in chat diagnostics.
 
-For a fresh world only, the console grants SmokeAda operator access to select a WorldEdit cuboid
-and create a $100 freehold. It removes access before testing that both players are refused region
-deletion. SmokeAda creates a barrel shop and prices diamonds through the Elements owner menu
-and anvil. SmokeBo cannot remove the shop, but can confirm a $10 purchase and buy the freehold.
-After restart the buyer opens the saved shop and checks the title again. The server counts one
-diamond in the buyer's inventory and fifteen in the barrel on each boot without removing them.
+On fresh startup, the console temporarily grants SmokeAda operator access to create a $100
+freehold and a $5 daily leasehold with WorldEdit selections. The runner removes operator access
+before checking deletion permissions. SmokeAda creates a barrel shop, prices diamonds through the
+owner menu and anvil, and links a chest. A world-local data pack adds the chest to the Elements
+stock vault tag. This exercises the vanilla item handler and leaves modpack tags unchanged.
 
-On both boots the harness checks MariaDB for the two grants, payment, deposit, withdrawal and
-both purchases with exactly fourteen postings and stable IDs. It verifies registry stock, the
-sale's ledger reference, title and purchase history. It also checks personal and corporate balances,
-firm ownership, employment history, key scopes, revocation and absence of stored bearer tokens.
-These expectations use the shipped $10,000 starting balance and English messages.
+SmokeBo and SmokeCy open confirmation screens for the same item. The disposable MariaDB session
+locks SmokeCy’s balance row. A local root session inside that container checks InnoDB lock waits
+to confirm the transaction is blocked before SmokeBo attempts to buy. SmokeBo must get a busy
+message. SmokeCy disconnects before inventory reservation. The harness releases the lock and
+checks for a rollback before SmokeBo retries. The successful $10 trade leaves one diamond with
+SmokeBo and fifteen in the barrel, then five move from the linked chest into the barrel.
+The sale records fifteen and the live registry must show twenty.
+
+SmokeBo buys the freehold, rents the leasehold and extends it once. The landlord’s attempted
+extension must fail. On both boots the harness checks ten transactions, twenty postings and
+stable ledger IDs, balances, inventory, employment, revoked API key scopes, the sale reference,
+title and lease history. After restart SmokeCy must have no diamond, and SmokeAda unlinks the
+saved vault to verify the association survived. The runner assumes the shipped $10,000 starting
+balance and English messages.
 Run `python -B ops/paper-inventory.py --filter players.mjs` to find related upstream scenarios.
 
 The driver acknowledges the configuration ping and teleports. It treats the modded recipe list as

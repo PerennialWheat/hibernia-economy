@@ -59,11 +59,12 @@ class ServerSmokeTest(unittest.TestCase):
                     self.assertEqual(json.loads(whitelist.read_text()), [
                         {"name": "SmokeAda", "uuid": "d8041446-e3ea-325d-b90e-c301ce406f1f"},
                         {"name": "SmokeBo", "uuid": "0ea12b72-d8f6-3859-a9a3-946565ad4852"},
+                        {"name": "SmokeCy", "uuid": "db8a36e4-0d6b-329b-9d10-f67e72cf9b79"},
                     ])
 
     def test_payments_require_exact_postings_even_when_totals_match(self):
-        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
-        balances = f"{ada}\t10047.66\n{bo}\t9902.34"
+        ada, bo, cy = [p["uuid"] for p in SMOKE["identities"]()]
+        balances = f"{ada}\t10057.66\n{bo}\t9892.34\n{cy}\t10000.00"
         grant = "Treasury-Core\tInitial player funds"
         payment = "Treasury-Pay\tPayment from SmokeAda to SmokeBo: Test11C"
         purchase = f"ChestShop\tSmokeBo bought x1 Diamond from {ada}"
@@ -82,9 +83,15 @@ class ServerSmokeTest(unittest.TestCase):
             f"6\t12\t7\t{purchase}\t{ada}\t10.00",
             f"7\t13\t6\trealty\tPlot Purchase: testplot\t{bo}\t-100.00",
             f"7\t14\t7\trealty\tPlot Purchase: testplot\t{ada}\t100.00",
+            f"8\t15\t1\t{grant}\tstarting-balances\t-10000.00",
+            f"8\t16\t9\t{grant}\t{cy}\t10000.00",
+            f"9\t17\t6\trealty\tRental Payment: testlease\t{bo}\t-5.00",
+            f"9\t18\t7\trealty\tRental Payment: testlease\t{ada}\t5.00",
+            f"10\t19\t6\trealty\tLease Extension Payment: testlease\t{bo}\t-5.00",
+            f"10\t20\t7\trealty\tLease Extension Payment: testlease\t{ada}\t5.00",
         ]
 
-        def verify(entries, forbidden="0", count="7"):
+        def verify(entries, forbidden="0", count="10"):
             replies = iter([balances, forbidden, "\n".join(entries), count])
             return SMOKE["check_payments"](lambda _: next(replies))
 
@@ -99,7 +106,7 @@ class ServerSmokeTest(unittest.TestCase):
             verify(rows, count="4")
 
     def test_firm_and_key_ownership(self):
-        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
+        ada, bo, cy = [p["uuid"] for p in SMOKE["identities"]()]
         firms = (f"MapleWorks\t{ada}\tMapleWorks Corporate Account\t1\t50.00\n"
                  f"MapleWorks\t{ada}\tReserve\t0\t0.00\nPineWorks\t{bo}\tPineWorks Corporate Account\t1\t0.00")
         staff = f"{bo}\t0"
@@ -120,8 +127,8 @@ class ServerSmokeTest(unittest.TestCase):
             verify(firms, staff.replace("\t0", "\t1"), keys)
 
     def test_market_requires_matching_sale_stock_and_title(self):
-        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
-        shop = f"{ada}\tDIAMOND\t10.00\t15\t1\t33\t201\t34"
+        ada, bo, cy = [p["uuid"] for p in SMOKE["identities"]()]
+        shop = f"{ada}\tDIAMOND\t10.00\t20\t1\t33\t201\t34"
         sale = f"{ada}\t{bo}\tBUY\tDIAMOND\t1\t10.00\t0.00\t15\t1\tChestShop\t33\t201\t34"
         title = f"testplot\t{bo}\tGovSecurity\t1\tBUY\t100\t1\t1"
 
@@ -130,7 +137,7 @@ class ServerSmokeTest(unittest.TestCase):
             SMOKE["check_market"](lambda _: next(replies))
 
         verify()
-        for bad in (shop.replace("15", "16"), shop.replace(ada, bo), ""):
+        for bad in (shop.replace("20\t", "16\t"), shop.replace(ada, bo), ""):
             with self.assertRaises(RuntimeError):
                 verify(registry=bad)
         for bad in (sale.replace("ChestShop", "NULL"), sale.replace(bo, ada), sale + "\n" + sale):
@@ -139,6 +146,36 @@ class ServerSmokeTest(unittest.TestCase):
         for bad in (title.replace(bo, ada), title.replace("100", "90"), title + "\n" + title):
             with self.assertRaises(RuntimeError):
                 verify(deed=bad)
+
+    def test_failed_competition_always_releases_balance_lock(self):
+        sent = []
+        responses = iter(["8", "1"])
+        with patch("subprocess.Popen") as process, patch("subprocess.check_output", return_value="1"):
+            lock = process.return_value.__enter__.return_value
+            with self.assertRaisesRegex(TimeoutError, "missing disconnect"):
+                SMOKE["interrupt_purchase"]("scratch", lambda _: next(responses), sent.append,
+                                            unittest.mock.Mock(side_effect=TimeoutError("missing disconnect")), None)
+            lock.communicate.assert_called_once()
+            self.assertFalse(any("ROLLBACK_OK" in message for message in sent))
+
+    def test_interrupted_purchase_cannot_leave_debit_or_sale(self):
+        for outcome in ("9990.00\n0", "10000.00\n1"):
+            responses = iter(["8", "1", outcome])
+            with patch("subprocess.Popen") as process, patch("subprocess.check_output", return_value="1"):
+                process.return_value.__enter__.return_value.returncode = 0
+                with self.assertRaisesRegex(RuntimeError, "survived rollback"):
+                    SMOKE["interrupt_purchase"]("scratch", lambda _: next(responses), lambda _: None,
+                                                lambda *_: None, None)
+
+    def test_lease_history_matches_terms_and_parties(self):
+        ada, bo, cy = [p["uuid"] for p in SMOKE["identities"]()]
+        rows = "\n".join(f"testlease\t{ada}\t{bo}\t5\t1\t2\t172800\t{event}\t5\t1\t1"
+                         for event in ("RENT", "RENEW"))
+        SMOKE["check_lease"](lambda _: rows)
+        for bad in (rows.replace(bo, cy), rows.replace("172800", "86400"), rows.replace("RENEW", "RENT"),
+                    rows.splitlines()[0], rows + "\n" + rows.splitlines()[1]):
+            with self.assertRaises(RuntimeError):
+                SMOKE["check_lease"](lambda _: bad)
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

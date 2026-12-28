@@ -96,7 +96,7 @@ def live_plan(path, body):
                                "ReconnectPersistenceTest", "MultiPlayerTest", "PayCommandRejectionsTest",
                                "TransactionsCommandTest", "FirmCommandsTest", "StaffCommandsTest",
                                "AccountCommandsTest", "CrossFirmIsolationTest"):
-            return "protocol client", "Compare remaining Paper assertions with the two-player smoke test", [
+            return "protocol client", "Compare remaining Paper assertions with the multiplayer smoke test", [
                 *links, HEADLESS, SMOKE]
         return "protocol client", "Adapt scenario to 1.21.1 player interactions", links
     return "server fixture", "Inspect inherited setup, permissions and database assertions", []

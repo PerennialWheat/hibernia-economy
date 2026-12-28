@@ -81,7 +81,7 @@ def scratch_db():
             time.sleep(1)
         else:
             raise TimeoutError("MariaDB startup")
-        yield match[1], password, sql
+        yield match[1], password, sql, name
     finally:
         sp.run(["docker", "rm", "-f", name], check=True, timeout=30)
 
@@ -139,7 +139,7 @@ def prepare(root, files, port, password):
     (root / "eula.txt").write_text("eula=true\n", encoding="ascii")
 
 
-PLAYERS = ("SmokeAda", "SmokeBo")
+PLAYERS = ("SmokeAda", "SmokeBo", "SmokeCy")
 
 
 def identities():
@@ -159,7 +159,15 @@ def configure_server(root, players):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        settings = "online-mode=false\nenforce-secure-profile=false\nmax-players=2\ndifficulty=peaceful\n"
+        settings = "online-mode=false\nenforce-secure-profile=false\nmax-players=3\ndifficulty=peaceful\n"
+        # Exercise linked storage on a vanilla inventory without a Create dependency.
+        pack = root / "world/datapacks/smoke-stock"
+        tag = pack / "data/elements_economy/tags/block/stock_vaults.json"
+        tag.parent.mkdir(parents=True)
+        (pack / "pack.mcmeta").write_text(json.dumps({
+            "pack": {"pack_format": 48, "description": "Disposable linked stock fixture"}
+        }), encoding="utf8")
+        tag.write_text(json.dumps({"replace": False, "values": ["minecraft:chest"]}), encoding="utf8")
         (root / "whitelist.json").write_text(json.dumps(identities()), encoding="ascii")
     (root / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nwhite-list=true\nenforce-whitelist=true\n"
@@ -169,7 +177,7 @@ def configure_server(root, players):
 
 
 def check_firms_and_keys(sql):
-    ada, bo = [player["uuid"] for player in identities()]
+    ada, bo, _ = [player["uuid"] for player in identities()]
     accounts = sql("""
         SELECT f.display_name, LOWER(bin_to_uuid(f.proprietor_uuid_bin)), a.display_name,
                a.account_id=f.default_account_id, COALESCE(b.balance, 0.00)
@@ -209,13 +217,13 @@ def check_firms_and_keys(sql):
 
 
 def check_payments(sql):
-    ada, bo = [player["uuid"] for player in identities()]
+    ada, bo, cy = [player["uuid"] for player in identities()]
     accounts = sql("""
         SELECT LOWER(bin_to_uuid(owner_uuid_bin)), balance
         FROM accounts LEFT JOIN account_balances_mat USING(account_id)
         WHERE account_type='PERSONAL' AND is_archived=0;
     """).splitlines()
-    if sorted(accounts) != sorted([ada + "\t10047.66", bo + "\t9902.34"]):
+    if sorted(accounts) != sorted([ada + "\t10057.66", bo + "\t9892.34", cy + "\t10000.00"]):
         raise RuntimeError(f"Unexpected personal balances: {accounts}")
     if sql("SELECT COUNT(*) FROM accounts WHERE display_name='SmokeForbidden';") != "0":
         raise RuntimeError("A non-operator created a government account")
@@ -233,7 +241,7 @@ def check_payments(sql):
         transactions.setdefault((txn, system, message), []).append((account, amount))
     actual = sorted((system, message, sorted(entries)) for (_, system, message), entries in transactions.items())
     expected = [("Treasury-Core", "Initial player funds",
-                 sorted([("starting-balances", "-10000.00"), (owner, "10000.00")])) for owner in (ada, bo)]
+                 sorted([("starting-balances", "-10000.00"), (owner, "10000.00")])) for owner in (ada, bo, cy)]
     expected.append(("Treasury-Pay", "Payment from SmokeAda to SmokeBo: Test11C",
                      sorted([(ada, "-12.34"), (bo, "12.34")])))
     corporate = "MapleWorks Corporate Account"
@@ -241,11 +249,13 @@ def check_payments(sql):
         ("BusinessPlugin", "Business deposit: Invoice 42", sorted([(ada, "-75.00"), (corporate, "75.00")])),
         ("BusinessPlugin", "Business withdrawal", sorted([(ada, "25.00"), (corporate, "-25.00")])),
         ("ChestShop", f"SmokeBo bought x1 Diamond from {ada}", sorted([(bo, "-10.00"), (ada, "10.00")])),
+        ("realty", "Rental Payment: testlease", sorted([(bo, "-5.00"), (ada, "5.00")])),
+        ("realty", "Lease Extension Payment: testlease", sorted([(bo, "-5.00"), (ada, "5.00")])),
         ("realty", "Plot Purchase: testplot", sorted([(bo, "-100.00"), (ada, "100.00")])),
     ])
     if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != str(len(expected)):
-        raise RuntimeError(f"Expected grants, payment, deposit, withdrawal, shop and property purchases, got {actual}")
-    print("Ledger verified: seven transactions, fourteen postings", flush=True)
+        raise RuntimeError(f"Unexpected transaction set or ledger entries: {actual}")
+    print("Ledger verified: ten transactions, twenty postings", flush=True)
     return rows
 
 
@@ -268,14 +278,14 @@ def verify_console(text, first):
 
 
 def check_market(sql):
-    ada, bo = [player["uuid"] for player in identities()]
+    ada, bo, _ = [player["uuid"] for player in identities()]
     # Use the persisted position, owner and ledger reference, not an assumed account ID.
     shop = sql("""
         SELECT LOWER(bin_to_uuid(shop_owner_uuid_bin)), material, buy_price, current_stock,
                active, sign_x, sign_y, sign_z
         FROM chestshop_shop;
     """)
-    if shop != f"{ada}\tDIAMOND\t10.00\t15\t1\t33\t201\t34":
+    if shop != f"{ada}\tDIAMOND\t10.00\t20\t1\t33\t201\t34":
         raise RuntimeError(f"Unexpected Elements registry: {shop}")
     sale = sql("""
         SELECT LOWER(bin_to_uuid(s.shop_owner_uuid_bin)), LOWER(bin_to_uuid(s.customer_uuid_bin)),
@@ -288,7 +298,7 @@ def check_market(sql):
     title = sql("""
         SELECT r.worldGuardRegionId, LOWER(p.playerUuid), a.display_name, f.price IS NULL,
                h.eventType, h.price, h.buyerPartyId=f.titleHolderPartyId, h.authorityPartyId=f.authorityPartyId
-        FROM RealtyRegion r LEFT JOIN FreeholdContract f USING(realtyRegionId)
+        FROM RealtyRegion r JOIN FreeholdContract f USING(realtyRegionId)
         LEFT JOIN PersonalParty p ON p.partyId=f.titleHolderPartyId
         LEFT JOIN AccountParty ap ON ap.partyId=f.authorityPartyId
         LEFT JOIN accounts a ON a.account_id=ap.accountId AND a.account_type='GOVERNMENT'
@@ -299,7 +309,79 @@ def check_market(sql):
     print("Registry stock, sale, ledger link, title and purchase history verified", flush=True)
 
 
-def run_players(root, port, first, send, wait):
+def check_lease(sql):
+    ada, bo, _ = identities()
+    lease = sql("""
+        SELECT r.worldGuardRegionId, LOWER(p.playerUuid), LOWER(l.tenantId), l.price,
+               l.currentMaxExtensions, l.maxExtensions, TIMESTAMPDIFF(SECOND, l.startDate, l.endDate),
+               h.eventType, h.price, h.tenantId=l.tenantId, h.landlordPartyId=l.landlordPartyId
+        FROM LeaseholdContract l JOIN RealtyRegion r USING(realtyRegionId)
+        LEFT JOIN PersonalParty p ON p.partyId=l.landlordPartyId
+        LEFT JOIN LeaseholdHistory h ON h.worldId=r.worldId AND h.worldGuardRegionId=r.worldGuardRegionId
+        ORDER BY h.historyId;
+    """)
+    expected = [f"testlease\t{ada['uuid']}\t{bo['uuid']}\t5\t1\t2\t172800\t{event}\t5\t1\t1"
+                for event in ("RENT", "RENEW")]
+    if lease.splitlines() != expected:
+        raise RuntimeError(f"Unexpected tenant, renewal or lease history: {lease}")
+    print("Lease tenant, term, renewal and history verified", flush=True)
+
+
+def interrupt_purchase(container, sql, send, wait, client):
+    """Block only SmokeCy's debit in the disposable DB until the client disconnects."""
+    cy = identities()[2]["uuid"]
+    account = sql("SELECT account_id FROM accounts WHERE account_type='PERSONAL' "
+                  f"AND owner_uuid_bin=uuid_to_bin('{cy}');")
+    if not account.isdecimal():
+        raise RuntimeError("Expected exactly one rival account")
+    command = ["docker", "exec", "-i", container, "sh", "-c",
+               'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -usmoke -BN "$MARIADB_DATABASE"']
+    with sp.Popen(command, stdin=sp.PIPE, stdout=sp.DEVNULL, text=True) as lock:
+        try:
+            lock.stdin.write(f"BEGIN;\nSELECT balance FROM account_balances_mat WHERE account_id={account} "
+                             "FOR UPDATE;\nSELECT GET_LOCK('smoke.holder', 0);\n")
+            lock.stdin.flush()
+            for _ in range(20):
+                if sql("SELECT IS_USED_LOCK('smoke.holder') IS NOT NULL;") == "1":
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError("Cannot hold rival balance")
+            send('tellraw SmokeAda "SMOKE_LOCK_READY"')
+            # PROCESS is needed only to observe InnoDB waits inside the throwaway container.
+            for _ in range(30):
+                blocked = sp.check_output(
+                    ["docker", "exec", "-i", container, "sh", "-c",
+                     'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -BN'],
+                    text=True, timeout=5, input="""
+                    SELECT COUNT(*) FROM information_schema.innodb_lock_waits w
+                    JOIN information_schema.innodb_trx t ON t.trx_id=w.blocking_trx_id
+                    WHERE t.trx_mysql_thread_id=IS_USED_LOCK('smoke.holder');
+                """).strip()
+                if blocked == "1":
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError("Rival debit never waited on the balance lock")
+            send('tellraw SmokeAda "SMOKE_BLOCKED"')
+            wait("<SmokeAda> SMOKE_RELEASE", 15, client)
+            wait("SmokeCy left the game", 10, client)
+        finally:
+            # EOF rolls back the uncommitted session, including on a failed assertion.
+            try:
+                lock.communicate(timeout=5)
+            except sp.TimeoutExpired:
+                lock.kill()
+                raise
+    if lock.returncode:
+        raise RuntimeError("Failed to release rival balance")
+    if sql(f"BEGIN; SELECT balance FROM account_balances_mat WHERE account_id={account} FOR UPDATE; "
+           "SELECT COUNT(*) FROM chestshop_sale; ROLLBACK;") != "10000.00\n0":
+        raise RuntimeError("Interrupted shop debit or receipt survived rollback")
+    send('tellraw SmokeAda "SMOKE_ROLLBACK_OK"')
+
+
+def run_players(root, port, first, send, wait, sql, container):
     phase = "fresh" if first else "restart"
     if first:
         send("forceload add 32 32")
@@ -310,6 +392,8 @@ def run_players(root, port, first, send, wait):
         wait("[Server] SMOKE_CHUNK_READY", 15,
              probe="execute if loaded 33 201 34 run say SMOKE_CHUNK_READY")
         send("fill 32 200 32 37 200 37 stone")
+        send("setblock 35 201 34 chest")
+        send("item replace block 35 201 34 container.0 with minecraft:diamond 5")
         send("setblock 33 201 34 barrel")
         send("item replace block 33 201 34 container.0 with minecraft:diamond 16")
         wait("Replaced a slot at 33, 201, 34", 15)
@@ -328,12 +412,27 @@ def run_players(root, port, first, send, wait):
             send("tp SmokeAda 33.5 201 32.5 0 30")
             send("tp SmokeBo 34.5 201 32.5 26.565 28")
             send('tellraw SmokeAda "SMOKE_MARKET_READY"')
+            send("tp SmokeCy 32.5 201 32.5 -26.565 28")
+            if first:
+                wait("<SmokeAda> SMOKE_VAULT", 20, client)
+                send("tp SmokeAda 33.5 201 32.5 -45 22")
+                send('tellraw SmokeAda "SMOKE_VAULT_READY"')
+                wait("<SmokeAda> SMOKE_BARREL", 20, client)
+                send("tp SmokeAda 33.5 201 32.5 0 30")
+                send('tellraw SmokeAda "SMOKE_BARREL_READY"')
+                wait("<SmokeAda> SMOKE_LOCK", 25, client)
+                interrupt_purchase(container, sql, send, wait, client)
             wait("<SmokeBo> SMOKE_STOCK", 45, client)
             # clear with a maximum of zero only counts. Reset scores on both boots.
+            if not first:
+                send("execute store result score rival smoke run clear SmokeCy diamond 0")
+                send("execute if score rival smoke matches 0 run say SMOKE_RIVAL_EMPTY")
+                wait("[Server] SMOKE_RIVAL_EMPTY", 10, client)
             send("execute store result score owned smoke run clear SmokeBo diamond 0")
             send("execute store result score stacks smoke run data get block 33 201 34 Items")
             send('execute if score owned smoke matches 1 if score stacks smoke matches 1 '
-                 'if data block 33 201 34 Items[{id:"minecraft:diamond",count:15}] '
+                 'if data block 33 201 34 Items[{id:"minecraft:diamond",count:20}] '
+                 'if block 35 201 34 chest unless data block 35 201 34 Items[0] '
                  'run tellraw SmokeBo "SMOKE_INVENTORY_OK"')
             if client.wait(timeout=30):
                 raise RuntimeError("Headless player checks failed")
@@ -342,7 +441,7 @@ def run_players(root, port, first, send, wait):
                 client.kill()
 
 
-def boot(root, sql, first, player_port):
+def boot(root, sql, first, player_port, container):
     log = root / "console.log"
     postings = None
 
@@ -401,12 +500,13 @@ def boot(root, sql, first, player_port):
             sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
             if player_port:
                 wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
-                run_players(root, player_port, first, send, wait)
+                run_players(root, player_port, first, send, wait, sql, container)
                 for name in PLAYERS:
                     wait(f"{name} left the game", 15)
                 postings = check_payments(sql)
                 check_firms_and_keys(sql)
                 check_market(sql)
+                check_lease(sql)
             if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                 raise RuntimeError("Money invariants failed")
             send("save-all flush")
@@ -429,7 +529,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
     parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
-    parser.add_argument("--players", action="store_true", help="Exercise two loopback-only protocol players")
+    parser.add_argument("--players", action="store_true", help="Exercise three loopback-only protocol players")
     args = parser.parse_args()
     if args.players and not (ROOT / "ops/integration/headless/node_modules/minecraft-protocol").is_dir():
         parser.error("Run npm ci --ignore-scripts in ops/integration/headless first")
@@ -451,13 +551,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="hibernia-smoke-", dir=Path(tempfile.gettempdir()).resolve()) as tmp:
         root = Path(tmp)
         install(root, args.runtime)
-        with scratch_db() as (port, password, sql):
+        with scratch_db() as (port, password, sql, container):
             prepare(root, files, port, password)
             player_port = configure_server(root, args.players)
             original = None
             for first in (True, False):
                 try:
-                    postings = boot(root, sql, first, player_port)
+                    postings = boot(root, sql, first, player_port, container)
                     if first:
                         original = postings
                     elif postings != original:

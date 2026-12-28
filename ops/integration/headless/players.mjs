@@ -11,7 +11,7 @@ const phase = process.argv[3];
 assert(Number.isInteger(port) && port > 1023 && port <= 65535);
 assert(['fresh', 'restart'].includes(phase));
 const whitelist = JSON.parse(readFileSync('whitelist.json', 'utf8'));
-assert.deepEqual(whitelist.map(p => p.name), ['SmokeAda', 'SmokeBo']);
+assert.deepEqual(whitelist.map(p => p.name), ['SmokeAda', 'SmokeBo', 'SmokeCy']);
 
 // NBT chat components can put a bare string under the empty key.
 function text(component) {
@@ -20,7 +20,7 @@ function text(component) {
   return (component.text ?? component[''] ?? component.translate ?? '') + text(component.extra ?? []);
 }
 
-const clients = [];
+const clients = new Set();
 const failure = Promise.withResolvers();
 
 function player({ name, uuid }) {
@@ -30,11 +30,15 @@ function player({ name, uuid }) {
     // this unused packet opaque. This driver does not validate crafting.
     customPackets: { '1.21': { play: { toClient: { types: { packet_declare_recipes: 'restBuffer' } } } } }
   });
-  clients.push(client);
+  clients.add(client);
   const messages = new EventEmitter();
   const recent = [];
   client.on('error', failure.reject);
-  client.on('end', reason => failure.reject(new Error(name + ' disconnected: ' + reason)));
+  let leaving = false;
+  client.on('end', reason => {
+    clients.delete(client);
+    if (!leaving) failure.reject(new Error(name + ' disconnected: ' + reason));
+  });
   for (const packet of ['disconnect', 'kick_disconnect']) {
     client.on(packet, data => failure.reject(new Error(name + ' rejected: ' + JSON.stringify(data.reason).slice(0, 500))));
   }
@@ -71,6 +75,12 @@ function player({ name, uuid }) {
   }
   let nextCommand = 0;
   return {
+    async disconnect() {
+      const ended = once(client, 'end');
+      leaving = true;
+      client.end('Interrupted purchase');
+      await ended;
+    },
     client, name, uuid, expect, messages, send: message => client.chat(message),
     ready: once(client, 'position').then(() => assert.equal(client.uuid, uuid)),
     async command(command, pattern) {
@@ -138,15 +148,15 @@ async function business(a, b) {
 }
 
 async function exercise() {
-  const [a, b] = whitelist.map(player);
-  await Promise.all([a.ready, b.ready]);
+  const [a, b, c] = whitelist.map(player);
+  await Promise.all([a.ready, b.ready, c.ready]);
   const heard = once(b.messages, 'chat');
   const greeting = 'Hibernia ' + phase;
   a.send(greeting);
   const [packet] = await heard;
   assert.equal(packet.sender, a.uuid);
   assert.equal(packet.plainMessage, greeting);
-  console.log(phase, 'Both players joined and exchanged chat');
+  console.log(phase, 'Three players joined and chat was delivered');
 
   if (phase === 'fresh') {
     await Promise.all([a, b].map(p => p.command('/bal', /Your balance: \$10,000\.00$/)));
@@ -172,15 +182,16 @@ async function exercise() {
     a.expect(/-\$25\.00 Business withdrawal/),
     a.command('/business account transactions MapleWorks ' + account, /\+\$75\.00 Business deposit: Invoice 42/),
   ]);
-  await market(a, b, phase === 'fresh');
+  await c.command('/balance', /Your balance: \$10,000\.00$/);
+  await market(a, b, c, phase === 'fresh');
   await Promise.all([
-    a.command('/balance', /Your balance: \$10,047\.66$/),
-    b.command('/balance', /Your balance: \$9,902\.34$/)
+    a.command('/balance', /Your balance: \$10,057\.66$/),
+    b.command('/balance', /Your balance: \$9,892\.34$/)
   ]);
-  console.log(phase, 'Both balances match');
+  console.log(phase, 'All balances match');
 }
 
-const timeout = setTimeout(() => failure.reject(new Error('Headless session exceeded 150 seconds')), 150000);
+const timeout = setTimeout(() => failure.reject(new Error('Headless session exceeded 210 seconds')), 210000);
 try {
   await Promise.race([failure.promise, exercise()]);
 } finally {

@@ -52,14 +52,48 @@ async function priceShop(owner) {
   enabled.close();
 }
 
-async function openShop(client) {
+async function openShop(client, sequence = 1) {
   return menu(client, () => client.write('block_place', {
     hand: 0, location: { x: 33, y: 201, z: 34 }, direction: 2,
-    cursorX: 0.5, cursorY: 0.5, cursorZ: 0, insideBlock: false, sequence: 1
+    cursorX: 0.5, cursorY: 0.5, cursorZ: 0, insideBlock: false, sequence
   }), { 1: 'diamond', 7: 'lime_concrete' });
 }
 
-export async function market(a, b, fresh) {
+async function confirmPurchase(client, shop) {
+  return menu(client, () => shop.click(7), { 11: 'lime_stained_glass_pane', 13: 'diamond' });
+}
+
+async function compete(a, b, c, shop) {
+  const other = await openShop(c.client);
+  const [buyer, rival] = await Promise.all([
+    confirmPurchase(b.client, shop), confirmPurchase(c.client, other)
+  ]);
+  await a.command('SMOKE_LOCK', /SMOKE_LOCK_READY/);
+  rival.click(11);
+  await a.expect(/SMOKE_BLOCKED/);
+  const [, reopened] = await Promise.all([
+    b.expect(/Trade in progress/),
+    menu(b.client, () => buyer.click(11), { 1: 'diamond', 7: 'lime_concrete' })
+  ]);
+  reopened.close();
+  // Drop the blocked buyer before Treasury can reserve any stock.
+  await c.disconnect();
+  await a.command('SMOKE_RELEASE', /SMOKE_ROLLBACK_OK/);
+  console.log('Competing confirmation refused and interrupted purchase rolled back');
+  return openShop(b.client, 2);
+}
+
+async function lease(a, b, fresh) {
+  if (fresh) {
+    await b.command('/realty rent testlease', /now leasing region testlease/);
+    // Paper's conditional renewal update also returns UPDATE_FAILED for a non-tenant.
+    await a.command('/realty extend testlease', /Failed to extend lease for region testlease/);
+    await b.command('/realty extend testlease', /successfully extended your lease/);
+  }
+  await b.command('/realty info testlease', /Leased by SmokeBo/);
+}
+
+export async function market(a, b, c, fresh) {
   // Fixed chat markers synchronize the console fixture with the two clients.
   if (fresh) {
     await a.command('SMOKE_SELECTION', /SMOKE_SELECT_READY/);
@@ -67,14 +101,25 @@ export async function market(a, b, fresh) {
     await a.command('//pos2 45,206,45', /Second position set to/);
     await a.command('/realty create freehold testplot --authority gov:GovSecurity --titleholder SmokeAda --price 100',
       /Created region testplot and registered it as freehold/);
+    await a.command('//pos1 50,200,40', /First position set to/);
+    await a.command('//pos2 55,206,45', /Second position set to/);
+    await a.command('/realty create leasehold testlease --landlord SmokeAda --price 5 --duration 1d --maxrenewals 2',
+      /Created region testlease and registered it as a rental/);
   }
   await a.command('SMOKE_MARKET', /SMOKE_MARKET_READY/);
   await a.command('/realty delete testplot', /do not have permission to delete regions/);
-  if (fresh) await priceShop(a);
+  if (fresh) {
+    await priceShop(a);
+    await a.command('SMOKE_VAULT', /SMOKE_VAULT_READY/);
+    await a.command('/shop vault link', /Stock vault ready/);
+    await a.command('SMOKE_BARREL', /SMOKE_BARREL_READY/);
+    await a.command('/shop vault add', /Stock vault linked/);
+  }
   await b.command('/shop remove', /not your shop/);
   const shop = await openShop(b.client);
   if (fresh) {
-    const confirm = await menu(b.client, () => shop.click(7), { 11: 'lime_stained_glass_pane', 13: 'diamond' });
+    const retry = await compete(a, b, c, shop);
+    const confirm = await confirmPurchase(b.client, retry);
     const [, , reopened] = await Promise.all([
       a.expect(/SmokeBo bought 1x Diamond .* for \$10\.00/),
       b.expect(/Bought 1x Diamond for \$10\.00/),
@@ -89,8 +134,11 @@ export async function market(a, b, fresh) {
     ]);
   } else {
     shop.close();
+    // Removal succeeds only if the saved shop still has its link after restart.
+    await a.command('/shop vault remove', /Stock vault unlinked from/);
   }
   await b.command('/realty info testplot', /Bought by SmokeBo[\s\S]*Purchase price: \$100\.00/);
+  await lease(a, b, fresh);
   await b.command('SMOKE_STOCK', /SMOKE_INVENTORY_OK/);
   console.log('Elements shop, physical inventory and Realty title verified');
 }
