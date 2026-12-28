@@ -1,5 +1,7 @@
 """Offline checks for the server runner. No Minecraft installation or Docker needed."""
+import json
 from pathlib import Path
+import tempfile
 import runpy
 import unittest
 from unittest.mock import patch
@@ -37,6 +39,55 @@ class ServerSmokeTest(unittest.TestCase):
             env = SMOKE["java_env"]()
         self.assertNotIn("TREASURY_DB_HOST", env)
         self.assertNotIn("JAVA_TOOL_OPTIONS", env)
+
+    def test_players_only_on_disposable_loopback(self):
+        for enabled in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                port = SMOKE["configure_server"](root, enabled)
+                settings = dict(line.split("=", 1) for line in (root / "server.properties").read_text().splitlines())
+                self.assertEqual(settings["server-ip"], "127.0.0.1")
+                self.assertEqual(settings["server-port"], str(port))
+                self.assertEqual(settings["white-list"], "true")
+                self.assertEqual(settings["enforce-whitelist"], "true")
+                self.assertEqual(settings["enable-rcon"], "false")
+                self.assertEqual(settings["online-mode"], "false" if enabled else "true")
+                whitelist = root / "whitelist.json"
+                self.assertEqual(whitelist.exists(), enabled)
+                if enabled:
+                    self.assertGreater(port, 1023)
+                    self.assertEqual(json.loads(whitelist.read_text()), [
+                        {"name": "SmokeAda", "uuid": "d8041446-e3ea-325d-b90e-c301ce406f1f"},
+                        {"name": "SmokeBo", "uuid": "0ea12b72-d8f6-3859-a9a3-946565ad4852"},
+                    ])
+
+    def test_payments_require_exact_postings_even_when_totals_match(self):
+        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
+        balances = f"{ada}\t9987.66\n{bo}\t10012.34"
+        grant = "Treasury-Core\tInitial player funds"
+        payment = "Treasury-Pay\tPayment from SmokeAda to SmokeBo: Test11C"
+        rows = [
+            f"2\t3\t1\t{grant}\tstarting-balances\t-10000.00",
+            f"2\t4\t7\t{grant}\t{ada}\t10000.00",
+            f"1\t1\t1\t{grant}\tstarting-balances\t-10000.00",
+            f"1\t2\t6\t{grant}\t{bo}\t10000.00",
+            f"3\t5\t7\t{payment}\t{ada}\t-12.34",
+            f"3\t6\t6\t{payment}\t{bo}\t12.34",
+        ]
+
+        def verify(entries, forbidden="0", count="3"):
+            replies = iter([balances, forbidden, "\n".join(entries), count])
+            return SMOKE["check_payments"](lambda _: next(replies))
+
+        self.assertEqual(verify(rows), "\n".join(rows))
+        for bad in (rows[:-1], rows + rows[-2:], rows[:-1] + [rows[-1].replace(bo, ada)],
+                    [row.replace("Treasury-Pay", "Other") for row in rows]):
+            with self.assertRaises(RuntimeError):
+                verify(bad)
+        with self.assertRaises(RuntimeError):
+            verify(rows, forbidden="1")
+        with self.assertRaises(RuntimeError):
+            verify(rows, count="4")
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

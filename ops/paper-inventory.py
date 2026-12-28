@@ -17,6 +17,7 @@ ANNOTATION = re.compile(r"@(?:Test|RepeatedTest|ParameterizedTest|TestFactory|Te
 LIVE = "integration-tests/tests/src/test/java/net/democracycraft/inttests/"
 SMOKE = "ops/integration/neoforge-smoke.py"
 CLIENTS = "ops/integration/port-smoke.mjs"
+HEADLESS = "ops/integration/headless/players.mjs"
 
 # Each group is (next assertion to port, upstream class stems, related active class stems).
 # Class names omit the Test suffix. Explicitly review new Gradle exclusions.
@@ -93,7 +94,11 @@ def live_plan(path, body):
         return "REST fixture", "Recreate permissions, database and REST process fixtures", []
     if "MockPlayer" in body or "mockclient" in body:
         links = [CLIENTS] if Path(path).stem in ("BalanceCommandTest", "PayCommandTest") else []
-        return "protocol client", "Validate 1.21.1 login and player interactions", links
+        if Path(path).stem in ("FirstJoinSeedsBalanceTest", "BalanceCommandTest", "PayCommandTest",
+                               "ReconnectPersistenceTest", "MultiPlayerTest"):
+            return "protocol client", "Compare remaining Paper assertions with the two-player smoke test", [
+                *links, HEADLESS, SMOKE]
+        return "protocol client", "Adapt scenario to 1.21.1 player interactions", links
     return "server fixture", "Inspect inherited setup, permissions and database assertions", []
 
 

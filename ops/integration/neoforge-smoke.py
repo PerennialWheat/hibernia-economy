@@ -2,7 +2,8 @@
 import argparse
 import base64
 from contextlib import contextmanager
-from hashlib import sha256
+from hashlib import md5, sha256
+import json
 import os
 from pathlib import Path
 import re
@@ -10,10 +11,12 @@ import runpy
 import secrets
 import shutil
 import signal
+import socket
 import subprocess as sp
 import tempfile
 import time
 from urllib.request import urlopen
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "21.1.268"
@@ -133,11 +136,70 @@ def prepare(root, files, port, password):
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    (root / "server.properties").write_text(
-        "server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nwhite-list=true\nenforce-whitelist=true\n"
-        "enable-rcon=false\nenable-query=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\n"
-        "level-type=minecraft:normal\nlevel-seed=1102\nspawn-protection=0\n", encoding="ascii")
     (root / "eula.txt").write_text("eula=true\n", encoding="ascii")
+
+
+PLAYERS = ("SmokeAda", "SmokeBo")
+
+
+def identities():
+    # Minecraft's offline profile identifier (Java UUID.nameUUIDFromBytes).
+    profiles = []
+    for name in PLAYERS:
+        digest = md5(("OfflinePlayer:" + name).encode(), usedforsecurity=False).digest()
+        profiles.append({"name": name, "uuid": str(UUID(bytes=digest, version=3))})
+    return profiles
+
+
+def configure_server(root, players):
+    # Fresh temporary workspace only. Never change the source server's properties.
+    port = 0
+    settings = "online-mode=true\nmax-players=1\n"
+    if players:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        settings = "online-mode=false\nenforce-secure-profile=false\nmax-players=2\ndifficulty=peaceful\n"
+        (root / "whitelist.json").write_text(json.dumps(identities()), encoding="ascii")
+    (root / "server.properties").write_text(
+        f"server-ip=127.0.0.1\nserver-port={port}\nwhite-list=true\nenforce-whitelist=true\n"
+        "enable-rcon=false\nenable-query=false\nview-distance=3\nsimulation-distance=3\n"
+        "level-type=minecraft:normal\nlevel-seed=1102\nspawn-protection=0\n" + settings, encoding="ascii")
+    return port
+
+
+def check_payments(sql):
+    ada, bo = [player["uuid"] for player in identities()]
+    accounts = sql("""
+        SELECT LOWER(bin_to_uuid(owner_uuid_bin)), balance
+        FROM accounts LEFT JOIN account_balances_mat USING(account_id)
+        WHERE account_type='PERSONAL' AND is_archived=0;
+    """).splitlines()
+    if sorted(accounts) != sorted([ada + "\t9987.66", bo + "\t10012.34"]):
+        raise RuntimeError(f"Unexpected personal balances: {accounts}")
+    if sql("SELECT COUNT(*) FROM accounts WHERE display_name='SmokeForbidden';") != "0":
+        raise RuntimeError("A non-operator created a government account")
+
+    # Verify each transfer independently, even if extra transactions net to zero.
+    rows = sql("""
+        SELECT t.txn_id, p.posting_id, a.account_id, t.plugin_system, t.message,
+               IF(a.account_type='PERSONAL', LOWER(bin_to_uuid(a.owner_uuid_bin)), a.display_name), p.amount
+        FROM ledger_txns t JOIN ledger_postings p USING(txn_id) JOIN accounts a USING(account_id)
+        ORDER BY t.txn_id, p.posting_id;
+    """)
+    transactions = {}
+    for row in rows.splitlines():
+        txn, _, _, system, message, account, amount = row.split("\t")
+        transactions.setdefault((txn, system, message), []).append((account, amount))
+    actual = sorted((system, message, sorted(entries)) for (_, system, message), entries in transactions.items())
+    expected = [("Treasury-Core", "Initial player funds",
+                 sorted([("starting-balances", "-10000.00"), (owner, "10000.00")])) for owner in (ada, bo)]
+    expected.append(("Treasury-Pay", "Payment from SmokeAda to SmokeBo: Test11C",
+                     sorted([(ada, "-12.34"), (bo, "12.34")])))
+    if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != "3":
+        raise RuntimeError(f"Expected two starting balances and exactly one payment, got {actual}")
+    print("Ledger verified: two initial grants, one payment, six postings", flush=True)
+    return rows
 
 
 def verify_console(text, first):
@@ -158,8 +220,10 @@ def verify_console(text, first):
             raise RuntimeError("Unexpected server error: " + line[:300])
 
 
-def boot(root, sql, first):
+def boot(root, sql, first, player_port):
     log = root / "console.log"
+    postings = None
+
     def console():
         return log.read_text(encoding="utf8", errors="replace")
 
@@ -209,6 +273,14 @@ def boot(root, sql, first):
                 raise RuntimeError("Missing GovSecurity fixture")
             print(f"Verified {len(expected)} migrations and GovSecurity", flush=True)
             sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
+            if player_port:
+                wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
+                driver = ROOT / "ops/integration/headless/players.mjs"
+                sp.run(["node", str(driver), str(player_port), "fresh" if first else "restart"],
+                       cwd=root, env=java_env(), timeout=75, check=True)
+                for name in PLAYERS:
+                    wait(f"{name} left the game", 15)
+                postings = check_payments(sql)
             if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                 raise RuntimeError("Money invariants failed")
             send("save-all flush")
@@ -224,13 +296,17 @@ def boot(root, sql, first):
                     server.kill()
                     server.wait()
     verify_console(console(), first)
+    return postings
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
     parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
+    parser.add_argument("--players", action="store_true", help="Exercise two loopback-only protocol players")
     args = parser.parse_args()
+    if args.players and not (ROOT / "ops/integration/headless/node_modules/minecraft-protocol").is_dir():
+        parser.error("Run npm ci --ignore-scripts in ops/integration/headless first")
     eula = args.runtime and args.runtime / "eula.txt"
     accepted = eula and eula.is_file() and "eula=true" in eula.read_text().splitlines()
     if not accepted and os.getenv("MINECRAFT_EULA") != "true":
@@ -251,11 +327,18 @@ def main():
         install(root, args.runtime)
         with scratch_db() as (port, password, sql):
             prepare(root, files, port, password)
+            player_port = configure_server(root, args.players)
+            original = None
             for first in (True, False):
                 try:
-                    boot(root, sql, first)
+                    postings = boot(root, sql, first, player_port)
+                    if first:
+                        original = postings
+                    elif postings != original:
+                        raise RuntimeError("Account, transaction or posting identity changed on restart")
                 except Exception:
                     log = root / "console.log"
+
                     if log.exists():
                         for line in log.read_text(encoding="utf8", errors="replace").splitlines()[-12:]:
                             print("server:", line.replace(password, "***")[:240])

@@ -135,7 +135,7 @@ nightly suite. The schedule is 08:37 UTC. Leave the default branch on `neoforge`
 | REST contract | When the committed spec changes | Breaking-change comparison with the PR base or previous push |
 | Flyway and accounting | Every run | Clean and dirty upgrades, validation, money invariants, rejection canary, generated Explorer types and Wrapped SQL |
 | Paper inventory | Every run | Source classification, related checks and outstanding assertions in `paper-inventory.json` |
-| Live dedicated server | Every run on the EULA-enabled fork | Fresh installation, world and database persistence, console checks, save and shutdown |
+| Live dedicated server | Every run on the EULA-enabled fork | Two headless players, payment and ledger checks, save, restart and reconnect |
 | Extended checks | Nightly and manual | Four browser shards, shared financial PIT thresholds and Realty concurrent party creation under load |
 
 The upgrade uses the previous revision for migration changes. Otherwise it replays the latest
@@ -169,8 +169,8 @@ upstream. Keep the release, registry and deployment workflows disabled on this f
 The upstream live harness provisions Paper, Bukkit dependencies, a diagnostic plugin, Nexo
 fixtures and four Paper jars. Preserve its SQL assertions and acceptance scenarios as references.
 For the port, use the [two-account checks](NEOFORGE-DEPLOY.md#acceptance-checks) and
-`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI runs the dedicated server without players and tests the MCP tool offline.
-Multiplayer verification still requires compatible clients and isolated fixtures. Do not attach public pull-request jobs to a workstation or its credentials.
+`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI uses the [headless pair](#disposable-neoforge-startup) for basic multiplayer checks.
+Keep MCP clients for in-game menus, client mods and visual checks. Do not attach public pull-request jobs to a workstation or its credentials.
 
 ### Paper test inventory
 
@@ -200,8 +200,13 @@ After accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA), run the foll
 economy root with an existing NeoForge 21.1.268 installation.
 
 ```sh
-python -B ops/integration/neoforge-smoke.py --build --runtime ../server
+npm ci --prefix ops/integration/headless --ignore-scripts
+python -B ops/integration/neoforge-smoke.py --build --runtime ../server --players
 ```
+
+The two-player check uses Node 22 or newer. Install the locked dependencies once and again when
+the lockfile changes. The uuid override keeps the offline driver's transitive dependencies on a
+patched CommonJS release. For server startup alone, omit both the npm install and `--players`.
 
 The runner reads the existing EULA file and copies only the libraries directory. With no
 `--runtime`, it downloads and checks the installer and requires `MINECRAFT_EULA=true`.
@@ -217,8 +222,21 @@ reapplying migrations or logging either error. Both boots require save and shutd
 Normal exit and handled failures remove the world and database. If the host loses power, inspect
 `docker ps -a --filter name=neoforge-smoke-` and the system temporary directory for leftovers.
 
-This check omits LuckPerms, player connections and client rendering. It verifies registration,
-not completed trades. Keep multiplayer, permission synchronization and modpack checks separate.
+With `--players`, only the disposable server uses offline identities. It binds a dynamic loopback
+port, whitelists SmokeAda and SmokeBo and grants neither operator permissions. Do not copy this
+configuration to a public server. The clients use the Minecraft 1.21.1 protocol, with no launcher,
+MCP bridge, game account tokens or graphical session. The original installation stays untouched.
+
+The clients verify login, player chat, starting balances, denial of government account creation,
+self-payment and insufficient funds. A $12.34 payment must produce both receipts and the expected
+balances before and after reconnecting. The harness reads MariaDB directly to verify exactly two
+starting grants and one payment, with six postings and unchanged account, transaction and posting
+IDs after restart. These expectations use the shipped $10,000 starting balance and English messages.
+Run `python -B ops/paper-inventory.py --filter players.mjs` to find related upstream scenarios.
+
+The driver acknowledges the configuration ping and teleports. It treats the modded recipe list as
+opaque because the vanilla decoder reads its item data incorrectly. Coverage excludes crafting,
+container interactions, shop settlement, LuckPerms synchronization and client rendering.
 
 ## Reviewing an upstream merge
 

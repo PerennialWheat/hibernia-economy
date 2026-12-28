@@ -1,0 +1,14 @@
+{
+  "name": "hibernia-headless-tests",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "minecraft-protocol": "1.68.0"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
+  }
+}

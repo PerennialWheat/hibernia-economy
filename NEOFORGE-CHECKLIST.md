@@ -18,7 +18,12 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Inventory 142 live candidates outside the ChestShop package. Track the separate mock-client test, the 65 ChestShop tests and the legacy hopper benchmark independently. See [inventory usage](NEOFORGE.md#paper-test-inventory).
 - [x] Rehearse a clean boot and restart with the six pinned mods, WorldEdit and WorldGuard, a disposable world and a fresh database. Check all Flyway versions, accounting, government fixture, save and shutdown. See [server runner](NEOFORGE.md#disposable-neoforge-startup).
 - [ ] Resolve Realty's optional WorldEdit and WorldGuard metadata versus actual class loading. Missing classes caused startup failure with exit code zero. Install both for now.
-- [ ] 11C · Prove two simulated 1.21.1 clients can negotiate login, receive chat and execute commands on the isolated server before adapting multiplayer assertions. Keep MCP for real-client verification.
+
+## 11C · Headless multiplayer
+
+- [x] Exercise two whitelisted 1.21.1 protocol players on loopback after fresh startup and restart. Verify both UUIDs, chat, balances, denial of unauthorized account creation, self-payment and overdraft, and both payment receipts.
+- [x] Verify two grants and one transfer against the six ledger postings, including stable IDs and balances after reconnect. See [local and CI instructions](NEOFORGE.md#disposable-neoforge-startup).
+- [ ] Adapt remaining upstream command scenarios. Modded recipes are opaque to the driver. Keep MCP coverage for menus, inventory interactions and client compatibility.
 
 ## 10F · Automated verification
 
@@ -26,7 +31,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Rebuild Explorer database types from MariaDB 10.11, rehearse upgrades with dirty data and verify money invariants and Wrapped queries.
 - [x] Schedule browser tests, shared mutation checks and concurrent Realty party creation. Local PIT improved from 254/274 to 262/274 detected with the existing thresholds.
 - [x] Report incoming and merged checks, excluded fixtures and JVM execution gaps. See [CI triage](NEOFORGE.md#continuous-verification).
-- [ ] Port additional Paper-only fixtures and measure module-specific mutation coverage before enforcing new thresholds. The hosted runner does not exercise live NeoForge clients.
+- [ ] Port additional Paper-only fixtures and measure module-specific mutation coverage before enforcing new thresholds. Hosted protocol tests do not cover graphical clients.
 
 ## Monitoring and compatibility
 
