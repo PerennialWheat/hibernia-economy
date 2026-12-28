@@ -244,9 +244,11 @@ stock vault tag. This exercises the vanilla item handler and leaves modpack tags
 
 SmokeBo and SmokeCy open confirmation screens for the same item. The disposable MariaDB session
 locks SmokeCy’s balance row. A local root session inside that container checks InnoDB lock waits
-to confirm the transaction is blocked before SmokeBo attempts to buy. SmokeBo must get a busy
-message. SmokeCy disconnects before inventory reservation. The harness releases the lock and
-checks for a rollback before SmokeBo retries. The successful $10 trade leaves one diamond with
+to confirm the transaction is blocked before SmokeBo attempts to buy. A hopper pushes five
+diamonds into the linked chest while the debit waits. Hoppers below both inventories must remain
+empty. SmokeBo must get a busy message. SmokeCy disconnects before inventory reservation.
+The harness releases the lock and checks for a rollback before SmokeBo retries.
+The successful $10 trade leaves one diamond with
 SmokeBo and fifteen in the barrel, then five move from the linked chest into the barrel.
 The sale records fifteen and the live registry must show twenty.
 
@@ -261,6 +263,31 @@ Run `python -B ops/paper-inventory.py --filter players.mjs` to find related upst
 The driver acknowledges the configuration ping and teleports. It treats the modded recipe list as
 opaque because the vanilla decoder reads its item data incorrectly. Coverage excludes crafting,
 modded storage, LuckPerms synchronization and client rendering.
+
+### Extended storage and crash verification
+
+Run the same startup command with `--extended` in place of `--players` for scheduled and
+manual CI coverage. CI also selects this mode when the integration harness or Treasury’s
+Elements adapter changes. It includes the normal three-player test and needs a Java 21
+JDK with the Java Debug Interface, a temporary filesystem supporting hard links and access to
+the pinned Create 6.0.10 download on Modrinth. No additional mods go into the release.
+
+The runner copies the clean stopped fixture for each scenario. Create requires a modded client
+handshake, so the Create copy uses a server-only test mod to register an actual item vault and
+link the saved shop. A hopper feeds five diamonds into that vault. The barrel must refill from
+fifteen to twenty, and the link must do the same work again after restart. The ordinary test
+exercises the player commands separately with a tagged chest.
+
+Two other copies use a one-time loopback debugger. It pauses the server at construction of
+the settlement result after reservation, or at creation of the committed payment receipt before
+delivery. The runner terminates only that disposable server, then boots it normally. Both
+cases must preserve the physical delivery intent, refuse a retry and leave saved inventory
+unchanged. The unpaid case must leave no debit or sale. The paid case must retain the matching
+sale and both postings. It runs last because the disposable database is shared between copies.
+
+These are controlled process exits with automatic saving disabled for the interrupted purchase.
+They do not simulate a disk failure or prove that a real interrupted delivery can be replayed.
+Keep manual reconciliation for ambiguous inventory state.
 
 ## Reviewing an upstream merge
 

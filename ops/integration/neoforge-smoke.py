@@ -363,6 +363,17 @@ def interrupt_purchase(container, sql, send, wait, client):
                 time.sleep(.1)
             else:
                 raise TimeoutError("Rival debit never waited on the balance lock")
+            # Keep the debit waiting while vanilla automation interacts with the actual
+            # linked inventories. Insertion is allowed, extraction is protected.
+            send("setblock 33 200 34 hopper")
+            send("setblock 35 200 34 hopper")
+            send("setblock 35 202 34 hopper")
+            send("item replace block 35 202 34 container.0 with minecraft:diamond 5")
+            wait("[Server] SMOKE_AUTOMATION_OK", 10, client, probe=(
+                'execute if data block 35 201 34 Items[{id:"minecraft:diamond",count:5}] '
+                'if data block 33 201 34 Items[{id:"minecraft:diamond",count:16}] '
+                'unless data block 35 202 34 Items[0] unless data block 35 200 34 Items[0] '
+                'unless data block 33 200 34 Items[0] run say SMOKE_AUTOMATION_OK'))
             send('tellraw SmokeAda "SMOKE_BLOCKED"')
             wait("<SmokeAda> SMOKE_RELEASE", 15, client)
             wait("SmokeCy left the game", 10, client)
@@ -393,7 +404,6 @@ def run_players(root, port, first, send, wait, sql, container):
              probe="execute if loaded 33 201 34 run say SMOKE_CHUNK_READY")
         send("fill 32 200 32 37 200 37 stone")
         send("setblock 35 201 34 chest")
-        send("item replace block 35 201 34 container.0 with minecraft:diamond 5")
         send("setblock 33 201 34 barrel")
         send("item replace block 33 201 34 container.0 with minecraft:diamond 16")
         wait("Replaced a slot at 33, 201, 34", 15)
@@ -433,6 +443,8 @@ def run_players(root, port, first, send, wait, sql, container):
             send('execute if score owned smoke matches 1 if score stacks smoke matches 1 '
                  'if data block 33 201 34 Items[{id:"minecraft:diamond",count:20}] '
                  'if block 35 201 34 chest unless data block 35 201 34 Items[0] '
+                 'if block 35 200 34 hopper unless data block 35 200 34 Items[0] '
+                 'if block 33 200 34 hopper unless data block 33 200 34 Items[0] '
                  'run tellraw SmokeBo "SMOKE_INVENTORY_OK"')
             if client.wait(timeout=30):
                 raise RuntimeError("Headless player checks failed")
@@ -441,15 +453,15 @@ def run_players(root, port, first, send, wait, sql, container):
                 client.kill()
 
 
-def boot(root, sql, first, player_port, container):
+@contextmanager
+def running_server(root, options=()):
     log = root / "console.log"
-    postings = None
 
     def console():
         return log.read_text(encoding="utf8", errors="replace")
 
     with log.open("wb") as output, sp.Popen(
-        ["java", "-Xms512M", "-Xmx3G", "@" + LAUNCH_ARGS.as_posix(), "--nogui"],
+        ["java", *options, "-Xms512M", "-Xmx3G", "@" + LAUNCH_ARGS.as_posix(), "--nogui"],
         cwd=root, env=java_env(), stdin=sp.PIPE, stdout=output, stderr=sp.STDOUT
     ) as server:
         def send(command):
@@ -472,44 +484,9 @@ def boot(root, sql, first, player_port, container):
 
         try:
             wait(")! For help,", 240)
-            # A second clean world would otherwise pass all database checks.
-            if first:
-                send("scoreboard objectives add smoke dummy")
-                send("scoreboard players set fixture smoke 11")
-            send("execute if score fixture smoke matches 11 run say HIBERNIA_SMOKE_READY")
-            wait("[Server] HIBERNIA_SMOKE_READY", 30)
-            history = sql("SELECT version FROM flyway_schema_history WHERE version IS NOT NULL AND success=1;")
-            expected = {p.name.split("__")[0][1:] for p in
-                        (ROOT / "economy-flyway/src/main/resources/db/migration").glob("V*__*.sql")}
-            if (not expected or set(history.splitlines()) != expected
-                    or sql("SELECT COUNT(*) FROM flyway_schema_history WHERE success=0;") != "0"):
-                raise RuntimeError("Installed Flyway versions differ from the checked-out migrations")
-            count = len(expected) if first else 0
-            if f"Economy schema ready: {count} migration(s) applied." not in console():
-                raise RuntimeError("Unexpected number of applied migrations")
-            if first:
-                send("gov account create GovSecurity")
-            for _ in range(30):
-                if sql("SELECT COUNT(*) FROM accounts WHERE account_type='GOVERNMENT' "
-                       "AND display_name='GovSecurity' AND is_archived=0;") == "1":
-                    break
-                time.sleep(.5)
-            else:
-                raise RuntimeError("Missing GovSecurity fixture")
-            print(f"Verified {len(expected)} migrations and GovSecurity", flush=True)
-            sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
-            if player_port:
-                wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
-                run_players(root, player_port, first, send, wait, sql, container)
-                for name in PLAYERS:
-                    wait(f"{name} left the game", 15)
-                postings = check_payments(sql)
-                check_firms_and_keys(sql)
-                check_market(sql)
-                check_lease(sql)
-            if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
-                raise RuntimeError("Money invariants failed")
-            send("save-all flush")
+            yield server, send, wait
+            if server.poll() is not None:
+                return
             send("stop")
             if server.wait(timeout=90):
                 raise RuntimeError("Unclean server shutdown")
@@ -521,6 +498,52 @@ def boot(root, sql, first, player_port, container):
                 except (OSError, sp.TimeoutExpired):
                     server.kill()
                     server.wait()
+
+
+def boot(root, sql, first, player_port, container):
+    postings = None
+    with running_server(root) as (_, send, wait):
+        def console():
+            return (root / "console.log").read_text(encoding="utf8", errors="replace")
+
+        # A second clean world would otherwise pass all database checks.
+        if first:
+            send("scoreboard objectives add smoke dummy")
+            send("scoreboard players set fixture smoke 11")
+        send("execute if score fixture smoke matches 11 run say HIBERNIA_SMOKE_READY")
+        wait("[Server] HIBERNIA_SMOKE_READY", 30)
+        history = sql("SELECT version FROM flyway_schema_history WHERE version IS NOT NULL AND success=1;")
+        expected = {p.name.split("__")[0][1:] for p in
+                    (ROOT / "economy-flyway/src/main/resources/db/migration").glob("V*__*.sql")}
+        if (not expected or set(history.splitlines()) != expected
+                or sql("SELECT COUNT(*) FROM flyway_schema_history WHERE success=0;") != "0"):
+            raise RuntimeError("Installed Flyway versions differ from the checked-out migrations")
+        count = len(expected) if first else 0
+        if f"Economy schema ready: {count} migration(s) applied." not in console():
+            raise RuntimeError("Unexpected number of applied migrations")
+        if first:
+            send("gov account create GovSecurity")
+        for _ in range(30):
+            if sql("SELECT COUNT(*) FROM accounts WHERE account_type='GOVERNMENT' "
+                   "AND display_name='GovSecurity' AND is_archived=0;") == "1":
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError("Missing GovSecurity fixture")
+        print(f"Verified {len(expected)} migrations and GovSecurity", flush=True)
+        sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
+        if player_port:
+            wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
+            run_players(root, player_port, first, send, wait, sql, container)
+            for name in PLAYERS:
+                wait(f"{name} left the game", 15)
+            postings = check_payments(sql)
+            check_firms_and_keys(sql)
+            check_market(sql)
+            check_lease(sql)
+        if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
+            raise RuntimeError("Money invariants failed")
+        send("save-all flush")
     verify_console(console(), first)
     return postings
 
@@ -530,7 +553,11 @@ def main():
     parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
     parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
     parser.add_argument("--players", action="store_true", help="Exercise three loopback-only protocol players")
+    parser.add_argument("--extended", action="store_true",
+                        help="Also run Create hopper tests and two process-loss scenarios in disposable copies")
     args = parser.parse_args()
+    if args.extended:
+        args.players = True
     if args.players and not (ROOT / "ops/integration/headless/node_modules/minecraft-protocol").is_dir():
         parser.error("Run npm ci --ignore-scripts in ops/integration/headless first")
     eula = args.runtime and args.runtime / "eula.txt"
@@ -571,6 +598,16 @@ def main():
                             print("server:", safe[:240])
                     raise
                 print("Clean boot passed" if first else "Restart passed", flush=True)
+            if args.extended:
+                extra = runpy.run_path(str(ROOT / "ops/integration/extended.py"))
+                extra["verify_create"](root, java_env(), running_server, verify_console, check_market, sql)
+                # Both copies start at the same clean inventory snapshot. Only the last
+                # scenario changes committed money in this disposable database.
+                for stage in ("unpaid", "paid"):
+                    extra["verify_crash"](root, java_env(), running_server, verify_console, sql,
+                                          player_port, identities(), stage)
+                if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
+                    raise RuntimeError("Money invariants failed after crash recovery")
 
 
 if __name__ == "__main__":

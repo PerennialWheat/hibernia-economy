@@ -9,6 +9,9 @@ from unittest.mock import patch
 SMOKE = runpy.run_path(str(Path(__file__).with_name("neoforge-smoke.py")))
 
 
+EXTENDED = runpy.run_path(str(Path(__file__).with_name("extended.py")))
+
+
 class ServerSmokeTest(unittest.TestCase):
     def test_template_isolation(self):
         for mod in ("business", "treasury", "treasury-api-plugin", "realty/realty-neoforge"):
@@ -165,7 +168,7 @@ class ServerSmokeTest(unittest.TestCase):
                 process.return_value.__enter__.return_value.returncode = 0
                 with self.assertRaisesRegex(RuntimeError, "survived rollback"):
                     SMOKE["interrupt_purchase"]("scratch", lambda _: next(responses), lambda _: None,
-                                                lambda *_: None, None)
+                                                lambda *_, **kwargs: None, None)
 
     def test_lease_history_matches_terms_and_parties(self):
         ada, bo, cy = [p["uuid"] for p in SMOKE["identities"]()]
@@ -176,6 +179,47 @@ class ServerSmokeTest(unittest.TestCase):
                     rows.splitlines()[0], rows + "\n" + rows.splitlines()[1]):
             with self.assertRaises(RuntimeError):
                 SMOKE["check_lease"](lambda _: bad)
+
+    def test_crash_requires_exactly_one_matching_charge_or_none(self):
+        seller, buyer, trade = [p["uuid"] for p in SMOKE["identities"]()]
+        debit = f"{buyer}\t-10.00\tDIAMOND\t1\t10.00"
+        credit = f"{seller}\t10.00\tDIAMOND\t1\t10.00"
+
+        def check(stage, totals, postings):
+            balances = (f"{buyer}\t9882.34\n{seller}\t10067.66" if stage == "paid"
+                        else f"{buyer}\t9892.34\n{seller}\t10057.66")
+            responses = iter([totals, balances, postings])
+            EXTENDED["check_crash"](lambda _: next(responses), stage, trade, buyer, seller)
+
+        check("unpaid", "10\n20\n1", "")
+        check("paid", "11\n22\n2", debit + "\n" + credit)
+        for bad in ("", debit, debit + "\n" + debit, credit + "\n" + debit.replace(buyer, seller)):
+            with self.assertRaises(RuntimeError):
+                check("paid", "11\n22\n2", bad)
+        with self.assertRaises(RuntimeError):
+            check("unpaid", "11\n22\n2", "")
+        with self.assertRaises(RuntimeError):
+            check("unpaid", "10\n20\n1", debit)
+
+    def test_interrupted_intent_must_be_unique_and_physical(self):
+        seller, buyer, trade = [p["uuid"] for p in SMOKE["identities"]()]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "config/treasury/pending-deliveries"
+            folder.mkdir(parents=True)
+            record = dict(customer=buyer, id=trade, owner=seller, amount="10.00", shop="fixture", purchase=True, quantity=1,
+                          item="minecraft:diamond", readOnlyReservation=False)
+            path = folder / (trade + ".json")
+            path.write_text(json.dumps(record))
+            self.assertEqual(trade, EXTENDED["intent"](root, buyer, seller))
+            with self.assertRaises(RuntimeError):
+                EXTENDED["intent"](root, trade, seller)
+            path.write_text(json.dumps(dict(record, readOnlyReservation=True)))
+            with self.assertRaises(RuntimeError):
+                EXTENDED["intent"](root, buyer, seller)
+            (folder / "duplicate.json").write_text(json.dumps(record))
+            with self.assertRaises(RuntimeError):
+                EXTENDED["intent"](root, buyer, seller)
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

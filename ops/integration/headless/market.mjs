@@ -93,6 +93,23 @@ async function lease(a, b, fresh) {
   await b.command('/realty info testlease', /Leased by SmokeBo/);
 }
 
+export async function crashPurchase(buyer, recovering) {
+  await buyer.command('SMOKE_CRASH_READY', /SMOKE_CRASH_GO/);
+  const shop = await openShop(buyer.client);
+  const confirm = await confirmPurchase(buyer.client, shop);
+  if (recovering) {
+    const held = buyer.expect(/Trade unavailable or shop changed/);
+    confirm.click(11);
+    await held;
+    await buyer.command('SMOKE_HELD', /SMOKE_NO_REPLAY/);
+  } else {
+    confirm.click(11);
+    // The test runner stops this process when the disposable server hits the breakpoint.
+    await buyer.expect(/Bought 1x Diamond/);
+    assert.fail('Unexpected delivery before forced shutdown');
+  }
+}
+
 export async function market(a, b, c, fresh) {
   // Fixed chat markers synchronize the console fixture with the two clients.
   if (fresh) {

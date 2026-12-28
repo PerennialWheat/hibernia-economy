@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { market } from './market.mjs';
+import { crashPurchase, market } from './market.mjs';
 import protocol from 'minecraft-protocol';
 
 const port = Number(process.argv[2]);
 const phase = process.argv[3];
 assert(Number.isInteger(port) && port > 1023 && port <= 65535);
-assert(['fresh', 'restart'].includes(phase));
+assert(['fresh', 'restart', 'crash', 'recover'].includes(phase));
 const whitelist = JSON.parse(readFileSync('whitelist.json', 'utf8'));
 assert.deepEqual(whitelist.map(p => p.name), ['SmokeAda', 'SmokeBo', 'SmokeCy']);
 
@@ -148,6 +148,11 @@ async function business(a, b) {
 }
 
 async function exercise() {
+  if (phase === 'crash' || phase === 'recover') {
+    const buyer = player(whitelist[1]);
+    await buyer.ready;
+    return crashPurchase(buyer, phase === 'recover');
+  }
   const [a, b, c] = whitelist.map(player);
   await Promise.all([a.ready, b.ready, c.ready]);
   const heard = once(b.messages, 'chat');

@@ -45,7 +45,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Exercise stock vault linking with a tagged vanilla chest. Check the receipt, restock, saved inventory and vault unlink after restart.
 - [x] Verify rent, denied landlord extension and one tenant extension against contract, history and ledger. Check ten transactions and twenty postings on both boots.
 - [x] [Hosted run 52380806350](https://github.com/PerennialWheat/hibernia-economy/actions/runs/52380806350) reproduced MariaDB error 1020 on the second PersonalParty lookup. Realty 7163e19c bounds retries to five fresh lookups with backoff. The regression tests and 1,000 rounds per party kind passed with eight callers each.
-- [ ] Separate scenarios remain for Create-specific handlers, automation during settlement, hard crashes after reservation or commit and client rendering.
+- [x] See 11G for Create storage, hopper contention and controlled crashes.
+
+## 11G · Hopper contention, Create storage and interrupted deliveries
+
+- [x] Hold a real balance lock while an input hopper feeds the linked chest and extraction hoppers attempt to drain the protected shop and vault. Verify the saved inventories across restart.
+- [x] Bind a Create 6.0.10 item vault using a disposable server-side fixture. Exercise real hopper insertions and restocking before and after restart. Vanilla protocol clients cannot perform Create's modded handshake.
+- [x] Stop the disposable JVM after stock reservation before commit, then independently after commit before delivery. Check the physical intent, review hold, receipt, postings, balances and saved stock on recovery. See [extended checks](NEOFORGE.md#extended-storage-and-crash-verification).
+- [ ] Client rendering, full modpack interactions and power loss during a world save remain outside the automated scenarios. Retain manual review for ambiguous deliveries.
 
 ## 10F · Automated verification
 
