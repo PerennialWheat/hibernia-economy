@@ -1,4 +1,4 @@
-package io.paradaux.business;
+package io.paradaux.hibernia.testsupport;
 
 /** Initialize registries before Mockito loads ServerPlayer, even when running a single test. */
 public interface MinecraftTest {

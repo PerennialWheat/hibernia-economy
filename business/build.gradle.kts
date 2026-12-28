@@ -93,7 +93,6 @@ sourceSets {
             "io/paradaux/business/commands/FirmReleaseNameCommandTest.java",
             "io/paradaux/business/commands/MenuCommandsTest.java",
             "io/paradaux/business/commands/PublicDepositCommandTest.java",
-            "io/paradaux/business/commands/ReloadCommandTest.java",
             "io/paradaux/business/commands/ShopAliasCommandTest.java",
             "io/paradaux/business/dialogs/FirmDashboardTest.java",
             "io/paradaux/business/dialogs/FirmMenuTest.java",

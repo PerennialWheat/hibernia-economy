@@ -168,6 +168,46 @@ def configure_server(root, players):
     return port
 
 
+def check_firms_and_keys(sql):
+    ada, bo = [player["uuid"] for player in identities()]
+    accounts = sql("""
+        SELECT f.display_name, LOWER(bin_to_uuid(f.proprietor_uuid_bin)), a.display_name,
+               a.account_id=f.default_account_id, COALESCE(b.balance, 0.00)
+        FROM firm f JOIN firm_accounts fa USING(firm_id)
+        JOIN accounts a ON a.account_id=fa.account_id
+        LEFT JOIN account_balances_mat b ON b.account_id=a.account_id
+        WHERE fa.removed_at IS NULL AND f.is_archived=0 AND a.is_archived=0 AND a.account_type='BUSINESS';
+    """)
+    if sorted(accounts.splitlines()) != sorted([
+        f"MapleWorks\t{ada}\tMapleWorks Corporate Account\t1\t50.00",
+        f"MapleWorks\t{ada}\tReserve\t0\t0.00",
+        f"PineWorks\t{bo}\tPineWorks Corporate Account\t1\t0.00",
+    ]):
+        raise RuntimeError(f"Unexpected active firm accounts: {accounts}")
+    staff = sql("""
+        SELECT LOWER(bin_to_uuid(e.player_uuid_bin)), e.left_at IS NULL
+        FROM firm_employee e JOIN firm f USING(firm_id) WHERE f.display_name='MapleWorks';
+    """)
+    # The proprietor is stored on firm. Only the hired player has an employment row.
+    if staff != bo + "\t0":
+        raise RuntimeError(f"Unexpected employment records: {staff}")
+
+    # Never return credential material to the test runner.
+    keys = sql("""
+        SELECT k.key_type, LOWER(bin_to_uuid(k.owner_uuid_bin)), k.revoked, k.token IS NULL,
+               IF(k.account_id IS NULL, '-', LOWER(bin_to_uuid(a.owner_uuid_bin))),
+               IF(k.firm_id IS NULL, '-', f.display_name)
+        FROM api_keys k LEFT JOIN accounts a ON a.account_id=k.account_id AND a.account_type='PERSONAL'
+        LEFT JOIN firm f ON f.firm_id=k.firm_id;
+    """)
+    if sorted(keys.splitlines()) != [
+        f"BUSINESS\t{ada}\t1\t1\t-\tMapleWorks",
+        f"PERSONAL\t{ada}\t1\t1\t{ada}\t-",
+    ]:
+        raise RuntimeError(f"Unexpected key scope, owner, revocation or storage: {keys}")
+    print("Firm accounts, employment history and revoked key scopes verified", flush=True)
+
+
 def check_payments(sql):
     ada, bo = [player["uuid"] for player in identities()]
     accounts = sql("""
@@ -175,7 +215,7 @@ def check_payments(sql):
         FROM accounts LEFT JOIN account_balances_mat USING(account_id)
         WHERE account_type='PERSONAL' AND is_archived=0;
     """).splitlines()
-    if sorted(accounts) != sorted([ada + "\t9987.66", bo + "\t10012.34"]):
+    if sorted(accounts) != sorted([ada + "\t9937.66", bo + "\t10012.34"]):
         raise RuntimeError(f"Unexpected personal balances: {accounts}")
     if sql("SELECT COUNT(*) FROM accounts WHERE display_name='SmokeForbidden';") != "0":
         raise RuntimeError("A non-operator created a government account")
@@ -196,9 +236,14 @@ def check_payments(sql):
                  sorted([("starting-balances", "-10000.00"), (owner, "10000.00")])) for owner in (ada, bo)]
     expected.append(("Treasury-Pay", "Payment from SmokeAda to SmokeBo: Test11C",
                      sorted([(ada, "-12.34"), (bo, "12.34")])))
-    if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != "3":
-        raise RuntimeError(f"Expected two starting balances and exactly one payment, got {actual}")
-    print("Ledger verified: two initial grants, one payment, six postings", flush=True)
+    corporate = "MapleWorks Corporate Account"
+    expected.extend([
+        ("BusinessPlugin", "Business deposit: Invoice 42", sorted([(ada, "-75.00"), (corporate, "75.00")])),
+        ("BusinessPlugin", "Business withdrawal", sorted([(ada, "25.00"), (corporate, "-25.00")])),
+    ])
+    if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != "5":
+        raise RuntimeError(f"Expected two grants, payment, deposit and withdrawal, got {actual}")
+    print("Ledger verified: five transactions, ten postings", flush=True)
     return rows
 
 
@@ -277,10 +322,11 @@ def boot(root, sql, first, player_port):
                 wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
                 driver = ROOT / "ops/integration/headless/players.mjs"
                 sp.run(["node", str(driver), str(player_port), "fresh" if first else "restart"],
-                       cwd=root, env=java_env(), timeout=75, check=True)
+                       cwd=root, env=java_env(), timeout=165, check=True)
                 for name in PLAYERS:
                     wait(f"{name} left the game", 15)
                 postings = check_payments(sql)
+                check_firms_and_keys(sql)
             if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                 raise RuntimeError("Money invariants failed")
             send("save-all flush")
@@ -341,7 +387,8 @@ def main():
 
                     if log.exists():
                         for line in log.read_text(encoding="utf8", errors="replace").splitlines()[-12:]:
-                            print("server:", line.replace(password, "***")[:240])
+                            safe = re.sub(r"[\w-]{12,}\.[\w-]+\.[\w-]+", "[redacted]", line.replace(password, "***"))
+                            print("server:", safe[:240])
                     raise
                 print("Clean boot passed" if first else "Restart passed", flush=True)
 

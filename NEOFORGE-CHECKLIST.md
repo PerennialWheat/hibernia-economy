@@ -25,6 +25,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Verify two grants and one transfer against the six ledger postings, including stable IDs and balances after reconnect. See [local and CI instructions](NEOFORGE.md#disposable-neoforge-startup).
 - [ ] Adapt remaining upstream command scenarios. Modded recipes are opaque to the driver. Keep MCP coverage for menus, inventory interactions and client compatibility.
 
+## 11D · Treasury, Business and TreasuryAPI command coverage
+
+- [x] Enable six upstream unit suites for directory balance lookup, Business reload errors, personal, firm and government key handlers and Explorer UI access. Share registry bootstrap across the three mods.
+- [x] Exercise rejected payments, history, cross-firm account isolation, staff permissions and transitions, and personal and business key lifecycles with two non-operators.
+- [x] Check five transactions, ten postings, firm balances, employment history and revoked key scopes on fresh startup and restart. See [runner instructions](NEOFORGE.md#disposable-neoforge-startup).
+- [ ] 60 unit files remain excluded. The linked protocol scenarios cover selected assertions. Government key issuance with elevated permissions and REST authentication still need separate end-to-end coverage in this runner.
+
 ## 10F · Automated verification
 
 - [x] Adapt upstream checks for the pinned NeoForge build and reuse Economy Explorer CI. The previous browser shard failed during npm cache installation, before Playwright started.

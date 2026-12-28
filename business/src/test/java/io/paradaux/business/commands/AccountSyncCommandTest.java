@@ -23,7 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** {@code account sync} checks the caller's relationship to the firm (ADT-293). */
-class AccountSyncCommandTest implements io.paradaux.business.MinecraftTest {
+class AccountSyncCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmStaffService staff = mock(FirmStaffService.class);
     private final FirmAccountService accounts = mock(FirmAccountService.class);

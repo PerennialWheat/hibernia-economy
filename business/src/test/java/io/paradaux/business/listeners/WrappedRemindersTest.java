@@ -25,7 +25,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class WrappedRemindersTest implements io.paradaux.business.MinecraftTest {
+class WrappedRemindersTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     BusinessMessages messages;

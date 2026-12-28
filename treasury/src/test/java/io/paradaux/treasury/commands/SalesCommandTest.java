@@ -30,7 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 /** {@code /sales} takes its page and day window straight from chat; both must be clamped. */
 @ExtendWith(MockitoExtension.class)
-class SalesCommandTest implements io.paradaux.treasury.MinecraftTest {
+class SalesCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     SalesQueryApi sales;

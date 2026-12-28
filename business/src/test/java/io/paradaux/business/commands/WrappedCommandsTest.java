@@ -29,7 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class WrappedCommandsTest implements io.paradaux.business.MinecraftTest {
+class WrappedCommandsTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     BusinessMessages message;

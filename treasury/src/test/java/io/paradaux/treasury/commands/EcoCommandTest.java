@@ -22,7 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** ADT-252: /eco accepts a player the economy knows even if the usercache does not. */
-class EcoCommandTest implements io.paradaux.treasury.MinecraftTest {
+class EcoCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private AccountService accountService;
     private LedgerService ledgerService;

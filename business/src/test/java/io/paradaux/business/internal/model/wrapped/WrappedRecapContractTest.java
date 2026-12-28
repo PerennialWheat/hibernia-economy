@@ -35,7 +35,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * what the script writes. These tests are the plugin's half: the limits and styles must match, and
  * every sample must parse, mean the same once parsed, and render.
  */
-class WrappedRecapContractTest implements io.paradaux.business.MinecraftTest {
+class WrappedRecapContractTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     /** The firm samples {@code ops/wrapped} writes for Business. Absent until that script has produced them. */
     private static final String FIRM_SAMPLES = "/wrapped/firm-recap-samples.json";

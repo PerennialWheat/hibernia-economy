@@ -63,7 +63,7 @@ class ServerSmokeTest(unittest.TestCase):
 
     def test_payments_require_exact_postings_even_when_totals_match(self):
         ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
-        balances = f"{ada}\t9987.66\n{bo}\t10012.34"
+        balances = f"{ada}\t9937.66\n{bo}\t10012.34"
         grant = "Treasury-Core\tInitial player funds"
         payment = "Treasury-Pay\tPayment from SmokeAda to SmokeBo: Test11C"
         rows = [
@@ -73,14 +73,18 @@ class ServerSmokeTest(unittest.TestCase):
             f"1\t2\t6\t{grant}\t{bo}\t10000.00",
             f"3\t5\t7\t{payment}\t{ada}\t-12.34",
             f"3\t6\t6\t{payment}\t{bo}\t12.34",
+            f"4\t7\t7\tBusinessPlugin\tBusiness deposit: Invoice 42\t{ada}\t-75.00",
+            "4\t8\t8\tBusinessPlugin\tBusiness deposit: Invoice 42\tMapleWorks Corporate Account\t75.00",
+            f"5\t9\t7\tBusinessPlugin\tBusiness withdrawal\t{ada}\t25.00",
+            "5\t10\t8\tBusinessPlugin\tBusiness withdrawal\tMapleWorks Corporate Account\t-25.00",
         ]
 
-        def verify(entries, forbidden="0", count="3"):
+        def verify(entries, forbidden="0", count="5"):
             replies = iter([balances, forbidden, "\n".join(entries), count])
             return SMOKE["check_payments"](lambda _: next(replies))
 
         self.assertEqual(verify(rows), "\n".join(rows))
-        for bad in (rows[:-1], rows + rows[-2:], rows[:-1] + [rows[-1].replace(bo, ada)],
+        for bad in (rows[:-1], rows + rows[-2:], rows[:-1] + [rows[-1].replace("MapleWorks", "PineWorks")],
                     [row.replace("Treasury-Pay", "Other") for row in rows]):
             with self.assertRaises(RuntimeError):
                 verify(bad)
@@ -88,6 +92,27 @@ class ServerSmokeTest(unittest.TestCase):
             verify(rows, forbidden="1")
         with self.assertRaises(RuntimeError):
             verify(rows, count="4")
+
+    def test_firm_and_key_ownership(self):
+        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
+        firms = (f"MapleWorks\t{ada}\tMapleWorks Corporate Account\t1\t50.00\n"
+                 f"MapleWorks\t{ada}\tReserve\t0\t0.00\nPineWorks\t{bo}\tPineWorks Corporate Account\t1\t0.00")
+        staff = f"{bo}\t0"
+        keys = f"PERSONAL\t{ada}\t1\t1\t{ada}\t-\nBUSINESS\t{ada}\t1\t1\t-\tMapleWorks"
+
+        def verify(accounts, employees, credentials):
+            replies = iter([accounts, employees, credentials])
+            SMOKE["check_firms_and_keys"](lambda _: next(replies))
+
+        verify(firms, staff, keys)
+        for bad in (keys.replace(ada, bo), keys.replace("MapleWorks", "PineWorks"),
+                    keys.replace("\t1\t1", "\t0\t1"), keys.replace("\t1\t1", "\t1\t0")):
+            with self.assertRaises(RuntimeError):
+                verify(firms, staff, bad)
+        with self.assertRaises(RuntimeError):
+            verify(firms.replace("50.00", "0.00"), staff, keys)
+        with self.assertRaises(RuntimeError):
+            verify(firms, staff.replace("\t0", "\t1"), keys)
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

@@ -7,6 +7,10 @@ plugins {
     id("com.gradleup.shadow")
 }
 
+sourceSets.test {
+    java.srcDir(rootProject.file("test-support/src/neoforge/java"))
+}
+
 // CI supplies the upstream rolling version. Local builds use the checked-out
 // commit, including detached HEADs, without relying on the wall clock.
 val modVersion = providers.gradleProperty("version").orElse(

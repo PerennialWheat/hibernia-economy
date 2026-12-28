@@ -20,7 +20,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class FirmChatPrivacyTest implements io.paradaux.business.MinecraftTest {
+class FirmChatPrivacyTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final UUID id = UUID.randomUUID();
     private final ServerPlayer player = mock(ServerPlayer.class);
     private final FirmService firms = mock(FirmService.class);

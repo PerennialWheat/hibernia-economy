@@ -17,7 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class SalesExportCommandTest implements io.paradaux.business.MinecraftTest {
+class SalesExportCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmStaffService staff = mock(FirmStaffService.class);
     private final FirmConfiguration config = mock(FirmConfiguration.class);

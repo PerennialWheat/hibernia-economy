@@ -2,7 +2,7 @@ package io.paradaux.business.commands;
 
 import static org.mockito.Mockito.*;
 
-import io.paradaux.business.MinecraftTest;
+import io.paradaux.hibernia.testsupport.MinecraftTest;
 import io.paradaux.business.internal.model.Firm;
 import io.paradaux.business.commands.resolvers.FirmName;
 import io.paradaux.business.platform.BusinessPermissions;

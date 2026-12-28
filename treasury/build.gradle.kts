@@ -124,7 +124,6 @@ sourceSets {
             "io/paradaux/treasury/tasks/SalaryTaskTest.java",
             "io/paradaux/treasury/adapters/VaultEconomyAdapterTest.java",
             "io/paradaux/treasury/dialogs/WrappedDialogTest.java",
-            "io/paradaux/treasury/commands/BalanceCommandTest.java",
             "io/paradaux/treasury/commands/FineCommandAuthorizationTest.java",
             "io/paradaux/treasury/commands/FineCommandTest.java",
             "io/paradaux/treasury/commands/GovCommandTest.java",

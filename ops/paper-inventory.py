@@ -27,7 +27,7 @@ GROUPS = {
         ("Permission groups, scheduling and salary payouts", "SalaryTask SalaryConfiguration SalaryServiceImpl", ""),
         ("Elements redirects, collisions and authorization", "VaultEconomyAdapter", "ElementsAccountRouting"),
         ("Book navigation and visibility", "WrappedDialog", "WrappedBook WrappedCommand"),
-        ("Player and console command outcomes", "BalanceCommand GovCommand", "TreasuryCommandGateTable"),
+        ("Player and console command outcomes", "GovCommand", "TreasuryCommandGateTable"),
         ("Department spend and rejection paths", "FineCommandAuthorization FineCommand", "FineAccess"),
         ("Transfer receipts, funds and self-payment", "PayCommand", "PayTargetResolver"),
         ("History permissions and paging", "TransactionsCommand", "TransactionEntryRenderer"),
@@ -52,7 +52,6 @@ GROUPS = {
         ("Mandate commands and settlement", "DirectDebitCommands", "DirectDebitServiceImpl"),
         ("Command and inventory menu navigation", "MenuCommands FirmDashboard FirmMenu", "FirmMenuAdapter"),
         ("Wrapped display and visibility", "WrappedDialog", "WrappedCommands"),
-        ("Atomic Business reload", "ReloadCommand", ""),
         ("Elements shop command routing", "ShopAliasCommand", ""),
         ("Native placeholders and missing-provider fallback",
          "BusinessPlaceholderExpansion BusinessPlaceholderHook BusinessWithoutPlaceholderApi", "BusinessPlaceholders"),
@@ -66,9 +65,6 @@ GROUPS = {
         ("Server thread and message delivery", "BusinessMessages MainThreadAccess", "BusinessMessageKeyAudit"),
     ],
     "treasury-api-plugin": [
-        ("Key grants, revocation and sender checks", "BusinessKeyHandler GovernmentKeyHandler PersonalKeyHandler",
-         "ApiKeyServiceImpl"),
-        ("UI access commands", "UiAccessHandler", "ExplorerUiServiceImpl"),
         ("Optional dependency startup", "TreasuryAPIModuleSoftDepend", ""),
         ("Operator and player defaults", "TreasuryApiPermissionDefaults", ""),
         ("Scheduling, cancellation and convergence", "GroupReconciliationTask ReconciliationScheduling",
@@ -88,6 +84,8 @@ def live_plan(path, body):
         return "diagnostic fixture", "Replace Bukkit diagnostics with server-side observations", []
     if group == "lifecycle":
         return "lifecycle", "Recreate stop, recovery and persistence assertions", [SMOKE]
+    if group == "restapi" and Path(path).stem == "TreasuryApiCommandTest":
+        return "protocol client", "Compare remaining key scopes and permissions", [HEADLESS, SMOKE]
     if group == "restapi":
         if Path(path).name.startswith(("Market", "ShopDirectory")):
             return "Elements market", "Seed Elements registry then assert REST responses", []
@@ -95,7 +93,9 @@ def live_plan(path, body):
     if "MockPlayer" in body or "mockclient" in body:
         links = [CLIENTS] if Path(path).stem in ("BalanceCommandTest", "PayCommandTest") else []
         if Path(path).stem in ("FirstJoinSeedsBalanceTest", "BalanceCommandTest", "PayCommandTest",
-                               "ReconnectPersistenceTest", "MultiPlayerTest"):
+                               "ReconnectPersistenceTest", "MultiPlayerTest", "PayCommandRejectionsTest",
+                               "TransactionsCommandTest", "FirmCommandsTest", "StaffCommandsTest",
+                               "AccountCommandsTest", "CrossFirmIsolationTest"):
             return "protocol client", "Compare remaining Paper assertions with the two-player smoke test", [
                 *links, HEADLESS, SMOKE]
         return "protocol client", "Adapt scenario to 1.21.1 player interactions", links

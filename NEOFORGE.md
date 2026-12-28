@@ -227,11 +227,18 @@ port, whitelists SmokeAda and SmokeBo and grants neither operator permissions. D
 configuration to a public server. The clients use the Minecraft 1.21.1 protocol, with no launcher,
 MCP bridge, game account tokens or graphical session. The original installation stays untouched.
 
-The clients verify login, player chat, starting balances, denial of government account creation,
-self-payment and insufficient funds. A $12.34 payment must produce both receipts and the expected
-balances before and after reconnecting. The harness reads MariaDB directly to verify exactly two
-starting grants and one payment, with six postings and unchanged account, transaction and posting
-IDs after restart. These expectations use the shipped $10,000 starting balance and English messages.
+Both non-operators verify login, player chat and starting balances. They check unauthorized
+government account creation, self-payment, overdraft, invalid amounts and an unknown recipient.
+A $12.34 payment must produce both receipts and appear in transaction history. The players create
+two firms, test account isolation, deposit $75, withdraw $25 and exercise hiring, promotion,
+demotion and dismissal. An employee must be unable to withdraw money or issue a firm key.
+
+The driver checks personal and firm key issuance, listing, unauthorized management attempts,
+rotation and terminal revocation. It suppresses credentials in chat diagnostics.
+On both boots the harness checks MariaDB for the two grants, payment, deposit and withdrawal
+with exactly ten postings and stable IDs. It also checks personal and corporate balances,
+firm ownership, employment history, key scopes, revocation and absence of stored bearer tokens.
+These expectations use the shipped $10,000 starting balance and English messages.
 Run `python -B ops/paper-inventory.py --filter players.mjs` to find related upstream scenarios.
 
 The driver acknowledges the configuration ping and teleports. It treats the modded recipe list as

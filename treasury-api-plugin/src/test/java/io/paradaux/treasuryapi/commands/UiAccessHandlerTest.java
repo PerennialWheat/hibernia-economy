@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,12 +15,10 @@ import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasuryapi.services.ExplorerUiService;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
 
 /**
  * Unit coverage for the (now thin) {@link UiAccessHandler}: it resolves player
@@ -31,13 +28,14 @@ import org.mockito.MockedStatic;
  * delegation, and success/partial rendering. Persistence + Keycloak orchestration
  * is covered separately in {@code ExplorerUiServiceImplTest}.
  */
-class UiAccessHandlerTest {
+class UiAccessHandlerTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private ExplorerUiService service;
     private Message message;
     private UiAccessHandler handler;
     private io.paradaux.treasury.api.TreasuryApi treasury;
-    private Player sender;
+    private ServerPlayer sender;
+    private CommandSourceStack source;
 
     private final UUID playerId = UUID.randomUUID();
 
@@ -48,9 +46,11 @@ class UiAccessHandlerTest {
         treasury = mock(io.paradaux.treasury.api.TreasuryApi.class);
         handler = new UiAccessHandler(service, message, treasury);
 
-        sender = mock(Player.class);
-        when(sender.getUniqueId()).thenReturn(playerId);
-        when(sender.getName()).thenReturn("Alice");
+        sender = mock(ServerPlayer.class);
+        source = mock(CommandSourceStack.class);
+        when(source.getPlayer()).thenReturn(sender);
+        when(sender.getUUID()).thenReturn(playerId);
+        when(sender.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(playerId, "Alice"));
     }
 
     // ---- Link ----
@@ -133,13 +133,10 @@ class UiAccessHandlerTest {
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.grantRole(targetUuid, "ADMIN", playerId)).thenReturn("admin");
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserAdd(sender, "ADMIN", "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserAdd(source, "ADMIN", "Bob");
 
         verify(service).grantRole(targetUuid, "ADMIN", playerId);
-        verify(message).send(sender, "treasuryapi.ui.user.added", "role", "admin", "player", "Bob");
+        verify(message).send(source, "treasuryapi.ui.user.added", "role", "admin", "player", "Bob");
     }
 
     @Test
@@ -147,12 +144,9 @@ class UiAccessHandlerTest {
         UUID targetUuid = UUID.randomUUID();
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.grantRole(eq(targetUuid), eq("government"), isNull())).thenReturn("government");
-        CommandSender console = mock(CommandSender.class); // not a Player
+        CommandSourceStack console = mock(CommandSourceStack.class); // not a Player
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserAdd(console, "government", "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserAdd(console, "government", "Bob");
 
         verify(service).grantRole(eq(targetUuid), eq("government"), isNull());
     }
@@ -162,12 +156,9 @@ class UiAccessHandlerTest {
         // ADT-38 / behaviour/0002: getOfflinePlayer fabricates a deterministic UUID for
         // any string, so a never-seen name must be refused before any service call.
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            NotFoundException ex =
-                    assertThrows(NotFoundException.class, () -> handler.doUserAdd(sender, "admin", "Ghost"));
-            org.junit.jupiter.api.Assertions.assertEquals("treasuryapi.ui.user.unknown-player", ex.getMessage());
-            bukkit.verifyNoInteractions();
-        }
+        NotFoundException ex =
+                assertThrows(NotFoundException.class, () -> handler.doUserAdd(source, "admin", "Ghost"));
+        org.junit.jupiter.api.Assertions.assertEquals("treasuryapi.ui.user.unknown-player", ex.getMessage());
 
         verify(service, never()).grantRole(any(), anyString(), any());
     }
@@ -178,13 +169,10 @@ class UiAccessHandlerTest {
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.revokeRole(targetUuid, "ADMIN", playerId)).thenReturn(true);
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserRemove(sender, "ADMIN", "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserRemove(source, "ADMIN", "Bob");
 
         verify(service).revokeRole(targetUuid, "ADMIN", playerId);
-        verify(message).send(sender, "treasuryapi.ui.user.removed", "role", "admin", "player", "Bob");
+        verify(message).send(source, "treasuryapi.ui.user.removed", "role", "admin", "player", "Bob");
     }
 
     @Test
@@ -193,22 +181,16 @@ class UiAccessHandlerTest {
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.revokeRole(targetUuid, "admin", playerId)).thenReturn(false);
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserRemove(sender, "admin", "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserRemove(source, "admin", "Bob");
 
-        verify(message).send(sender, "treasuryapi.ui.user.not-granted", "role", "admin", "player", "Bob");
+        verify(message).send(source, "treasuryapi.ui.user.not-granted", "role", "admin", "player", "Bob");
     }
 
     @Test
     void doUserRemove_unknownPlayer_isRefused_neverDelegates() {
         // behaviour/0002: the guard now applies to remove too (previously it did not).
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            assertThrows(NotFoundException.class, () -> handler.doUserRemove(sender, "admin", "Ghost"));
-            bukkit.verifyNoInteractions();
-        }
+        assertThrows(NotFoundException.class, () -> handler.doUserRemove(source, "admin", "Ghost"));
 
         verify(service, never()).revokeRole(any(), anyString(), any());
     }
@@ -219,12 +201,9 @@ class UiAccessHandlerTest {
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.listRoles(targetUuid)).thenReturn(List.of("admin", "government"));
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserList(sender, "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserList(source, "Bob");
 
-        verify(message).send(sender, "treasuryapi.ui.user.list", "player", "Bob", "roles", "admin, government");
+        verify(message).send(source, "treasuryapi.ui.user.list", "player", "Bob", "roles", "admin, government");
     }
 
     @Test
@@ -233,22 +212,16 @@ class UiAccessHandlerTest {
         when(treasury.resolveKnownPlayerUuid("Bob")).thenReturn(targetUuid);
         when(service.listRoles(targetUuid)).thenReturn(List.of());
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            handler.doUserList(sender, "Bob");
-            bukkit.verifyNoInteractions();
-        }
+        handler.doUserList(source, "Bob");
 
-        verify(message).send(sender, "treasuryapi.ui.user.no-roles", "player", "Bob");
+        verify(message).send(source, "treasuryapi.ui.user.no-roles", "player", "Bob");
     }
 
     @Test
     void doUserList_unknownPlayer_isRefused_neverDelegates() {
         // behaviour/0002: list also guards never-seen names now.
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            assertThrows(NotFoundException.class, () -> handler.doUserList(sender, "Ghost"));
-            bukkit.verifyNoInteractions();
-        }
+        assertThrows(NotFoundException.class, () -> handler.doUserList(source, "Ghost"));
 
         verify(service, never()).listRoles(any());
     }

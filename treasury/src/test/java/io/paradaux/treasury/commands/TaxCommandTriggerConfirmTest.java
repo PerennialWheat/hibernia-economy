@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** ADT-300: /tax trigger previews first and only fires on a confirmed repeat. */
-class TaxCommandTriggerConfirmTest implements io.paradaux.treasury.MinecraftTest {
+class TaxCommandTriggerConfirmTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private TaxCycleRegistry registry;
     private Message message;

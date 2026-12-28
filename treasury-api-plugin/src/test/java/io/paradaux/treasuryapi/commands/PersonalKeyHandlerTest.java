@@ -5,7 +5,7 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasuryapi.model.economy.ApiKey;
 import io.paradaux.treasuryapi.model.economy.KeyType;
 import io.paradaux.treasuryapi.services.ApiKeyService;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
  * call never fires) and positive (the owner succeeds) case, so deleting the
  * {@code getOwnerUuid().equals(...)} check would fail these.
  */
-class PersonalKeyHandlerTest {
+class PersonalKeyHandlerTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private ApiKeyService apiKeyService;
     private TreasuryApi treasuryApi;
@@ -36,8 +36,8 @@ class PersonalKeyHandlerTest {
 
     private final UUID ownerId = UUID.randomUUID();
     private final UUID intruderId = UUID.randomUUID();
-    private Player owner;
-    private Player intruder;
+    private ServerPlayer owner;
+    private ServerPlayer intruder;
 
     @BeforeEach
     void setUp() {
@@ -46,10 +46,10 @@ class PersonalKeyHandlerTest {
         message = mock(Message.class);
         handler = new PersonalKeyHandler(apiKeyService, treasuryApi, message);
 
-        owner = mock(Player.class);
-        when(owner.getUniqueId()).thenReturn(ownerId);
-        intruder = mock(Player.class);
-        when(intruder.getUniqueId()).thenReturn(intruderId);
+        owner = mock(ServerPlayer.class);
+        when(owner.getUUID()).thenReturn(ownerId);
+        intruder = mock(ServerPlayer.class);
+        when(intruder.getUUID()).thenReturn(intruderId);
     }
 
     private ApiKey personalKey(UUID keyOwner, boolean revoked) {

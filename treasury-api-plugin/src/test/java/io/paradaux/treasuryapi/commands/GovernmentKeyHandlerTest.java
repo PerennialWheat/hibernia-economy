@@ -5,15 +5,15 @@ import static org.mockito.Mockito.*;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.api.FeatureFlagApi;
 import io.paradaux.treasuryapi.services.ApiKeyService;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
-class GovernmentKeyHandlerTest {
+class GovernmentKeyHandlerTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     @Test
     void disabledCommandsDoNotCallKeyService() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
+        var player = mock(ServerPlayer.class);
         var handler = new GovernmentKeyHandler(keys, message, FeatureFlagApi.DISABLED);
         handler.doIssue(player, 42);
         handler.doReissue(player, 7);
@@ -25,9 +25,9 @@ class GovernmentKeyHandlerTest {
     void listShowsKeysFromTheServiceListing() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
+        var player = mock(ServerPlayer.class);
         var uuid = java.util.UUID.randomUUID();
-        org.mockito.Mockito.when(player.getUniqueId()).thenReturn(uuid);
+        org.mockito.Mockito.when(player.getUUID()).thenReturn(uuid);
         org.mockito.Mockito.when(keys.listGovernmentKeys(uuid)).thenReturn(java.util.List.of());
         var handler = new GovernmentKeyHandler(keys, message, key -> true);
         handler.doList(player);
@@ -38,9 +38,9 @@ class GovernmentKeyHandlerTest {
     void revokeReportsNoAccessWhenTheServiceRefuses() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
+        var player = mock(ServerPlayer.class);
         var uuid = java.util.UUID.randomUUID();
-        org.mockito.Mockito.when(player.getUniqueId()).thenReturn(uuid);
+        org.mockito.Mockito.when(player.getUUID()).thenReturn(uuid);
         var key = new io.paradaux.treasuryapi.model.economy.ApiKey();
         key.setKeyType(io.paradaux.treasuryapi.model.economy.KeyType.GOVERNMENT);
         org.mockito.Mockito.when(keys.getKey(9)).thenReturn(key);
@@ -65,9 +65,9 @@ class GovernmentKeyHandlerTest {
     void reissueReportsNoAccessWhenTheServiceRefuses() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
+        var player = mock(ServerPlayer.class);
         var uuid = java.util.UUID.randomUUID();
-        when(player.getUniqueId()).thenReturn(uuid);
+        when(player.getUUID()).thenReturn(uuid);
         when(keys.getKey(9)).thenReturn(governmentKey(true));
         when(keys.reissueKey(9, uuid))
                 .thenThrow(new io.paradaux.hibernia.framework.exceptions.NoPermissionException("x"));
@@ -80,9 +80,9 @@ class GovernmentKeyHandlerTest {
     void reissueReportsRevokedWhenTheServiceRejectsARevokedKey() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
+        var player = mock(ServerPlayer.class);
         var uuid = java.util.UUID.randomUUID();
-        when(player.getUniqueId()).thenReturn(uuid);
+        when(player.getUUID()).thenReturn(uuid);
         when(keys.getKey(9)).thenReturn(governmentKey(true));
         when(keys.reissueKey(9, uuid)).thenThrow(new io.paradaux.hibernia.framework.exceptions.ConflictException("x"));
         new GovernmentKeyHandler(keys, message, key2 -> true).doReissue(player, 9);
@@ -93,8 +93,8 @@ class GovernmentKeyHandlerTest {
     void reissueByTheOwnerPropagatesTheServiceRefusalWhenAccountAccessIsLost() {
         var keys = mock(ApiKeyService.class);
         var message = mock(Message.class);
-        var player = mock(Player.class);
-        when(player.getUniqueId()).thenReturn(OWNER);
+        var player = mock(ServerPlayer.class);
+        when(player.getUUID()).thenReturn(OWNER);
         when(keys.getKey(9)).thenReturn(governmentKey(false));
         var refusal = new io.paradaux.hibernia.framework.exceptions.NoPermissionException(
                 "treasuryapi.government.issue.no-access");

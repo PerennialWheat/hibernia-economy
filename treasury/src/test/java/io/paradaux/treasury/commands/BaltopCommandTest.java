@@ -31,7 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 /** {@code /baltop online} (PAR-658). */
 @ExtendWith(MockitoExtension.class)
-class BaltopCommandTest implements io.paradaux.treasury.MinecraftTest {
+class BaltopCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     AccountService accountService;

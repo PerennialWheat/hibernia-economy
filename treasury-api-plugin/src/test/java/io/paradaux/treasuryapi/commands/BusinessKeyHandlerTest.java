@@ -16,7 +16,7 @@ import io.paradaux.treasuryapi.services.ApiKeyService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
  * positive (a current proprietor succeeds) case are covered, so deleting the
  * {@code isProprietor(key.getFirmId(), ...)} gate would fail these.
  */
-class BusinessKeyHandlerTest {
+class BusinessKeyHandlerTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private ApiKeyService apiKeyService;
     private BusinessApi businessApi;
@@ -38,8 +38,8 @@ class BusinessKeyHandlerTest {
 
     private final UUID proprietorId = UUID.randomUUID();
     private final UUID outsiderId = UUID.randomUUID();
-    private Player proprietor;
-    private Player outsider;
+    private ServerPlayer proprietor;
+    private ServerPlayer outsider;
 
     @BeforeEach
     void setUp() {
@@ -50,10 +50,10 @@ class BusinessKeyHandlerTest {
         message = mock(Message.class);
         handler = new BusinessKeyHandler(apiKeyService, businessApi, message);
 
-        proprietor = mock(Player.class);
-        when(proprietor.getUniqueId()).thenReturn(proprietorId);
-        outsider = mock(Player.class);
-        when(outsider.getUniqueId()).thenReturn(outsiderId);
+        proprietor = mock(ServerPlayer.class);
+        when(proprietor.getUUID()).thenReturn(proprietorId);
+        outsider = mock(ServerPlayer.class);
+        when(outsider.getUUID()).thenReturn(outsiderId);
     }
 
     private ApiKey businessKey(Integer firmId, boolean revoked) {

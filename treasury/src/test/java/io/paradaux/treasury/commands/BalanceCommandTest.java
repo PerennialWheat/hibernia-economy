@@ -1,7 +1,6 @@
 package io.paradaux.treasury.commands;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,18 +12,15 @@ import io.paradaux.treasury.services.PlayerDirectoryService;
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.command.CommandSender;
-import org.junit.jupiter.api.AfterEach;
+import net.minecraft.commands.CommandSourceStack;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class BalanceCommandTest {
+class BalanceCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     AccountService accountService;
@@ -36,27 +32,18 @@ class BalanceCommandTest {
     Message message;
 
     @Mock
-    CommandSender sender;
+    CommandSourceStack sender;
 
-    private MockedStatic<Bukkit> bukkit;
     private BalanceCommand cmd;
 
     @BeforeEach
     void setUp() {
-        bukkit = mockStatic(Bukkit.class);
         cmd = new BalanceCommand(accountService, playerDirectory, message);
-    }
-
-    @AfterEach
-    void tearDown() {
-        bukkit.close();
     }
 
     @Test
     void balanceOther_uncachedPlayer_resolvesViaDirectory() {
         UUID uuid = UUID.randomUUID();
-        // Usercache miss: the server does not know the typed name.
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Dodrio3")).thenReturn(null);
         when(playerDirectory.resolveUuidByName("Dodrio3")).thenReturn(Optional.of(uuid));
         when(playerDirectory.resolveNameByUuid(uuid)).thenReturn(Optional.of("Dodrio3"));
         when(accountService.getBalanceByOwnerUuid(uuid)).thenReturn(new BigDecimal("42.00"));
@@ -72,7 +59,6 @@ class BalanceCommandTest {
 
     @Test
     void balanceOther_uncachedAndNotInDirectory_unknownPlayer() {
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("ghost")).thenReturn(null);
         when(playerDirectory.resolveUuidByName("ghost")).thenReturn(Optional.empty());
 
         cmd.balanceOther(sender, new PlayerName("ghost"));
