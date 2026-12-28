@@ -204,14 +204,15 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 ### Follow-up from the documentation and tooling review
 
 - [x] Check the five pinned checkouts and review merge `ba1c3887`. Incoming V73–V77 are byte-identical at V76–V80. The retained ChestShop configuration page covers Elements here.
-- [ ] Test a buy and a bid at and after `ends` with the menu already open. `Listing.active()` checks status only and `AhTrade.buy/bid` rely on it. Reject late actions at admission in both Elements source trees while allowing already accepted payments to finish. Keep expired listings eligible for settlement.
-- [ ] Measure simultaneous escrow expirations. `Auctions.onTick` scans every 20 ticks and `AuctionPayments.close` takes the global lock for an escrow winner. At most one such close starts per scan. Measure time to last close, cleanup starvation and checkpoint cost before changing scheduling. Preserve the single pending journal and recovery guarantees.
+- [x] Elements Economy d8b45b9 checks expiry at admission in both trees. Unit tests cover exact equality. On an isolated 1.21.1 server slowed to 2 TPS, client1 and client2 submitted stale buy and bid confirmations 37 and 128 ms after the deadline. Both were refused. Both listings closed 4,977 ms after the deadline. Only the subsequent on-time $1 purchase and $1 bid produced Elements ledger debits. Verified one iron ingot delivered and one winning gold ingot collected, 103 distinct operation receipts including the synthetic load, and no pending journal after shutdown.
+- [x] A server-thread queue resumes on the first free tick, with one journal and up to 32 synchronous closes per tick. 100 synthetic expired winning lots produced 100 unique finish receipts in a 4,999 ms first-to-last start interval, 10,000 minor units of credit and 100 items. No duplicate receipts after restart. This measures close scheduling and persistence, excluding bid placement and SQL throughput.
 
 ### Upstream through 39ebd506
 
 - [x] Port PAR-657 Business Wrapped to the private book reader and asynchronous login reminders. Apply Paper V78 as NeoForge V81. Leave `business.wrapped` off until the operator seeds an edition.
 - [x] Port PAR-658 `/baltop online [page]` with a server-thread visibility snapshot and asynchronous balance query.
-- [ ] In the final pack, verify the online leaderboard with any installed vanish mod and the console. Confirm the private firm book and reminder behavior for a current member and a non-member using a disposable edition.
+- [x] Two MCP clients on a disposable V81 database verified leaderboard pagination, overflow, invisibility and console visibility. Verified disabled Wrapped, separate private books and login reminders for both proprietors, current employee access, multiple firms, revoked membership and identical unknown/non-member denials. Checked per-reader opened rows.
+- [ ] Verify any third-party vanish mod on the final pack. The isolated test used vanilla invisibility.
 
 ### Before deployment
 

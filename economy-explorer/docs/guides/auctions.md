@@ -21,6 +21,10 @@ A server can disable the item auction house or individual actions.
 ## Buy or bid
 
 Open `/ah`, choose a listing and review the confirmation. Leave room for the full stack.
+Confirm before the listing ends. An open menu does not reserve the item or extend
+the deadline. If several auctions end together, winning items may take a few
+seconds to appear in the collection box.
+
 A bid holds the full amount immediately. If you raise your own bid, you need enough
 for the new bid before collecting the old one. An outbid amount goes to your
 collection box. Losing an auction does not automatically put the credit back in `/bal`.
