@@ -14,7 +14,11 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 ## Monitoring and compatibility
 
-- [ ] If the intermittent MariaDB 11.7 new-party race or teardown lock timeout recurs, collect the failing statement and lock owner before changing transaction retries. The focused reruns passed.
+- [ ] If a teardown lock timeout recurs, capture the failing statement and lock owner. Keep teardown separate from party creation.
+- [x] Reproduced MariaDB 11.7 ER_CHECKREAD on both PersonalParty and AccountParty. One fresh party lookup after rollback passed 1,000 rounds per kind with eight callers each. Repeat with `JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000` and `:realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun`.
+- [x] Limit CI explorer workers and use a 15-second CI test timeout. Keep local defaults and all test cases.
+- [x] Classify Elements server shop routing with copied staging data and run the classification guard in NeoForge CI.
+- [x] Disable inherited automatic Paper CI and publishing in fork settings. Keep upstream workflows intact. Verify six mod jars from the pinned checkouts in NeoForge CI.
 - [ ] Monitor startup and forced chunk restoration on the intended modpack. One 100-tick window reached p99 84.3 ms. Investigate if stalls recur in normal play. Keep the recovery sweep for direct console inventory replacement.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
 - [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. A mass membership change needs separate profiling and ordering safeguards before moving those writes.

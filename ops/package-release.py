@@ -105,8 +105,15 @@ def assemble(refs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT.parent)
+    parser.add_argument("--verify-built", action="store_true",
+                        help="Check existing CI outputs without rebuilding or writing a release")
     args = parser.parse_args()
     refs = revisions()
+    if args.verify_built:
+        for path in assemble(refs):
+            if path.startswith("mods/"):
+                print("Verified", path)
+        return
     name = f"Hibernia-NeoForge-1.21.1-rc-g{refs['hibernia-economy'][:12]}.zip"
     args.output.mkdir(parents=True, exist_ok=True)
     target = args.output / name

@@ -32,6 +32,10 @@ def service_token(expired=False):
 
 
 class Guards(unittest.TestCase):
+    def test_server_shop_routing_follows_copied_shops_and_accounts(self):
+        self.assertIn("elements_server_shop_account", refresh.COPIED_TABLES)
+        self.assertNotIn("elements_server_shop_account", refresh.CLEARED_TABLES)
+
     def test_every_table_the_migrations_create_is_classified(self):
         import re
         migrations = Path(__file__).resolve().parents[2] / 'economy-flyway/src/main/resources/db/migration'

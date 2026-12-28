@@ -105,7 +105,14 @@ The three economy mods use one release identity. NeoForge CI follows the
 upstream development format `YYYY.M.RUN.ATTEMPT-dev-gSHA12`, using the UTC
 build month and the checked-out commit. For pull requests this identifies
 the tested merge commit. The manifest records its full SHA and jar checksums.
-The workflow checks the bundle without publishing or deploying it.
+CI runs `python3 -B ops/package-release.py --verify-built` after building all six mods.
+It checks the pinned revisions, mod IDs, game versions and release metadata without publishing or deploying.
+
+On PerennialWheat/hibernia-economy, keep NeoForge CI active. The fork disables
+the inherited scheduled Paper CI and six automatic publishing workflows in
+GitHub Actions settings across all branches. Upstream workflow files stay intact.
+Recheck these settings after workflow renames or additions. Enable publishing
+only after reviewing the targets and credentials.
 
 Local `sh gradlew release` uses `YYYY.M-dev-gSHA12` from the UTC commit date
 and HEAD. Uncommitted edits do not change that identity. Build from a clean

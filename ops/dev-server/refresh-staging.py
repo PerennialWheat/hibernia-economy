@@ -214,6 +214,7 @@ CLEARED_TABLES = frozenset((
 COPIED_TABLES = frozenset("""
 account_access account_balances_mat account_group_access account_redirects accounts
 chestshop_preview_preference chestshop_sale chestshop_shop direct_debit_collection
+elements_server_shop_account
 direct_debit_intervention direct_debit_mandate economy_config economy_players explorer_gov_unit
 explorer_gov_unit_account explorer_group explorer_group_capability explorer_group_member
 explorer_group_sync explorer_lp_group_member explorer_role explorer_role_definition
