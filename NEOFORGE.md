@@ -121,6 +121,56 @@ the original release identity with `-Pversion=...`. The filenames, mod
 descriptors and runtime versions must agree. Replace the three mods together
 and remove superseded jars. Realty and both Elements mods version independently.
 
+## Continuous verification
+
+[NeoForge Actions](https://github.com/PerennialWheat/hibernia-economy/actions/workflows/neoforge.yml)
+runs on pushes and pull requests targeting `neoforge`. Use **Run workflow** on that branch or
+`gh workflow run neoforge.yml --ref neoforge -R PerennialWheat/hibernia-economy` for the full
+nightly suite. The schedule is 08:37 UTC. Leave the default branch on `neoforge` for scheduling.
+
+| Check | When | Evidence |
+|---|---|---|
+| Pinned Java 21 builds, database tests, REST coverage, staging and deployment fixtures, six mod jars | Every run | Build log and seven-day `neoforge-reports` artifact |
+| Economy Explorer reusable workflow | Every run | Typecheck, lint, identity rollback, unit and SQL coverage. Knip is informational. |
+| REST contract | When the committed spec changes | Breaking-change comparison with the PR base or previous push |
+| Flyway and accounting | Every run | Clean and dirty upgrades, validation, money invariants, rejection canary, generated Explorer types and Wrapped SQL |
+| Extended checks | Nightly and manual | Four browser shards, shared financial PIT thresholds and Realty concurrent party creation under load |
+
+The upgrade uses the previous revision for migration changes. Otherwise it replays the latest
+first-parent schema transition, so even a documentation commit exercises a real upgrade.
+Only use the upgrade script on disposable databases. The npm wrapper retries a cache rename
+error once with a fresh cache. Dependency errors and failed tests still fail CI.
+
+### Reading a run before starting work
+
+1. Check the exact SHA and event with `gh run list -w neoforge.yml`. Read the run summary first.
+   It compares the port with the fork's synced `origin/main`. A sync on `main` alone does not
+   trigger this workflow. Dispatch it on `neoforge` after syncing or wait for the next nightly.
+2. Review incoming workflows, tests, migration numbers and platform signals. Push summaries
+   also inspect each upstream merge in the pushed range for paths kept from the fork.
+   An unchanged file can have a separate port. Verify it before accepting or replacing it.
+3. The JVM table counts JUnit cases, skips, failures and literal Paper exclusions. A module
+   with no executed tests fails. Unmatched Java test classes are leads for review, including
+   abstract fixtures. The scan cannot prove equivalent coverage. Use fresh results only.
+4. For failures, use `gh run view RUN_ID --log-failed` and the reports. Reproduce the affected
+   suite first. The focused nightly stress rerun replaces the backend XML after the full summary.
+   Review required checks before merging. Direct pushes are verified after the push.
+
+### Boundaries of the inherited suites
+
+Keep the upstream JVM workflow as a reference. Its Paper builds, optional plugin classpaths,
+coverage comments and PIT tasks for Treasury, Business, TreasuryAPI and ChestShop cannot run
+unchanged on this build. Only `:common:pitest` is enabled. The REST JaCoCo and Explorer
+coverage gates remain separate. The reusable Explorer workflow shares both test suites with
+upstream. Keep the release, registry and deployment workflows disabled on this fork.
+
+The upstream live harness provisions Paper, Bukkit dependencies, a diagnostic plugin, Nexo
+fixtures and four Paper jars. Preserve its SQL assertions and acceptance scenarios as references.
+For the port, use the [two-account checks](NEOFORGE-DEPLOY.md#acceptance-checks) and
+`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI tests the smoke
+tool offline. Live verification needs a compatible server, two authenticated clients, a scratch
+database and fixture cleanup. Do not attach public pull-request jobs to a workstation or its credentials.
+
 ## Reviewing an upstream merge
 
 Start with `python -B ops/port-check.py` in the economy root. It reads local Git refs

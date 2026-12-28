@@ -88,7 +88,9 @@ jobs:
             python3 -B -m unittest discover -s "ops/$suite" -p 'test_*.py'
           done
           node --test .github/scripts/*.test.mjs economy-flyway/scripts/check-migrations.test.mjs
-          node --test ops/dev-server/schema-guard.test.mjs ops/dev-server/host/backup-dir.test.mjs
+          # The nested checkout exceeds Linux's Unix socket path limit for control.sock.
+          (cd "$RUNNER_TEMP" && node --test "$GITHUB_WORKSPACE/hibernia-economy/ops/dev-server/schema-guard.test.mjs")
+          node --test ops/dev-server/host/backup-dir.test.mjs
           node --test economy-explorer/scripts/mint-service-token.test.mjs ops/integration/*.test.mjs
           node --test ops/wrapped/test/*.test.mjs
       - name: Check migrations and report incoming and merged upstream changes
@@ -151,7 +153,9 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           sh gradlew build :hibernia-framework:test release -Pversion="$RELEASE_VERSION" -PbusinessApiVersion="4.0.0-$RELEASE_VERSION"
-          python3 -m unittest discover -s ops/plugin-deploy -p 'test_*.py'
+          # Prefix fixture output so the deliberate ::error:: in the rollback test is plain text.
+          set -o pipefail
+          python3 -m unittest discover -s ops/plugin-deploy -p 'test_*.py' 2>&1 | sed 's/^/fixture: /'
           node .github/scripts/release-metadata.mjs manifest
       - name: Build Realty and its web distribution with database tests
         working-directory: hibernia-economy/realty
@@ -160,6 +164,9 @@ jobs:
         working-directory: hibernia-economy
         run: python3 -B ops/package-release.py --verify-built
 
+      - name: Check executed tests before focused reruns replace the full reports
+        working-directory: hibernia-economy
+        run: python3 -B ops/ci-test-report.py >>"$GITHUB_STEP_SUMMARY"
       - name: Mutate shared financial logic and stress concurrent party creation
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         working-directory: hibernia-economy

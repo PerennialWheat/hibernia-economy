@@ -46,6 +46,20 @@ class PortTests(unittest.TestCase):
         for label in ("excluded from NeoForge compilation", "review CI coverage", "check migration", "sample.test.ts"):
             self.assertIn(label, report)
 
+    def test_ci_evidence_distinguishes_excluded_skipped_and_nested(self):
+        inventory = runpy.run_path(str(OPS / "ci-test-report.py"))["inventory"]
+        (self.repo / "build.gradle.kts").write_text('java.exclude("org/Paper.java")')
+        sources = self.repo / "src/test/java/org"
+        sources.mkdir(parents=True)
+        for name in ("Paper", "Nested", "Skipped", "Absent"):
+            (sources / (name + ".java")).write_text("package org;\n@Test")
+        results = self.repo / "build/test-results/test"
+        results.mkdir(parents=True)
+        (results / "TEST-sample.xml").write_text(
+            '<testsuite><testcase classname="org.Nested$Group"/>'
+            '<testcase classname="org.Skipped"><skipped/></testcase></testsuite>')
+        self.assertEqual(inventory(self.repo), (2, 1, 0, 1, ["org.Absent", "org.Skipped"]))
+
     def review(self, *args):
         return subprocess.check_output([sys.executable, OPS / "review-upstream.py",
                                         self.repo, *args], encoding="utf8")

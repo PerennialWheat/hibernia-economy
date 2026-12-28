@@ -12,6 +12,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [ ] Final modpack verification deferred by request. Repeat the visibility, inventory, recovery and load checks on the matched release before deployment.
 - [ ] Review historical orphan preview rows separately with operators. The stale-capture message was corrected in 8C.
 
+## 10F · Automated verification
+
+- [x] Adapt upstream checks for the pinned NeoForge build and reuse Economy Explorer CI. The previous browser shard failed during npm cache installation, before Playwright started.
+- [x] Rebuild Explorer database types from MariaDB 10.11, rehearse upgrades with dirty data and verify money invariants and Wrapped queries.
+- [x] Schedule browser tests, shared mutation checks and concurrent Realty party creation. Local PIT improved from 254/274 to 262/274 detected with the existing thresholds.
+- [x] Report incoming and merged checks, excluded fixtures and JVM execution gaps. See [CI triage](NEOFORGE.md#continuous-verification).
+- [ ] Port additional Paper-only fixtures and measure module-specific mutation coverage before enforcing new thresholds. The hosted runner does not exercise live NeoForge clients.
+
 ## Monitoring and compatibility
 
 - [ ] If a teardown lock timeout recurs, capture the failing statement and lock owner. Keep teardown separate from party creation.
