@@ -2,6 +2,7 @@
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 
 SMOKE = runpy.run_path(str(Path(__file__).with_name("neoforge-smoke.py")))
 
@@ -20,6 +21,22 @@ class ServerSmokeTest(unittest.TestCase):
                 self.assertIn("jwt-secret: base64:", config)
         with self.assertRaises(ValueError):
             SMOKE["configure"]("database:\n  host: localhost", "52423", "test")
+
+    def test_db_cleanup_on_failed_probe(self):
+        with patch("subprocess.run") as run, patch("subprocess.check_output", return_value="0.0.0.0:1234"):
+            with self.assertRaisesRegex(RuntimeError, "loopback"):
+                with SMOKE["scratch_db"]():
+                    self.fail("unsafe binding accepted")
+            create, cleanup = run.call_args_list
+            name = create.args[0][create.args[0].index("--name") + 1]
+            self.assertIn("127.0.0.1::3306", create.args[0])
+            self.assertEqual(cleanup.args[0], ["docker", "rm", "-f", name])
+
+    def test_java_does_not_inherit_database_overrides(self):
+        with patch.dict("os.environ", {"TREASURY_DB_HOST": "outside", "JAVA_TOOL_OPTIONS": "-Dbad=true"}):
+            env = SMOKE["java_env"]()
+        self.assertNotIn("TREASURY_DB_HOST", env)
+        self.assertNotIn("JAVA_TOOL_OPTIONS", env)
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

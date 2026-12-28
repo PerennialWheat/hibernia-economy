@@ -77,8 +77,9 @@ if any outcome is uncertain. Never edit historical ledger postings.
    Business and TreasuryAPI, plus the pinned Elements Vault, Elements Economy
    and Realty jars. Remove superseded copies. Keep web applications, plain
    library jars, the Paper plugins and legacy ChestShop out of `mods/`.
-2. For the tested integration, install WorldEdit 7.3.8, the NeoForge WorldGuard
-   7.0.12 port and LuckPerms NeoForge 5.4.150. Preserve permissions and region
+2. Install WorldEdit 7.3.8 and the NeoForge WorldGuard 7.0.12 port for Realty.
+   Despite the optional metadata, missing classes can prevent startup and command
+   registration. Install LuckPerms NeoForge 5.4.150 for group integration. Preserve permissions and region
    data on upgrades. Use normal authenticated logins on a public server.
 3. Create an empty MariaDB database for a new installation. Follow the
    [database setup](wiki/self-hosting.md#1-prepare-the-database) for grants.

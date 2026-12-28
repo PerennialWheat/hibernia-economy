@@ -12,6 +12,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [ ] Final modpack verification deferred by request. Repeat the visibility, inventory, recovery and load checks on the matched release before deployment.
 - [ ] Review historical orphan preview rows separately with operators. The stale-capture message was corrected in 8C.
 
+## 11A and 11B · Paper inventory and server startup
+
+- [x] Classify 66 excluded unit files (556 annotations). Identify related tests or startup checks for 52 and record remaining assertions for all 66. The mappings do not certify equivalence.
+- [x] Inventory 142 live candidates outside the ChestShop package. Track the separate mock-client test, the 65 ChestShop tests and the legacy hopper benchmark independently. See [inventory usage](NEOFORGE.md#paper-test-inventory).
+- [x] Rehearse a clean boot and restart with the six pinned mods, WorldEdit and WorldGuard, a disposable world and a fresh database. Check all Flyway versions, accounting, government fixture, save and shutdown. See [server runner](NEOFORGE.md#disposable-neoforge-startup).
+- [ ] Resolve Realty's optional WorldEdit and WorldGuard metadata versus actual class loading. Missing classes caused startup failure with exit code zero. Install both for now.
+- [ ] 11C · Prove two simulated 1.21.1 clients can negotiate login, receive chat and execute commands on the isolated server before adapting multiplayer assertions. Keep MCP for real-client verification.
+
 ## 10F · Automated verification
 
 - [x] Adapt upstream checks for the pinned NeoForge build and reuse Economy Explorer CI. The previous browser shard failed during npm cache installation, before Playwright started.

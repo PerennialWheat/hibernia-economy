@@ -18,6 +18,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "21.1.268"
 LOADER = Path("libraries/net/neoforged/neoforge") / VERSION
+LAUNCH_ARGS = LOADER / ("win_args.txt" if os.name == "nt" else "unix_args.txt")
 INSTALLER_SHA = "6e9da1f350ab34b303ebdec2d446389bd176632d84b61f7ba52eb5a80086c8ff"
 DATABASE = "economy_smoke"
 
@@ -31,7 +32,7 @@ def java_env():
 
 def install(root, runtime):
     if runtime:
-        if not (runtime / LOADER / ("win_args.txt" if os.name == "nt" else "unix_args.txt")).is_file():
+        if not (runtime / LAUNCH_ARGS).is_file():
             raise ValueError(f"Expected an installed NeoForge {VERSION} runtime")
         shutil.copytree(runtime / "libraries", root / "libraries")
         return
@@ -42,8 +43,11 @@ def install(root, runtime):
     if sha256(data).hexdigest() != INSTALLER_SHA:
         raise ValueError("Unexpected NeoForge installer checksum")
     (root / name).write_bytes(data)
-    sp.run(["java", "-jar", name, "--installServer"], cwd=root, env=java_env(),
-           stdout=sp.DEVNULL, timeout=600, check=True)
+    installer = sp.run(["java", "-jar", name, "--installServer"], cwd=root, env=java_env(),
+                       stdout=sp.PIPE, stderr=sp.STDOUT, timeout=600)
+    if installer.returncode or not (root / LAUNCH_ARGS).is_file():
+        print(installer.stdout[-1800:].decode("utf8", errors="replace"))
+        raise RuntimeError("NeoForge installation failed")
 
 
 @contextmanager
@@ -155,10 +159,12 @@ def verify_console(text, first):
 
 
 def boot(root, sql, first):
-    args = LOADER / ("win_args.txt" if os.name == "nt" else "unix_args.txt")
     log = root / "console.log"
+    def console():
+        return log.read_text(encoding="utf8", errors="replace")
+
     with log.open("wb") as output, sp.Popen(
-        ["java", "-Xms512M", "-Xmx3G", "@" + args.as_posix(), "--nogui"],
+        ["java", "-Xms512M", "-Xmx3G", "@" + LAUNCH_ARGS.as_posix(), "--nogui"],
         cwd=root, env=java_env(), stdin=sp.PIPE, stdout=output, stderr=sp.STDOUT
     ) as server:
         def send(command):
@@ -170,15 +176,19 @@ def boot(root, sql, first):
             while time.monotonic() < deadline:
                 if server.poll() is not None:
                     raise RuntimeError(f"Server exited {server.returncode} before {marker}")
-                if marker in log.read_text(encoding="utf8", errors="replace"):
+                if marker in console():
                     return
                 time.sleep(.5)
             raise TimeoutError(marker)
 
         try:
             wait(")! For help,", 240)
-            send("say HIBERNIA_SMOKE_READY")
-            wait("HIBERNIA_SMOKE_READY", 30)
+            # A second clean world would otherwise pass all database checks.
+            if first:
+                send("scoreboard objectives add smoke dummy")
+                send("scoreboard players set fixture smoke 11")
+            send("execute if score fixture smoke matches 11 run say HIBERNIA_SMOKE_READY")
+            wait("[Server] HIBERNIA_SMOKE_READY", 30)
             history = sql("SELECT version FROM flyway_schema_history WHERE version IS NOT NULL AND success=1;")
             expected = {p.name.split("__")[0][1:] for p in
                         (ROOT / "economy-flyway/src/main/resources/db/migration").glob("V*__*.sql")}
@@ -186,8 +196,7 @@ def boot(root, sql, first):
                     or sql("SELECT COUNT(*) FROM flyway_schema_history WHERE success=0;") != "0"):
                 raise RuntimeError("Installed Flyway versions differ from the checked-out migrations")
             count = len(expected) if first else 0
-            if f"Economy schema ready: {count} migration(s) applied." not in log.read_text(
-                    encoding="utf8", errors="replace"):
+            if f"Economy schema ready: {count} migration(s) applied." not in console():
                 raise RuntimeError("Unexpected number of applied migrations")
             if first:
                 send("gov account create GovSecurity")
@@ -214,12 +223,13 @@ def boot(root, sql, first):
                 except (OSError, sp.TimeoutExpired):
                     server.kill()
                     server.wait()
-    verify_console(log.read_text(encoding="utf8", errors="replace"), first)
+    verify_console(console(), first)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
+    parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
     args = parser.parse_args()
     eula = args.runtime and args.runtime / "eula.txt"
     accepted = eula and eula.is_file() and "eula=true" in eula.read_text().splitlines()
@@ -229,7 +239,13 @@ def main():
             ["java", "-version"], stderr=sp.STDOUT, text=True, env=java_env())):
         parser.error("Use Java 21")
     package = runpy.run_path(str(ROOT / "ops/package-release.py"))
-    files = package["assemble"](package["revisions"]())
+    refs = package["revisions"]()
+    if args.build:
+        package["build"]()
+        if refs != package["revisions"]():
+            raise RuntimeError("Checkout changed during the build")
+    files = package["assemble"](refs)
+    # Resolve Windows short names before ModLauncher builds its classpath.
     with tempfile.TemporaryDirectory(prefix="hibernia-smoke-", dir=Path(tempfile.gettempdir()).resolve()) as tmp:
         root = Path(tmp)
         install(root, args.runtime)

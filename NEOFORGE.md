@@ -134,6 +134,8 @@ nightly suite. The schedule is 08:37 UTC. Leave the default branch on `neoforge`
 | Economy Explorer reusable workflow | Every run | Typecheck, lint, identity rollback, unit and SQL coverage. Knip is informational. |
 | REST contract | When the committed spec changes | Breaking-change comparison with the PR base or previous push |
 | Flyway and accounting | Every run | Clean and dirty upgrades, validation, money invariants, rejection canary, generated Explorer types and Wrapped SQL |
+| Paper inventory | Every run | Source classification, related checks and outstanding assertions in `paper-inventory.json` |
+| Live dedicated server | Every run on the EULA-enabled fork | Fresh installation, world and database persistence, console checks, save and shutdown |
 | Extended checks | Nightly and manual | Four browser shards, shared financial PIT thresholds and Realty concurrent party creation under load |
 
 The upgrade uses the previous revision for migration changes. Otherwise it replays the latest
@@ -167,9 +169,56 @@ upstream. Keep the release, registry and deployment workflows disabled on this f
 The upstream live harness provisions Paper, Bukkit dependencies, a diagnostic plugin, Nexo
 fixtures and four Paper jars. Preserve its SQL assertions and acceptance scenarios as references.
 For the port, use the [two-account checks](NEOFORGE-DEPLOY.md#acceptance-checks) and
-`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI tests the smoke
-tool offline. Live verification needs a compatible server, two authenticated clients, a scratch
-database and fixture cleanup. Do not attach public pull-request jobs to a workstation or its credentials.
+`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI runs the dedicated server without players and tests the MCP tool offline.
+Multiplayer verification still requires compatible clients and isolated fixtures. Do not attach public pull-request jobs to a workstation or its credentials.
+
+### Paper test inventory
+
+From the economy root, run `python -B ops/paper-inventory.py --filter PayCommand` to find
+the remaining checks for a feature. Use `--json report.json` to write the full inventory outside
+the checkout or inspect the CI report artifact. `--base REVISION` checks for missing test
+sources against an already merged upstream revision. CI uses the merge base with `origin/main`.
+Pending changes on the mirror are reviewed separately.
+
+The inventory counts Java annotations, not individual JUnit invocations. It scans the economy
+modules, the two excluded MockBukkit helpers and the separate upstream integration harness.
+The JVM table reports actual execution, including the Realty modules. A related source can cover
+only part of a scenario. Check its assertions before retiring an exclusion. For example, membership
+candidate tests retain inherited grants, while Bukkit defaults have different semantics.
+
+After an upstream merge inspect `next_check` and `related`, then compare individual permission,
+state and failure assertions. Update `GROUPS` in the inventory script when an explicit Gradle test
+exclusion is added or removed. CI rejects unmapped exclusions, stale mappings and missing references.
+The live categories describe the harness work required. Legacy ChestShop cases remain out of scope.
+REST market tests still need equivalent Elements data. Recheck the scanner if source sets or naming
+conventions change. It recognizes literal Java exclusions and conventional JUnit annotations.
+
+### Disposable NeoForge startup
+
+Use a clean pinned checkout, Java 21, Python 3.11+ and a local Docker daemon with Linux containers.
+After accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA), run the following from the
+economy root with an existing NeoForge 21.1.268 installation.
+
+```sh
+python -B ops/integration/neoforge-smoke.py --build --runtime ../server
+```
+
+The runner reads the existing EULA file and copies only the libraries directory. With no
+`--runtime`, it downloads and checks the installer and requires `MINECRAFT_EULA=true`.
+GitHub uses that repository variable on this fork. Each fork needs its own acceptance.
+Omit `--build` for fresh verified outputs from the same commit, as CI does.
+
+The harness builds a temporary world, generates credentials and starts a private MariaDB 10.11
+container on a dynamic loopback port. It checks the six mods, pinned WorldEdit and WorldGuard,
+Treasury-backed Elements currency and shop settlement registration, Flyway versions and money
+invariants. On first boot the two expected unresolved Realty defaults are allowed until the console
+creates GovSecurity. The second boot must recover a scoreboard marker and the account without
+reapplying migrations or logging either error. Both boots require save and shutdown evidence.
+Normal exit and handled failures remove the world and database. If the host loses power, inspect
+`docker ps -a --filter name=neoforge-smoke-` and the system temporary directory for leftovers.
+
+This check omits LuckPerms, player connections and client rendering. It verifies registration,
+not completed trades. Keep multiplayer, permission synchronization and modpack checks separate.
 
 ## Reviewing an upstream merge
 

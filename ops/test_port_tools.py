@@ -60,6 +60,32 @@ class PortTests(unittest.TestCase):
             '<testcase classname="org.Skipped"><skipped/></testcase></testsuite>')
         self.assertEqual(inventory(self.repo), (2, 1, 0, 1, ["org.Absent", "org.Skipped"]))
 
+    def test_paper_plans_reference_real_sources_and_classify_new_exclusions(self):
+        from unittest.mock import patch
+
+        paper = runpy.run_path(str(OPS / "paper-inventory.py"))
+        root = OPS.parent
+        rows, problems = paper["inventory"](root)
+        self.assertEqual([], problems)
+        self.assertEqual(len(rows), len({row["path"] for row in rows}))
+        by_path = {Path(row["path"]).name: row for row in rows}
+        self.assertEqual(by_path["HopperBenchmarkRun.java"]["category"], "legacy ChestShop")
+        self.assertEqual(by_path["MarketFirstTradeTest.java"]["category"], "Elements market")
+        self.assertIn("NeoForgeMembershipCandidatesTest.java",
+                      by_path["MembershipCandidatesTest.java"]["related"][0])
+        exclusions = paper["REPORT"]["exclusions"]
+
+        def with_extra(module):
+            current = exclusions(module)
+            if module.name == "treasury":
+                current.add("io/paradaux/treasury/elements/ElementsAccountRoutingTest.java")
+            return current
+
+        with patch.dict(paper["REPORT"], exclusions=with_extra):
+            _, problems = paper["inventory"](root)
+        self.assertTrue(any("Classify new exclusion" in msg for msg in problems))
+        self.assertTrue(any("missing or excluded counterpart" in msg for msg in problems))
+
     def review(self, *args):
         return subprocess.check_output([sys.executable, OPS / "review-upstream.py",
                                         self.repo, *args], encoding="utf8")

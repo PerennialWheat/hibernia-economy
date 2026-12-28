@@ -4,6 +4,20 @@ import re
 import xml.etree.ElementTree as ET
 
 
+MODULES = ("common", "test-support", "treasury", "treasury/treasury-api", "business", "business/business-api",
+           "treasury-api-plugin", "treasury-rest-api", "realty/realty-backend", "realty/realty-neoforge",
+           "realty/realty-web/realty-rest")
+
+
+def exclusions(module):
+    excluded = set()
+    build = (module / "build.gradle.kts").read_text(encoding="utf8")
+    build = re.sub(r"sourceSets\.main\s*\{[^}]*}", "", build)
+    for block in re.findall(r"java\.exclude\((.*?)\)", build, re.S):
+        excluded.update(re.findall(r'"([^"]+\.java)"', block))
+    return excluded
+
+
 def inventory(module):
     ran = set()
     count = skipped = failures = 0
@@ -18,10 +32,7 @@ def inventory(module):
 
     # Compare by fully qualified name. A skipped suite or compiled fixture alone is not evidence.
     missing = []
-    excluded = set()
-    build = (module / "build.gradle.kts").read_text(encoding="utf8")
-    for block in re.findall(r"java\.exclude\((.*?)\)", build, re.S):
-        excluded.update(re.findall(r'"([^"]+\.java)"', block))
+    excluded = exclusions(module)
     sources = module / "src/test/java"
     for path in sources.rglob("*.java"):
         relative = path.relative_to(sources).as_posix()
@@ -42,8 +53,7 @@ def main():
     print("---|---:|---:|---:|---:")
     review = []
     empty = []
-    for module in ("common", "treasury", "business", "treasury-api-plugin", "treasury-rest-api",
-                   "realty/realty-backend", "realty/realty-neoforge", "realty/realty-web/realty-rest"):
+    for module in MODULES:
         total, skipped, failed, excluded, missing = inventory(Path(module))
         print(f"{module} | {total} | {skipped} | {failed} | {excluded}")
         if total == skipped:
