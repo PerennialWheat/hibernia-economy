@@ -253,6 +253,13 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Review Redis rate limits and cache expiry. See [measurements and limits](NEOFORGE-AUDIT.md#10d--explorer-and-realty-web).
 - [ ] Monitor repeated Realty search counts and cold shop sorting on production-sized data. Validate public reverse proxy limits with real traffic before tuning.
 
+### 10E — Maintenance automation
+
+- [x] Build a six-mod candidate from pinned checkouts in one command. Verify mod IDs, target ranges, rolling version, templates, Git revisions and checksums.
+- [x] Combine upstream impact reports with checks for Paper dependencies, literal commands, permissions and configuration drift. Cover the tooling in CI.
+- [x] Repeat the two-client balance, Business, property and reciprocal payment smoke checks after restart. Record tick percentiles, compare a baseline and fail on traced SQL or an exceeded ceiling.
+- [x] Record [test evidence and limits](NEOFORGE-AUDIT.md#10e--maintenance-automation). See the [candidate and smoke instructions](NEOFORGE.md#six-mod-release-candidate).
+
 ### Before deployment
 
 - [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.

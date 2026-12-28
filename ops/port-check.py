@@ -5,6 +5,7 @@ from urllib.parse import unquote
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 ELEMENTS = ("Elements-Economy", "Elements-Vault")
@@ -92,9 +93,71 @@ def docs_check(repo):
     return missing
 
 
+def settings(text):
+    """Literal block mapping paths only. Ignore lists, comments and scalar bodies."""
+    stack = []
+    result = {}
+    block = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if block is not None and indent > block:
+            continue
+        block = None
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        match = re.fullmatch(r" *([\w.*-]+):(?:\s+(.*))?", line)
+        if not match:
+            block = indent
+            continue
+        key, raw = match.groups()
+        value = re.split(r"(?:^|\s)#", raw or "", maxsplit=1)[0].strip()
+        stack.append((indent, key))
+        result[tuple(k for _, k in stack)] = value
+        if value:
+            block = indent
+    return result
+
+
+def parity(repo, base):
+    for module in ("business", "treasury", "treasury-api-plugin"):
+        prefix = f"{module}/src/main/resources/"
+        def read(ref, file):
+            return settings(git(repo, "show", f"{ref}:{prefix}{file}.yml"))
+
+        old, new = read(base, "config"), read("HEAD", "config")
+        changes = {key for key in old if old[key] != new.get(key)}
+        plugin = read(base, "plugin")
+        defaults = {k[1]: v for k, v in plugin.items()
+                    if len(k) == 3 and k[0] == "permissions" and k[2] == "default"}
+        sources = git(repo, "grep", "-h", "-E", r'DEFAULT_(TRUE|PERMISSIONS)|"[^"]+"',
+                      "HEAD", "--", f"{module}/src/main/**/*.java")
+        declared = set(re.findall(r'"([\w.*-]+)"', sources))
+        definitions = git(repo, "grep", "-l", "-E", "DEFAULT_(TRUE|PERMISSIONS)",
+                          "HEAD", "--", f"{module}/src/main/**/*.java")
+        fallback = "\n".join(git(repo, "show", path) for path in definitions.splitlines())
+        enabled = set()
+        for body in re.findall(r"DEFAULT_(?:TRUE|PERMISSIONS)\s*=\s*Set\.of\((.*?)\);", fallback, re.S):
+            enabled.update(re.findall(r'"([\w.*-]+)"', body))
+        print(f"  {module}: {len(old)} config paths, {len(defaults)} permission defaults")
+        for key in sorted(changes):
+            action = "missing" if key not in new else "changed"
+            print(f"    review {action} setting {'.'.join(key)}")
+        for key, default in sorted(defaults.items()):
+            if key not in declared:
+                print(f"    review permission without Java literal {key}")
+            elif (default == "true") != (key in enabled):
+                print(f"    review permission default {key} (Paper {default})")
+        for key in sorted(enabled - defaults.keys()):
+            print(f"    review additional default grant {key}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", action="store_true", help="also check simple local Markdown links in working files")
+    parser.add_argument("--impact", action="store_true", help="summarize pending upstream changes in every checkout")
+    parser.add_argument("--parity", action="store_true", help="compare config paths and literal permission defaults")
     args = parser.parse_args()
     expected = pins(ROOT)
     failed = False
@@ -120,8 +183,14 @@ def main():
                     print(f"  origin/main lacks {behind} upstream commits")
             if name == ".":
                 command_check(repo, base)
+                if args.parity:
+                    parity(repo, base)
             elif name in ELEMENTS:
                 mirror_check(repo, base)
+            if args.impact and pending != "0":
+                sys.stdout.flush()
+                subprocess.run([sys.executable, ROOT / "ops/review-upstream.py", repo,
+                                "upstream/main", "--summary"], check=True)
             if args.docs and docs_check(repo):
                 failed = True
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:

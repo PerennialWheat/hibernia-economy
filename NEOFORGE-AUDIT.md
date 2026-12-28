@@ -1747,3 +1747,33 @@ The scale run took 279.66 seconds. Type checking and linting the changed
 files passed. Realty Web built successfully. All 277 frontend tests passed on
 the pinned Node 22.18.0. Two resource-pack Blob tests had failed under local
 Node 24. Realty revision `5a7d77d6`. No deployment or schema change.
+
+## 10E — Maintenance automation
+
+The packaging trial used economy a534b1e19a51, its pinned submodules and
+both pinned Elements checkouts. The six verified archive JARs booted with
+the test server's existing dependencies. Two MCPFabric clients checked
+Treasury balances, Business help, a known Realty plot and simultaneous $1
+payments in each direction. The repeat used direct MCPFabric discovery after
+restart. Each of the four transactions (311–314 in the disposable database)
+had two postings summing to zero. Both balances returned to their original
+values and both marked windows passed the server-thread SQL guard.
+
+| 100-tick sample | Mean | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Initial run | 1.2 ms | 1.5 ms | 1.6 ms |
+| After restart | 2.2 ms | 2.9 ms | 6.7 ms |
+
+The second report measured +5.1 ms p99. Replaying the same log against a
+1 ms ceiling failed as expected. Startup proximity differed. Use these runs
+to validate the reporting mechanism, not as production capacity estimates.
+
+At the cached upstream merge base the scan found 513 command, route and
+permission literals, zero removed and 25 added. The three config scans
+reported no missing or changed simple settings. ChestShop.find is declared
+default true in the legacy descriptor and carried by Treasury for /find.
+Seven additional Business debit default strings have no matching command
+permission annotation. The port retains the upstream finance and pay checks.
+No permissions changed in this batch. Five cached upstream refs had no pending
+commits. A temporary Git test detected a Paper import and permission in a
+shared-looking file. No live fetch, merge, publication or deployment.

@@ -68,6 +68,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Test offline port and performance tooling
+        working-directory: hibernia-economy
+        run: |
+          python3 -B ops/test_port_tools.py
+          node --test ops/integration/port-smoke.test.mjs
       - name: Check migrations against the previous NeoForge revision
         working-directory: hibernia-economy
         env:

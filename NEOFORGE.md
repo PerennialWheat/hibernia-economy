@@ -52,6 +52,53 @@ sh gradlew build
 - CI builds the pinned submodules and sibling repositories. If any are private, configure a
   read-only `HIBERNIA_READ_TOKEN` with access to those repositories. The workflow does not deploy.
 
+### Six-mod release candidate
+
+With the committed checkouts above and Python 3.11 or newer, run this from the
+economy root after verification.
+
+```sh
+python -B ops/package-release.py
+```
+
+This runs the four local wrappers sequentially to build Vault, Economy, the three
+economy mods and Realty. It uses the HEAD-based development version and writes
+`Hibernia-NeoForge-1.21.1-rc-g<SHA12>.zip` and its SHA-256 sidecar beside the
+checkout. Use `--output DIRECTORY` for another empty destination. Existing files
+are never replaced. The package includes the four config templates from the
+JARs, revision manifest, checksums, license files and deployment notes. It
+does not install mods, upload files or replace the full test suites above.
+Use clean checkouts. Pin mismatches and tracked edits block the build, but Git
+cannot establish provenance for local ignored inputs.
+
+### Two-client smoke and tick report
+
+Use only a disposable clone with its own database, English messages and default
+currency. Set `server-ip=127.0.0.1`, enable `-Dhibernia.traceServerSql=true`
+in `user_jvm_args.txt`, start via `python live_bridge.py` and connect two distinct
+MCPFabric clients named `client1` and `client2`. Use a fresh log per run. Run
+from the economy root with Node 22 or later.
+
+```sh
+node ops/integration/port-smoke.mjs --server ../test-copy --report smoke.json
+```
+
+The local bridge must accept an ASCII `console_inbox.txt` and write complete
+stdout to `realty-live-test.log`. The runner confirms both clients saw the
+server's unique marker, checks balances and Business help, then samples
+balance reads. Add `--region nineb` for an existing readable plot.
+`--payments` sends **two real $1 payments**. Use funded test accounts with
+no fees or redirects. The runner checks that both balances return to their
+starting values. A failed run may leave a transfer committed. Discard the
+test database and world after testing. Never retry against live data.
+
+The SQL guard fails on traced server-thread checkouts. The JSON report gives
+MSPT percentiles over the latest 100 ticks. Provide `--baseline smoke.json`
+to report the p99 change and `--max-p99 10` to fail above a chosen ceiling
+(default 50 ms). Compare similar workloads on the same machine. Use
+`--report-only` to analyze an existing marked log without contacting clients.
+That mode measures performance only. It cannot confirm gameplay assertions.
+
 ## Rolling economy versions
 
 The three economy mods use one release identity. NeoForge CI follows the
@@ -82,6 +129,16 @@ TreasuryAPI, and edits to just one of two matching Elements Java paths. They can
 registration, permission binding, Brigadier behavior or version equivalence. A missing
 checkout or failed scan returns nonzero, as do missing local link targets. Review hints
 are advisory. Run `python -B ops/test_port_tools.py` to test the tools in temporary repositories.
+
+Run `python -B ops/port-check.py --impact --parity --docs` for a combined
+report across the five cached upstream refs. The summary also prints changed
+Paper imports, event handlers, descriptors and command or permission call sites,
+including those in otherwise shared Java and Kotlin files. The parity pass checks
+simple block mapping paths and literal defaults in the three economy configs
+and compares Paper permission defaults to the Java default sets. It skips YAML
+list contents, block scalar bodies and computed registrations. Review flagged
+differences against actual call sites. Run Realty's own Gradle checks for its
+Paper descriptor and event surface.
 
 Fetch each original repository separately. Before merging, run these from the economy root,
 using the actual incoming ref for each repository.

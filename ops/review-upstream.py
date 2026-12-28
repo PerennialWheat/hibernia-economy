@@ -1,6 +1,7 @@
 """Report the upstream paths that need review before a NeoForge merge."""
 
 import argparse
+import re
 from collections import Counter
 from pathlib import Path
 import subprocess
@@ -20,6 +21,29 @@ def classify(path, patched):
     if any(key in path.lower() for key in ("/command", "/listener", "/event", "/adapter", "/integration", "/permission")):
         return "check platform counterpart"
     return "verify shared source and tests"
+
+
+def signals(diff):
+    """Inspect added and removed lines, including platform code in shared-looking files."""
+    current = None
+    flags = {}
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            current = None
+        elif line.startswith("--- a/") or line.startswith("+++ b/"):
+            current = line[6:].rstrip("\t")
+        elif current and not current.startswith("chestshop/") and line.startswith(("+", "-")):
+            body = line[1:].strip()
+            if current.endswith((".java", ".kt")):
+                if re.search(r"\b(org\.bukkit|io\.papermc|com\.destroystokyo\.paper|net\.kyori\.adventure\.platform\.bukkit)\b|@EventHandler\b", body):
+                    flags.setdefault(current, set()).add("Paper dependency")
+                if re.search(r"@(Command|Route|Permission)\b|\.literal\(|\.hasPermission\(", body):
+                    flags.setdefault(current, set()).add("command or permission")
+            elif current.endswith(("/plugin.yml", "/paper-plugin.yml")):
+                flags.setdefault(current, set()).add("Paper descriptor")
+            elif current.endswith("/config.yml"):
+                flags.setdefault(current, set()).add("configuration")
+    return flags
 
 
 def main():
@@ -78,13 +102,17 @@ def main():
         incoming = dict(blobs(tip))
         for name, meta in blobs(result):
             equivalents.setdefault(meta, []).append(name)
+    touched = signals(git("diff", "--no-renames", "--no-ext-diff", "-U0", base, tip,
+                          "--", "*.java", "*.kt", "*.yml"))
     counts = Counter()
     for row in changes:
         status, path = row.split("\t", 1)
         category = classify(path, patched)
         counts[category] += 1
-        if not args.summary or path in retained:
+        if not args.summary or path in retained or path in touched:
             flag = " [kept first parent]" if path in retained else ""
+            if path in touched:
+                flag += " [" + ", ".join(sorted(touched[path])) + "]"
             if path in retained and path in incoming:
                 matches = equivalents.get(incoming[path], [])
                 if len(matches) == 1:

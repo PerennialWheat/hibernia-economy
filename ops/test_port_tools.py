@@ -74,6 +74,31 @@ class PortTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(CHECK["docs_check"](self.repo), 1)
 
+    def test_impact_finds_platform_code_in_shared_file(self):
+        self.git("checkout", "-qb", "incoming", self.base)
+        tip = self.commit("event", **{"Common.java": "import org.bukkit.Bukkit;\n@Permission(\"firm.use\")"})
+        self.git("checkout", "-q", "fork")
+        report = self.review(tip, "--summary")
+        self.assertIn("Paper dependency", report)
+        self.assertIn("command or permission", report)
+
+    def test_nested_settings_skip_scalar_text(self):
+        paths = CHECK["settings"]("db:\n  enabled: true # note\n  text: |\n    fake: example\nother: 3")
+        self.assertEqual(paths[("db", "enabled")], "true")
+        self.assertEqual(paths[("other",)], "3")
+        self.assertFalse(any("fake" in key for key in paths))
+
+    def test_release_identity_and_target(self):
+        validate = runpy.run_path(str(OPS / "package-release.py"))["validate"]
+        meta = {"mods": [{"modId": "treasury", "version": "dev-gabcdef123456"}],
+                "dependencies": {"treasury": [{"modId": "minecraft", "versionRange": "[1.21.1]"}]}}
+        self.assertEqual(validate(meta, "treasury", "abcdef1234567"), "dev-gabcdef123456")
+        with self.assertRaises(ValueError):
+            validate(meta, "treasury", "111111111111")
+        meta["dependencies"]["treasury"][0]["versionRange"] = "[1.21.11]"
+        with self.assertRaises(ValueError):
+            validate(meta, "treasury", "abcdef1234567")
+
     def test_contracts(self):
         scan = CHECK["contracts"]
         old = scan(['base:A.java:@Command({"pay", "p"})', 'base:A.java: @Route("")',
