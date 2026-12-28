@@ -23,7 +23,7 @@ import java.util.UUID;
 public final class BusinessPermissions {
 
     private static final Set<String> DEFAULT_TRUE = Set.of(
-            "business.use", "business.menu", "business.help", "business.pay", "business.create",
+            "business.wrapped", "business.use", "business.menu", "business.help", "business.pay", "business.create",
             "business.disband", "business.info", "business.list", "business.baltop",
             "business.list.other", "business.list.all", "business.finance", "business.sales",
             "business.sales.export", "business.sales.toggle", "business.chat", "business.tax.info",

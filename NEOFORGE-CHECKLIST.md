@@ -207,6 +207,12 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [ ] Test a buy and a bid at and after `ends` with the menu already open. `Listing.active()` checks status only and `AhTrade.buy/bid` rely on it. Reject late actions at admission in both Elements source trees while allowing already accepted payments to finish. Keep expired listings eligible for settlement.
 - [ ] Measure simultaneous escrow expirations. `Auctions.onTick` scans every 20 ticks and `AuctionPayments.close` takes the global lock for an escrow winner. At most one such close starts per scan. Measure time to last close, cleanup starvation and checkpoint cost before changing scheduling. Preserve the single pending journal and recovery guarantees.
 
+### Upstream through 39ebd506
+
+- [x] Port PAR-657 Business Wrapped to the private book reader and asynchronous login reminders. Apply Paper V78 as NeoForge V81. Leave `business.wrapped` off until the operator seeds an edition.
+- [x] Port PAR-658 `/baltop online [page]` with a server-thread visibility snapshot and asynchronous balance query.
+- [ ] In the final pack, verify the online leaderboard with any installed vanish mod and the console. Confirm the private firm book and reminder behavior for a current member and a non-member using a disposable edition.
+
 ### Before deployment
 
 - [ ] Reconcile the target backup. Local historical shop transactions 9, 11, 13 and 14 lack sale rows. Preserve the $1.10 tax reporting discrepancy for investigation. No backfill.

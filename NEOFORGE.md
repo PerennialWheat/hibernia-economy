@@ -403,6 +403,7 @@ table) are V74 and V75 on NeoForge. Both flags start disabled.
 | V75 | V78 | Wrapped read permission |
 | V76 | V79 | Explorer firm role management permission |
 | V77 | V80 | Key owner relationship check (off by default) |
+| V78 | V81 | Business Wrapped and feature flag (off by default) |
 
 Upgrade the database and Explorer together. Explorer checks the V79 Flyway
 entry when deciding whether firm role management has been provisioned.

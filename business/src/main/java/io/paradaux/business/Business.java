@@ -176,7 +176,8 @@ public class Business {
                         TaxCommands.class,
                         SalesCommands.class,
                         ChatCommands.class,
-                        DirectDebitCommands.class)
+                        DirectDebitCommands.class,
+                        io.paradaux.business.commands.WrappedCommands.class)
                 .resolvers(
                         FirmPlayerResolver.class,
                         io.paradaux.business.commands.resolvers.ExactFirmPlayerResolver.class,
@@ -187,7 +188,8 @@ public class Business {
                         FirmBalanceTaxListener.class,
                         ChestShopSaleListener.class,
                         OnlineRosterListener.class,
-                        DebitReminders.class, io.paradaux.business.listeners.DisplacedFirmNotices.class)
+                        DebitReminders.class, io.paradaux.business.listeners.DisplacedFirmNotices.class,
+                        io.paradaux.business.listeners.WrappedReminders.class)
                 .permissions(BusinessPermissions.create())
                 .build();
 

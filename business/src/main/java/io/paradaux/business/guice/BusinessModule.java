@@ -71,6 +71,7 @@ public class BusinessModule extends AbstractModule {
         bind(FirmChatService.class).to(FirmChatServiceImpl.class).in(Singleton.class);
         bind(DirectDebitService.class).to(DirectDebitServiceImpl.class).in(Singleton.class);
         bind(DirectDebitStore.class).in(Singleton.class);
+        bind(WrappedService.class).to(WrappedServiceImpl.class).in(Singleton.class);
 
         bind(BalanceTaxConfiguration.class).in(Singleton.class);
         bind(FirmConfiguration.class).in(Singleton.class);

@@ -97,6 +97,7 @@ sourceSets {
             "io/paradaux/business/commands/ShopAliasCommandTest.java",
             "io/paradaux/business/dialogs/FirmDashboardTest.java",
             "io/paradaux/business/dialogs/FirmMenuTest.java",
+            "io/paradaux/business/dialogs/WrappedDialogTest.java",
             "io/paradaux/business/integration/BusinessPlaceholderExpansionTest.java",
             "io/paradaux/business/integration/BusinessPlaceholderHookTest.java",
             "io/paradaux/business/integration/BusinessWithoutPlaceholderApiTest.java",

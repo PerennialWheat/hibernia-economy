@@ -9,12 +9,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
 /** Lay out literal runs for vanilla's 114 pixel book column. Oversized editions use chat. */
-final class WrappedBook {
+public final class WrappedBook {
+    private WrappedBook() {}
     private static final int ROWS = 13;
     private final List<Component> pages = new ArrayList<>();
     private int runs;
 
-    static List<Component> pages(List<Screen> screens) {
+    public static List<Component> pages(List<Screen> screens) {
         var book = new WrappedBook();
         for (var screen : screens) {
             var rows = new ArrayList<Component>();

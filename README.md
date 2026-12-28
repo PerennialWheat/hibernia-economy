@@ -24,6 +24,7 @@ plugins and services that together run the money on a server.
 <p align="left">
   <a href="https://discord.gg/b88K3ETeHS"><strong>💬 Discord (Hibernia Economy)</strong></a> ·
   <a href="wiki/README.md"><strong>📖 Developer Wiki</strong></a> ·
+  <a href="https://app.taskl.ie/w/paradaux"><strong>🗂️ Issue tracker (taskl.ie)</strong></a> ·
   <a href="economy-explorer/docs/index.md"><strong>📘 User Guide</strong></a>
 </p>
 
@@ -116,6 +117,8 @@ hibernia-economy/
 ├── treasury-rest-api/         # Spring Boot REST service (Dockerized)
 ├── economy-flyway/            # the shared database schema (Flyway migrations)
 ├── common/                    # framework-free shared kernel (UuidBin, JwtKeys, DataSourceProvider)
+├── test-support/              # shared JVM test fixtures (test databases, ledger invariants, API contracts)
+├── build-logic/               # Gradle convention plugins applied by every JVM project
 ├── chestshop/                 # upstream Paper source, excluded
 ├── realty/                    # separate build and web companion
 ├── hibernia-framework/        # local composite
@@ -203,10 +206,11 @@ the **[Code of Conduct](CODE_OF_CONDUCT.md)**. Note the project runs a
 single-maintainer governance model: the lead maintainer has final say on scope and
 what lands in the plugins (see the Code of Conduct).
 
-> **This project does not use GitHub Issues.** Work is tracked in **Tesks** (refs
-> look like `PAR-123`). To report a bug, request a feature, or pick something up,
-> raise it in the **[Hibernia Economy Discord](https://discord.gg/b88K3ETeHS)** —
-> a Tesks issue is created from there and linked back to the work.
+> **This project does not use GitHub Issues.** Work is tracked on
+> **[taskl.ie](https://app.taskl.ie/w/paradaux)** (refs look like `PAR-123`).
+> To report a bug, request a feature, or pick something up, raise it in the
+> **[Hibernia Economy Discord](https://discord.gg/b88K3ETeHS)** — a taskl.ie task
+> is created from there and linked back to the work.
 
 Found a security problem? Please follow **[SECURITY.md](SECURITY.md)** and do
 **not** post it in a public channel.
