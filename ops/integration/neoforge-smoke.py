@@ -215,7 +215,7 @@ def check_payments(sql):
         FROM accounts LEFT JOIN account_balances_mat USING(account_id)
         WHERE account_type='PERSONAL' AND is_archived=0;
     """).splitlines()
-    if sorted(accounts) != sorted([ada + "\t9937.66", bo + "\t10012.34"]):
+    if sorted(accounts) != sorted([ada + "\t10047.66", bo + "\t9902.34"]):
         raise RuntimeError(f"Unexpected personal balances: {accounts}")
     if sql("SELECT COUNT(*) FROM accounts WHERE display_name='SmokeForbidden';") != "0":
         raise RuntimeError("A non-operator created a government account")
@@ -240,10 +240,12 @@ def check_payments(sql):
     expected.extend([
         ("BusinessPlugin", "Business deposit: Invoice 42", sorted([(ada, "-75.00"), (corporate, "75.00")])),
         ("BusinessPlugin", "Business withdrawal", sorted([(ada, "25.00"), (corporate, "-25.00")])),
+        ("ChestShop", f"SmokeBo bought x1 Diamond from {ada}", sorted([(bo, "-10.00"), (ada, "10.00")])),
+        ("realty", "Plot Purchase: testplot", sorted([(bo, "-100.00"), (ada, "100.00")])),
     ])
-    if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != "5":
-        raise RuntimeError(f"Expected two grants, payment, deposit and withdrawal, got {actual}")
-    print("Ledger verified: five transactions, ten postings", flush=True)
+    if actual != sorted(expected) or sql("SELECT COUNT(*) FROM ledger_txns;") != str(len(expected)):
+        raise RuntimeError(f"Expected grants, payment, deposit, withdrawal, shop and property purchases, got {actual}")
+    print("Ledger verified: seven transactions, fourteen postings", flush=True)
     return rows
 
 
@@ -265,6 +267,81 @@ def verify_console(text, first):
             raise RuntimeError("Unexpected server error: " + line[:300])
 
 
+def check_market(sql):
+    ada, bo = [player["uuid"] for player in identities()]
+    # Use the persisted position, owner and ledger reference, not an assumed account ID.
+    shop = sql("""
+        SELECT LOWER(bin_to_uuid(shop_owner_uuid_bin)), material, buy_price, current_stock,
+               active, sign_x, sign_y, sign_z
+        FROM chestshop_shop;
+    """)
+    if shop != f"{ada}\tDIAMOND\t10.00\t15\t1\t33\t201\t34":
+        raise RuntimeError(f"Unexpected Elements registry: {shop}")
+    sale = sql("""
+        SELECT LOWER(bin_to_uuid(s.shop_owner_uuid_bin)), LOWER(bin_to_uuid(s.customer_uuid_bin)),
+               s.direction, s.material, s.quantity, s.total_price, s.tax_amount, s.shop_stock,
+               s.elements_trade_id IS NOT NULL, t.plugin_system, s.sign_x, s.sign_y, s.sign_z
+        FROM chestshop_sale s LEFT JOIN ledger_txns t USING(txn_id);
+    """)
+    if sale != f"{ada}\t{bo}\tBUY\tDIAMOND\t1\t10.00\t0.00\t15\t1\tChestShop\t33\t201\t34":
+        raise RuntimeError(f"Unexpected Elements sale or ledger link: {sale}")
+    title = sql("""
+        SELECT r.worldGuardRegionId, LOWER(p.playerUuid), a.display_name, f.price IS NULL,
+               h.eventType, h.price, h.buyerPartyId=f.titleHolderPartyId, h.authorityPartyId=f.authorityPartyId
+        FROM RealtyRegion r LEFT JOIN FreeholdContract f USING(realtyRegionId)
+        LEFT JOIN PersonalParty p ON p.partyId=f.titleHolderPartyId
+        LEFT JOIN AccountParty ap ON ap.partyId=f.authorityPartyId
+        LEFT JOIN accounts a ON a.account_id=ap.accountId AND a.account_type='GOVERNMENT'
+        LEFT JOIN FreeholdHistory h ON h.worldId=r.worldId AND h.worldGuardRegionId=r.worldGuardRegionId;
+    """)
+    if title != f"testplot\t{bo}\tGovSecurity\t1\tBUY\t100\t1\t1":
+        raise RuntimeError(f"Unexpected Realty title or purchase history: {title}")
+    print("Registry stock, sale, ledger link, title and purchase history verified", flush=True)
+
+
+def run_players(root, port, first, send, wait):
+    phase = "fresh" if first else "restart"
+    if first:
+        send("forceload add 32 32")
+        send("gamerule spawnRadius 0")
+        send("setworldspawn 33 201 32")
+        # Only seed once. A missing barrel after restart must fail the test.
+        # Chunk tickets are asynchronous. Wait for the block position before filling.
+        wait("[Server] SMOKE_CHUNK_READY", 15,
+             probe="execute if loaded 33 201 34 run say SMOKE_CHUNK_READY")
+        send("fill 32 200 32 37 200 37 stone")
+        send("setblock 33 201 34 barrel")
+        send("item replace block 33 201 34 container.0 with minecraft:diamond 16")
+        wait("Replaced a slot at 33, 201, 34", 15)
+
+    driver = ROOT / "ops/integration/headless/players.mjs"
+    with sp.Popen(["node", str(driver), str(port), phase], cwd=root, env=java_env()) as client:
+        try:
+            if first:
+                wait("<SmokeAda> SMOKE_SELECTION", 135, client)
+                send("op SmokeAda")
+                send('tellraw SmokeAda "SMOKE_SELECT_READY"')
+            wait("<SmokeAda> SMOKE_MARKET", 30, client)
+            if first:
+                send("deop SmokeAda")
+                wait("Made SmokeAda no longer a server operator", 10, client)
+            send("tp SmokeAda 33.5 201 32.5 0 30")
+            send("tp SmokeBo 34.5 201 32.5 26.565 28")
+            send('tellraw SmokeAda "SMOKE_MARKET_READY"')
+            wait("<SmokeBo> SMOKE_STOCK", 45, client)
+            # clear with a maximum of zero only counts. Reset scores on both boots.
+            send("execute store result score owned smoke run clear SmokeBo diamond 0")
+            send("execute store result score stacks smoke run data get block 33 201 34 Items")
+            send('execute if score owned smoke matches 1 if score stacks smoke matches 1 '
+                 'if data block 33 201 34 Items[{id:"minecraft:diamond",count:15}] '
+                 'run tellraw SmokeBo "SMOKE_INVENTORY_OK"')
+            if client.wait(timeout=30):
+                raise RuntimeError("Headless player checks failed")
+        finally:
+            if client.poll() is None:
+                client.kill()
+
+
 def boot(root, sql, first, player_port):
     log = root / "console.log"
     postings = None
@@ -280,13 +357,17 @@ def boot(root, sql, first, player_port):
             server.stdin.write((command + "\n").encode())
             server.stdin.flush()
 
-        def wait(marker, timeout):
+        def wait(marker, timeout, client=None, probe=None):
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
+                if client is not None and client.poll() is not None:
+                    raise RuntimeError(f"Headless players exited before {marker}")
                 if server.poll() is not None:
                     raise RuntimeError(f"Server exited {server.returncode} before {marker}")
                 if marker in console():
                     return
+                if probe:
+                    send(probe)
                 time.sleep(.5)
             raise TimeoutError(marker)
 
@@ -320,13 +401,12 @@ def boot(root, sql, first, player_port):
             sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
             if player_port:
                 wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
-                driver = ROOT / "ops/integration/headless/players.mjs"
-                sp.run(["node", str(driver), str(player_port), "fresh" if first else "restart"],
-                       cwd=root, env=java_env(), timeout=165, check=True)
+                run_players(root, player_port, first, send, wait)
                 for name in PLAYERS:
                     wait(f"{name} left the game", 15)
                 postings = check_payments(sql)
                 check_firms_and_keys(sql)
+                check_market(sql)
             if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                 raise RuntimeError("Money invariants failed")
             send("save-all flush")

@@ -63,9 +63,10 @@ class ServerSmokeTest(unittest.TestCase):
 
     def test_payments_require_exact_postings_even_when_totals_match(self):
         ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
-        balances = f"{ada}\t9937.66\n{bo}\t10012.34"
+        balances = f"{ada}\t10047.66\n{bo}\t9902.34"
         grant = "Treasury-Core\tInitial player funds"
         payment = "Treasury-Pay\tPayment from SmokeAda to SmokeBo: Test11C"
+        purchase = f"ChestShop\tSmokeBo bought x1 Diamond from {ada}"
         rows = [
             f"2\t3\t1\t{grant}\tstarting-balances\t-10000.00",
             f"2\t4\t7\t{grant}\t{ada}\t10000.00",
@@ -77,14 +78,18 @@ class ServerSmokeTest(unittest.TestCase):
             "4\t8\t8\tBusinessPlugin\tBusiness deposit: Invoice 42\tMapleWorks Corporate Account\t75.00",
             f"5\t9\t7\tBusinessPlugin\tBusiness withdrawal\t{ada}\t25.00",
             "5\t10\t8\tBusinessPlugin\tBusiness withdrawal\tMapleWorks Corporate Account\t-25.00",
+            f"6\t11\t6\t{purchase}\t{bo}\t-10.00",
+            f"6\t12\t7\t{purchase}\t{ada}\t10.00",
+            f"7\t13\t6\trealty\tPlot Purchase: testplot\t{bo}\t-100.00",
+            f"7\t14\t7\trealty\tPlot Purchase: testplot\t{ada}\t100.00",
         ]
 
-        def verify(entries, forbidden="0", count="5"):
+        def verify(entries, forbidden="0", count="7"):
             replies = iter([balances, forbidden, "\n".join(entries), count])
             return SMOKE["check_payments"](lambda _: next(replies))
 
         self.assertEqual(verify(rows), "\n".join(rows))
-        for bad in (rows[:-1], rows + rows[-2:], rows[:-1] + [rows[-1].replace("MapleWorks", "PineWorks")],
+        for bad in (rows[:-1], rows + rows[-2:], [row.replace("MapleWorks", "PineWorks") for row in rows],
                     [row.replace("Treasury-Pay", "Other") for row in rows]):
             with self.assertRaises(RuntimeError):
                 verify(bad)
@@ -113,6 +118,27 @@ class ServerSmokeTest(unittest.TestCase):
             verify(firms.replace("50.00", "0.00"), staff, keys)
         with self.assertRaises(RuntimeError):
             verify(firms, staff.replace("\t0", "\t1"), keys)
+
+    def test_market_requires_matching_sale_stock_and_title(self):
+        ada, bo = [p["uuid"] for p in SMOKE["identities"]()]
+        shop = f"{ada}\tDIAMOND\t10.00\t15\t1\t33\t201\t34"
+        sale = f"{ada}\t{bo}\tBUY\tDIAMOND\t1\t10.00\t0.00\t15\t1\tChestShop\t33\t201\t34"
+        title = f"testplot\t{bo}\tGovSecurity\t1\tBUY\t100\t1\t1"
+
+        def verify(registry=shop, receipt=sale, deed=title):
+            replies = iter([registry, receipt, deed])
+            SMOKE["check_market"](lambda _: next(replies))
+
+        verify()
+        for bad in (shop.replace("15", "16"), shop.replace(ada, bo), ""):
+            with self.assertRaises(RuntimeError):
+                verify(registry=bad)
+        for bad in (sale.replace("ChestShop", "NULL"), sale.replace(bo, ada), sale + "\n" + sale):
+            with self.assertRaises(RuntimeError):
+                verify(receipt=bad)
+        for bad in (title.replace(bo, ada), title.replace("100", "90"), title + "\n" + title):
+            with self.assertRaises(RuntimeError):
+                verify(deed=bad)
 
     def test_exit_code_alone_cannot_prove_startup(self):
         verify = SMOKE["verify_console"]

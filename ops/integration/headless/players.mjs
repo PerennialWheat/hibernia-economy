@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { market } from './market.mjs';
 import protocol from 'minecraft-protocol';
 
 const port = Number(process.argv[2]);
@@ -70,7 +71,7 @@ function player({ name, uuid }) {
   }
   let nextCommand = 0;
   return {
-    name, uuid, expect, messages, send: message => client.chat(message),
+    client, name, uuid, expect, messages, send: message => client.chat(message),
     ready: once(client, 'position').then(() => assert.equal(client.uuid, uuid)),
     async command(command, pattern) {
       // Vanilla charges 20 spam ticks per command. Keep ordinary players below the limit.
@@ -171,9 +172,10 @@ async function exercise() {
     a.expect(/-\$25\.00 Business withdrawal/),
     a.command('/business account transactions MapleWorks ' + account, /\+\$75\.00 Business deposit: Invoice 42/),
   ]);
+  await market(a, b, phase === 'fresh');
   await Promise.all([
-    a.command('/balance', /Your balance: \$9,937\.66$/),
-    b.command('/balance', /Your balance: \$10,012\.34$/)
+    a.command('/balance', /Your balance: \$10,047\.66$/),
+    b.command('/balance', /Your balance: \$9,902\.34$/)
   ]);
   console.log(phase, 'Both balances match');
 }

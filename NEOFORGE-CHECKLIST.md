@@ -32,6 +32,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Check five transactions, ten postings, firm balances, employment history and revoked key scopes on fresh startup and restart. See [runner instructions](NEOFORGE.md#disposable-neoforge-startup).
 - [ ] 60 unit files remain excluded. The linked protocol scenarios cover selected assertions. Government key issuance with elevated permissions and REST authentication still need separate end-to-end coverage in this runner.
 
+## 11E · Elements shops and Realty
+
+- [x] Drive the Elements owner, pricing, anvil, buyer and confirmation menus with two protocol clients. Verify unauthorized removal fails and the buyer receives one diamond.
+- [x] Select a WorldEdit region, register a WorldGuard freehold, revoke setup privileges and test deletion denial, purchase and ownership.
+- [x] Verify seven transactions and fourteen postings, the shop sale and registry, physical stock, buyer inventory, authority, title and purchase history on fresh startup and restart.
+- [ ] The automated scenario uses a single barrel and a direct freehold sale with default fees. Keep separate coverage for linked or modded storage, automation during settlement, leaseholds and rendering.
+
 ## 10F · Automated verification
 
 - [x] Adapt upstream checks for the pinned NeoForge build and reuse Economy Explorer CI. The previous browser shard failed during npm cache installation, before Playwright started.

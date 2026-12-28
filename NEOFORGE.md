@@ -223,7 +223,7 @@ Normal exit and handled failures remove the world and database. If the host lose
 `docker ps -a --filter name=neoforge-smoke-` and the system temporary directory for leftovers.
 
 With `--players`, only the disposable server uses offline identities. It binds a dynamic loopback
-port, whitelists SmokeAda and SmokeBo and grants neither operator permissions. Do not copy this
+port and whitelists SmokeAda and SmokeBo. Both start without operator permissions. Do not copy this
 configuration to a public server. The clients use the Minecraft 1.21.1 protocol, with no launcher,
 MCP bridge, game account tokens or graphical session. The original installation stays untouched.
 
@@ -235,15 +235,24 @@ demotion and dismissal. An employee must be unable to withdraw money or issue a 
 
 The driver checks personal and firm key issuance, listing, unauthorized management attempts,
 rotation and terminal revocation. It suppresses credentials in chat diagnostics.
-On both boots the harness checks MariaDB for the two grants, payment, deposit and withdrawal
-with exactly ten postings and stable IDs. It also checks personal and corporate balances,
+
+For a fresh world only, the console grants SmokeAda operator access to select a WorldEdit cuboid
+and create a $100 freehold. It removes access before testing that both players are refused region
+deletion. SmokeAda creates a barrel shop and prices diamonds through the Elements owner menu
+and anvil. SmokeBo cannot remove the shop, but can confirm a $10 purchase and buy the freehold.
+After restart the buyer opens the saved shop and checks the title again. The server counts one
+diamond in the buyer's inventory and fifteen in the barrel on each boot without removing them.
+
+On both boots the harness checks MariaDB for the two grants, payment, deposit, withdrawal and
+both purchases with exactly fourteen postings and stable IDs. It verifies registry stock, the
+sale's ledger reference, title and purchase history. It also checks personal and corporate balances,
 firm ownership, employment history, key scopes, revocation and absence of stored bearer tokens.
 These expectations use the shipped $10,000 starting balance and English messages.
 Run `python -B ops/paper-inventory.py --filter players.mjs` to find related upstream scenarios.
 
 The driver acknowledges the configuration ping and teleports. It treats the modded recipe list as
 opaque because the vanilla decoder reads its item data incorrectly. Coverage excludes crafting,
-container interactions, shop settlement, LuckPerms synchronization and client rendering.
+modded storage, LuckPerms synchronization and client rendering.
 
 ## Reviewing an upstream merge
 
