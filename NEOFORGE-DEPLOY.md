@@ -34,16 +34,25 @@ seller credits figure includes tax and rounding. Check it against the applicable
 exemptions independently. Non-auction system flows, including external plugins, require
 their own source records. A balanced ledger cannot prove that every intended payment happened.
 
-For direct Treasury buy-now deliveries, Elements saves just the buyer through
-Minecraft on the server thread before closing the receipt. A missing NeoForge
-save event leaves the operation pending. Monitor disk latency with large player
-files. The event does not guarantee physical disk durability. Listing deposits,
-collection withdrawals and later item movements still depend on separate saves.
-Include the world and player data in the same stopped backup as the auction files.
+Elements saves only the affected player through Minecraft on the server thread
+for listing deposits, item withdrawals and direct Treasury buy-now delivery.
+One take-all batch saves the player once. Monitor disk latency with large player
+files. A missing NeoForge save event leaves the operation pending. The event
+cannot guarantee physical disk durability or cover later item movements.
+Back up the world and player data with the auction files while stopped.
 
-If an auction is suspended, keep it closed and stop the server. Check storage errors,
-`pending.json`, and `receipts.jsonl`. For an operation UUID from the pending record,
-look up its Treasury posting on the primary after in-flight work has stopped.
+If an auction is suspended, keep it closed and stop the server. Preserve the full
+`auction-audit/` directory and inspect storage errors and `pending.json`.
+
+- For `list` and `withdraw`, match the operation UUID in `inventory.jsonl`. These
+  actions have no payment posting. Check the saved actor inventory and the
+  listing ID and `deposit`, or compare the collection with `boxBefore`. An
+  `index` of -1 requests all stacks that fit. Completed withdrawals record the
+  original indices taken. A zero `movedStacks` means no inventory change.
+  The pending record alone proves intent only. Never automatically return a
+  listed item or replay a withdrawal. A mixed collection pays money separately.
+- For financial actions, inspect `receipts.jsonl` and look up the operation UUID
+  on the primary after in-flight work has stopped.
 
 ```sql
 SELECT t.txn_id, t.message, p.account_id, p.amount

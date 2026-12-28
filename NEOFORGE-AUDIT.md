@@ -1543,3 +1543,41 @@ Read-only inspection found no corresponding sales for shop transactions 9, 11,
 the difference between $9.89 posted and $8.79 reported. The government sale
 at 13 had no matching tax. No rows were backfilled. Repeat against the actual
 deployment backup before drawing conclusions about that environment.
+
+## Auction inventory follow-up
+
+Elements Economy f50f803 adds a shared pending marker for item moves and
+financial operations. Item-only completions go to `inventory.jsonl`. A take-all
+saves the player and updates the box once for all stacks moved. The file
+worker handles journal writes. Minecraft saves the individual player on the
+server thread. The 1.21.1 build passed all 18 tests, including four new journal
+tests covering failed saves, blocked replay, failed receipts, no-op saves
+and multi-stack completion. The common implementation mirrors the change.
+
+Two Fabric MCP clients used a disposable restore of the 9B snapshot.
+
+- Listed 17 lapis and 13 amethyst shards. After an abrupt JVM exit both listings
+  remained active and the stacks were absent from the sellers' inventories.
+- Cancelled both, withdrew lapis through the single-item GUI and collected the
+  shards with $12 via command. After another abrupt exit both stacks were
+  present once and repeat collection returned nothing.
+- Held the inventory receipt file exclusively while listing the lapis again.
+  The pending record survived. Both clients remained blocked before and after
+  a forced restart. Verified exactly one matching listing and no lapis on the
+  seller, then recorded the review and archived the marker while stopped.
+  No item or payment was replayed.
+- With the final build, the other client bought the lapis for $68. A full
+  inventory left four emeralds in the box while the proceeds paid once.
+  After freeing space, GUI take-all returned the emeralds and 22 redstone in
+  one save. Both clients retained the expected counts after another abrupt
+  exit and neither could collect again.
+- The new $10 bread buy and $5 sale produced $0.50 and $0.25 in both the
+  sales report and tax postings. The stopped database showed $1.50 on each
+  side including the restored trades, 317 transactions, 634 postings netting
+  to zero, $3 still held for one active bid and zero unexplained escrow.
+  No traced server-thread SQL checkout during the marked gameplay windows.
+  No historical repair or tax calculation change was needed.
+
+These checks cover process termination and a failed receipt append. Separate
+player, world, journal and database writes still cannot guarantee atomicity
+under hardware failure. Preserve ambiguous evidence for operator review.

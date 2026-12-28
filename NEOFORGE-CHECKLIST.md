@@ -222,8 +222,14 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Fix stale auction rows and direct escrow delivery loss. Repeat 100 successful purchases, terminate the isolated JVM and count 100 items after restart. Verify seller payout once and zero unexplained escrow.
 - [x] Trace the local $1.10 reporting difference to three historical tax postings. Leave historical data untouched. No region or schematic rows remained in the local Realty sample.
 
+### Auction inventory follow-up
+
+- [x] Protect listing deposits, single withdrawals, take-all and mixed collections with a pending journal and targeted player save. See [live recovery checks](NEOFORGE-AUDIT.md#auction-inventory-follow-up).
+- [x] Force JVM exits after listing and collection, test a locked inventory receipt, verify suspension after restart, and check full inventory with both clients.
+- [x] Recheck fresh taxed purchases and sales. Both reporting paths matched $1.50 overall in the disposable database. Leave the historical test records alone.
+
 ### Before deployment
 
 - [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.
-- [ ] Treat listing deposits, item collection and later inventory movement as separate crash boundaries. A forced JVM exit does not verify physical power loss or failed disk writes.
+- [ ] Retain operator review for ambiguous pending transfers. Physical power loss, storage faults and later movements between inventories remain outside the JVM restart test.
 - [ ] Final modpack verification deferred by request. Repeat the visibility, inventory, recovery and load checks on the matched release before deployment. Earlier monitoring items remain open.

@@ -29,7 +29,13 @@ player data, Elements store and journals together before making changes.
 ## Item auctions
 
 A suspended auction uses a separate journal. Stop the server. Preserve
-`elements_economy/auction-audit/pending.json` and `receipts.jsonl`.
+the entire `elements_economy/auction-audit/` directory with the stopped world,
+player files, Elements store and database. For `list` or `withdraw` in
+`pending.json`, check `inventory.jsonl`, the saved player, and the listing
+deposit or previous box contents. These actions move items only. Never
+replay an uncertain transfer. A mixed collection pays money separately.
+
+For financial operations, check `receipts.jsonl`.
 Match the operation UUID, actor, listing and amount to the Treasury posting
 and check both the bid and collection box. A posted debit alone cannot prove
 delivery. Check previous bids and box credits before deciding whether money
