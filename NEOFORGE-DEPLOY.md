@@ -34,6 +34,13 @@ seller credits figure includes tax and rounding. Check it against the applicable
 exemptions independently. Non-auction system flows, including external plugins, require
 their own source records. A balanced ledger cannot prove that every intended payment happened.
 
+For direct Treasury buy-now deliveries, Elements saves just the buyer through
+Minecraft on the server thread before closing the receipt. A missing NeoForge
+save event leaves the operation pending. Monitor disk latency with large player
+files. The event does not guarantee physical disk durability. Listing deposits,
+collection withdrawals and later item movements still depend on separate saves.
+Include the world and player data in the same stopped backup as the auction files.
+
 If an auction is suspended, keep it closed and stop the server. Check storage errors,
 `pending.json`, and `receipts.jsonl`. For an operation UUID from the pending record,
 look up its Treasury posting on the primary after in-flight work has stopped.

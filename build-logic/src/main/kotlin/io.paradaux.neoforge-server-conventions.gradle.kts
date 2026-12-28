@@ -17,7 +17,7 @@ val modVersion = providers.gradleProperty("version").orElse(
         val (timestamp, sha) = output.trim().split(':')
         val date = Instant.ofEpochSecond(timestamp.toLong()).atZone(ZoneOffset.UTC)
         "${date.year}.${date.monthValue}-dev-g${sha.take(12)}"
-    }
+    },
 ).get()
 require(modVersion.matches(Regex("[A-Za-z0-9][A-Za-z0-9.-]*"))) { "Invalid mod version: $modVersion" }
 version = modVersion

@@ -1476,3 +1476,70 @@ missing files, manual editing or restoring unmatched backups can still require i
 The shared system account is not segregated escrow. Operator review remains necessary for
 other plugins, tax exemptions and unresolved delivery. No deployment or replacement of
 the prior release archive was performed.
+
+## 9B regression and recovery
+
+The disposable environment used Java 21, NeoForge 21.1.268, Hibernia 6041f8a2,
+local dependencies, MariaDB, WorldGuard, LuckPerms and Vanishmod 1.1.21. The
+initial build needed a trailing comma in the NeoForge convention plugin to pass
+Spotless. The full build, framework tests and release task then passed. The live
+auction regression started with Elements Economy d8b45b9 and finished with
+the direct-delivery fix in 9bff403. No production deployment.
+
+| Check | Evidence |
+| --- | --- |
+| JVM | 2,862 Hibernia tests, 99 framework tests and 14 Elements Economy tests. Vault built without test sources. Realty reruns passed 52 port, 878 backend and 345 REST tests. The prior party race did not recur. |
+| Web | Realty Web passed 274 frontend tests. Explorer passed 2,685 tests with Redis and MariaDB, then all four opt-in rollup cases separately at full scale (1,050,000 synthetic transactions). 41 Playwright cases covered transaction layouts and authentication across desktop and mobile. |
+| Visibility | Both MCP clients joined. With client1 hidden using Vanishmod, client2 saw its own rank become 1 even with the hidden account leading. Console retained both accounts. |
+| Gameplay | The ordinary player bought a freehold and could not delete it. Checked insufficient funds, full inventory refusal and both directions of a bread shop ($10 buy, $5 sell, $0.75 tax). Five minutes of 150 opposing payment pairs at $0.10 per transfer also included balance and leaderboard reads. No traced server-thread SQL checkout in the marked interval. Two 100-tick samples averaged 1.3 and 1.2 ms, with p99 of 11.2 and 1.8 ms. |
+| Backup | Stopped the server, dumped MariaDB and restored the world, player files, config, store and journal together. Verified 324 file hashes before changing connection ports. The second instance matched 310 transactions, 620 postings, $0.75 tax, $3 bid and $12 proceeds. Both clients checked balances, property and shop state after restore. |
+
+### Interrupted collection
+
+Held the recipient balance row locked and terminated the isolated JVM during a
+$12 collection. Both players were blocked from auctions after restart. After
+releasing the lock, verified no active transaction, no posting for the operation,
+unchanged balance and byte-identical listings, boxes and receipts. Recorded the
+review and archived the marker while stopped. A fresh collection paid once
+(transaction 312), and a second request paid nothing. Advanced the isolated
+listing deadline to settle the three-diamond lot and verified the winner's items.
+An ambiguous commit still requires operator review.
+
+### Direct buy regression
+
+Seed 100 single-item fixed-price lots at $1 each in a stopped disposable store.
+Use the second client to buy and confirm each lot, waiting for its receipt before
+the next click. Check the inventory count without clearing it. Terminate the test
+JVM before another player save, then rejoin and compare items, receipts, seller
+proceeds and ledger postings. Keep the test items distinct across runs.
+
+The first run exposed a stale row on the sixth attempt, with no duplicate debit.
+The menu now refreshes after settlement if still open. After completing 100 buys,
+the buyer held 100 stones but only 66 survived the forced exit. The financial
+audit alone did not detect this. Treasury buy-now delivery now saves only the
+recipient through Minecraft before closing the receipt. If the save event is
+missing, the pending operation blocks further auctions. Undelivered remainders
+go to the collection box. The synchronous player save adds disk work on the
+server thread. It does not issue financial SQL.
+
+The repeat used 100 cobblestone purchases in 29.012 seconds including client
+waits. All 100 survived the forced exit. A 100-tick sample during the run averaged
+1.9 ms with p95 2.4 ms and p99 5.1 ms. The end sample averaged 1.4 ms with p99
+13.0 ms. No traced server-thread SQL checkout. The seller collected $203 once
+(two $100 runs and the $3 winning bid). The 205 distinct receipts included 201
+buys, two collections, one bid and one finish. The stopped audit found 512
+transactions, 1,024 postings netting to zero, $0.75 tax matching sales, no
+remaining bids, boxes or tills and zero unexplained auction balance. The initial
+34 lost test stones belonged only to the discarded reproduction.
+
+A NeoForge save notification cannot establish physical durability. This test
+does not cover host power loss, every storage failure, listing creation, item
+withdrawal or subsequent transfers between inventories. No final modpack run.
+
+### Historical local sample
+
+Read-only inspection found no corresponding sales for shop transactions 9, 11,
+13 and 14. Tax transactions 10 ($0.60), 12 ($0.30) and 15 ($0.20) account for
+the difference between $9.89 posted and $8.79 reported. The government sale
+at 13 had no matching tax. No rows were backfilled. Repeat against the actual
+deployment backup before drawing conclusions about that environment.

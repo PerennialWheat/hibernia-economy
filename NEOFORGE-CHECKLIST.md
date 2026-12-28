@@ -212,10 +212,18 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Port PAR-657 Business Wrapped to the private book reader and asynchronous login reminders. Apply Paper V78 as NeoForge V81. Leave `business.wrapped` off until the operator seeds an edition.
 - [x] Port PAR-658 `/baltop online [page]` with a server-thread visibility snapshot and asynchronous balance query.
 - [x] Two MCP clients on a disposable V81 database verified leaderboard pagination, overflow, invisibility and console visibility. Verified disabled Wrapped, separate private books and login reminders for both proprietors, current employee access, multiple firms, revoked membership and identical unknown/non-member denials. Checked per-reader opened rows.
-- [ ] Verify any third-party vanish mod on the final pack. The isolated test used vanilla invisibility.
+- [x] Verify online leaderboard filtering and rank compaction with Vanishmod 1.1.21 on an isolated server.
+
+### 9B regression and recovery
+
+- [x] Run backend, web, Docker database, Explorer scale and browser checks. See [9B evidence](NEOFORGE-AUDIT.md#9b-regression-and-recovery).
+- [x] Exercise both MCP clients for five minutes, with opposing transfers, a taxed shop, auctions, visibility and Realty ownership checks.
+- [x] Restore a matched stopped backup into a fresh database and server. Interrupt a locked collection, verify auction suspension and reconcile before one successful retry.
+- [x] Fix stale auction rows and direct escrow delivery loss. Repeat 100 successful purchases, terminate the isolated JVM and count 100 items after restart. Verify seller payout once and zero unexplained escrow.
+- [x] Trace the local $1.10 reporting difference to three historical tax postings. Leave historical data untouched. No region or schematic rows remained in the local Realty sample.
 
 ### Before deployment
 
-- [ ] Reconcile the target backup. Local historical shop transactions 9, 11, 13 and 14 lack sale rows. Preserve the $1.10 tax reporting discrepancy for investigation. No backfill.
-- [ ] Verify journal backup and restore, abrupt power loss and inventory persistence, high-volume serialized auctions and the Explorer transaction view on the final pack. Use a matched release built from 9A.5 or later.
-- [ ] Run 9B on the intended modpack, including full regression, soak testing, backup and restore. Earlier monitoring items remain open.
+- [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.
+- [ ] Treat listing deposits, item collection and later inventory movement as separate crash boundaries. A forced JVM exit does not verify physical power loss or failed disk writes.
+- [ ] Final modpack verification deferred by request. Repeat the visibility, inventory, recovery and load checks on the matched release before deployment. Earlier monitoring items remain open.
