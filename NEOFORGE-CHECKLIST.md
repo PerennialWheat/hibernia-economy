@@ -245,6 +245,14 @@ See [verification and limits](NEOFORGE-AUDIT.md#post-8d-player-screens). The arc
 - [x] Review lease expiry and termination plans, permission indexes and tick-sliced capture. See [measurements](NEOFORGE-AUDIT.md#10c--business-and-realty).
 - [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. A mass membership change needs separate profiling and ordering safeguards before moving those writes.
 
+### 10D — Explorer and Realty Web
+
+- [x] Trace two client payments to the ledger and a disposable Explorer snapshot. Check a million-row transaction feed and the opt-in rollup benchmark.
+- [x] Share counts across predefined shop directory pages, bound stale data and clamp excessive page requests. Keep arbitrary searches out of shared caches.
+- [x] Check 2,501 mapped regions. Publish once per completed batch, preserve partial results on failure and prevent late failures from evicting newer responses.
+- [x] Review Redis rate limits and cache expiry. See [measurements and limits](NEOFORGE-AUDIT.md#10d--explorer-and-realty-web).
+- [ ] Monitor repeated Realty search counts and cold shop sorting on production-sized data. Validate public reverse proxy limits with real traffic before tuning.
+
 ### Before deployment
 
 - [ ] Reconcile the actual target backup separately. Local shop transactions 9, 11, 13 and 14 lack sale rows. No backfill.

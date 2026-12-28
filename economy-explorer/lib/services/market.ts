@@ -153,17 +153,30 @@ export async function getCatalogue(state: ItemsTableState): Promise<{ rows: Cata
 /** The shop finder page. Live shop data: cached for a minute only for link-reachable views. */
 export async function getShopDirectory(state: ShopsTableState): Promise<{ rows: MarketShopRow[]; total: number }> {
   await requireLinkedViewer('/chestshop/shops');
-  const offset = (state.page - 1) * state.limit;
-  const fetch = async () => {
-    const [rows, total] = await Promise.all([listShopDirectory(state, state.limit, offset), countShopDirectory(state)]);
-    return { rows, total };
-  };
-  return cacheable(state, shopsTable) ? memo(`shop-dir:v1:${serializeTableState(state, shopsTable)}`, 60_000, fetch) : fetch();
+  const shared = cacheable(state, shopsTable);
+  const count = shared ? shopCount(state) : countShopDirectory(state);
+  // Keep the first page parallel. For later pages use the same last page as
+  // the pager, before creating a cache key or sending an OFFSET to MariaDB.
+  const page = state.page === 1 ? 1 : Math.min(state.page, Math.max(1, Math.ceil(await count / state.limit)));
+  const fetch = () => listShopDirectory(state, state.limit, (page - 1) * state.limit);
+  const rows = shared
+    ? memo(`shop-rows:v2:${serializeTableState({ ...state, page }, shopsTable)}`, 60_000, fetch, { maxStaleMs: 60_000 })
+    : fetch();
+  const [items, total] = await Promise.all([rows, count]);
+  return { rows: items, total };
+}
+
+// Sort, page and page size do not change the count. Only callers with
+// predefined filters can share this cache, never arbitrary searches.
+function shopCount(state: ShopsTableState): Promise<number> {
+  const defaults = parseTableState({}, shopsTable);
+  const key = serializeTableState({ ...defaults, filters: state.filters }, shopsTable);
+  return memo(`shop-count:v2:${key}`, 60_000, () => countShopDirectory(state), { maxStaleMs: 60_000 });
 }
 
 /** How many shops the unfiltered shop finder lists. Unfurl cards only. */
 export function unguardedShopCount(): Promise<number> {
-  return memo('shop-count:v1', 60_000, () => countShopDirectory(parseTableState({}, shopsTable)));
+  return shopCount(parseTableState({}, shopsTable));
 }
 
 export interface ItemPage {

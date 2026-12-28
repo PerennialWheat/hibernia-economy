@@ -1715,3 +1715,35 @@ Gradle passed 930 Business, 878 Realty backend and 55 Realty NeoForge tests.
 The first Business run hit a test database reset lock timeout. The full rerun
 passed. Rebuilding Realty separately cleared a Windows shared JAR lock.
 Realty revision `c59f487d`. No deployment.
+
+## 10D — Explorer and Realty Web
+
+Two Fabric clients on an isolated NeoForge 1.21.1 server paid each other $2.50
+and $1.25. Final balances were $10,001.25 and $9,883.00. Ledger IDs 311 and
+312 and both payment messages matched the client actions. Chromium displayed
+both messages in a copy of the database using Explorer's local test viewer.
+No traced server-thread SQL checkouts occurred in the marked gameplay window.
+
+| Check | Result |
+| --- | --- |
+| Transaction feed | Two first-page loads on a separate 1,050,010-transaction database displayed 50 rows each. The transaction select averaged 1.37 ms, the postings select 7.17 ms. These are MariaDB digest timings, excluding HTTP and rendering. |
+| Shop directory | 20,001 entries including 20,000 synthetic rows. The initial count cost 32 ms and first page 35 ms in one cold sample. After the change, pages 1, 2, 100000 and 801 used one count and three row queries. Both final requests showed the same last shop. |
+| Realty map | 54 successful API requests, 2,501 geometry rows and no missing outlines. Chromium used the rebuilt frontend against live REST and QueryService. Searching for tenplot2500 showed its sale price. |
+| Map rendering | A deterministic test with 26 geometry pages, 26 freehold pages and one lease page produced 14 snapshots including completion, down from 54 per the previous algorithm. HTTP concurrency and the 200-page ceiling are unchanged. Snapshot counts are not frame timings. |
+
+The count key includes filters and excludes sort and pagination. The directory
+still checks linked access before shared reads. Searches bypass shared caches.
+Rows and counts have separate one-minute cache windows and a 60-second stale
+age limit. They can disagree briefly during concurrent edits. The account
+and export rate limits retain their existing budgets and Redis behavior.
+Geometry returned public max-age=60. No new public throttling was introduced.
+Cold directory sorts still scan the registry. Realty repeats a search count
+per page (about 8 ms per statement in the map sample). Sharing those counts
+would require a freshness policy for changing contracts and filters.
+
+Economy Explorer passed 2,687 tests with disposable MariaDB and Redis, then
+four separate scale cases including concurrent writes and indexed reads.
+The scale run took 279.66 seconds. Type checking and linting the changed
+files passed. Realty Web built successfully. All 277 frontend tests passed on
+the pinned Node 22.18.0. Two resource-pack Blob tests had failed under local
+Node 24. Realty revision `5a7d77d6`. No deployment or schema change.
