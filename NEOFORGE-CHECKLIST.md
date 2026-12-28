@@ -44,6 +44,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Run three protocol players. Confirm an actual MariaDB balance lock wait, reject competing confirmation, disconnect the blocked buyer before reservation, verify rollback and allow one successful retry.
 - [x] Exercise stock vault linking with a tagged vanilla chest. Check the receipt, restock, saved inventory and vault unlink after restart.
 - [x] Verify rent, denied landlord extension and one tenant extension against contract, history and ledger. Check ten transactions and twenty postings on both boots.
+- [x] [Hosted run 52380806350](https://github.com/PerennialWheat/hibernia-economy/actions/runs/52380806350) reproduced MariaDB error 1020 on the second PersonalParty lookup. Realty 7163e19c bounds retries to five fresh lookups with backoff. The regression tests and 1,000 rounds per party kind passed with eight callers each.
 - [ ] Separate scenarios remain for Create-specific handlers, automation during settlement, hard crashes after reservation or commit and client rendering.
 
 ## 10F · Automated verification
@@ -57,7 +58,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 ## Monitoring and compatibility
 
 - [ ] If a teardown lock timeout recurs, capture the failing statement and lock owner. Keep teardown separate from party creation.
-- [x] Reproduced MariaDB 11.7 ER_CHECKREAD on both PersonalParty and AccountParty. One fresh party lookup after rollback passed 1,000 rounds per kind with eight callers each. Repeat with `JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000` and `:realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun`.
+- [x] Reproduced MariaDB 11.7 ER_CHECKREAD on both PersonalParty and AccountParty. The original single retry later failed in CI (see 11F), although it passed 1,000 rounds per kind with eight callers each. Repeat with `JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000` and `:realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun`.
 - [x] Limit CI explorer workers and use a 15-second CI test timeout. Keep local defaults and all test cases.
 - [x] Classify Elements server shop routing with copied staging data and run the classification guard in NeoForge CI.
 - [x] Disable inherited automatic Paper CI and publishing in fork settings. Keep upstream workflows intact. Verify six mod jars from the pinned checkouts in NeoForge CI.
