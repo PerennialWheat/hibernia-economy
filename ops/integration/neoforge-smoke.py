@@ -1,0 +1,254 @@
+"""Disposable NeoForge server smoke test. Python 3.11+, Docker and Java 21."""
+import argparse
+import base64
+from contextlib import contextmanager
+from hashlib import sha256
+import os
+from pathlib import Path
+import re
+import runpy
+import secrets
+import shutil
+import signal
+import subprocess as sp
+import tempfile
+import time
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = "21.1.268"
+LOADER = Path("libraries/net/neoforged/neoforge") / VERSION
+INSTALLER_SHA = "6e9da1f350ab34b303ebdec2d446389bd176632d84b61f7ba52eb5a80086c8ff"
+DATABASE = "economy_smoke"
+
+
+def java_env():
+    # Do not inherit JDBC overrides, deployment secrets or JVM agents from the host.
+    keep = ("PATH", "HOME", "JAVA_HOME", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+            "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL", "PATHEXT")
+    return {k: v for k, v in os.environ.items() if k.upper() in keep}
+
+
+def install(root, runtime):
+    if runtime:
+        if not (runtime / LOADER / ("win_args.txt" if os.name == "nt" else "unix_args.txt")).is_file():
+            raise ValueError(f"Expected an installed NeoForge {VERSION} runtime")
+        shutil.copytree(runtime / "libraries", root / "libraries")
+        return
+    name = f"neoforge-{VERSION}-installer.jar"
+    url = f"https://maven.neoforged.net/releases/net/neoforged/neoforge/{VERSION}/{name}"
+    with urlopen(url, timeout=60) as response:
+        data = response.read()
+    if sha256(data).hexdigest() != INSTALLER_SHA:
+        raise ValueError("Unexpected NeoForge installer checksum")
+    (root / name).write_bytes(data)
+    sp.run(["java", "-jar", name, "--installServer"], cwd=root, env=java_env(),
+           stdout=sp.DEVNULL, timeout=600, check=True)
+
+
+@contextmanager
+def scratch_db():
+    name = "neoforge-smoke-" + secrets.token_hex(8)
+    password = secrets.token_hex(24)
+    env = dict(os.environ, MARIADB_PASSWORD=password, MARIADB_ROOT_PASSWORD=secrets.token_hex(24))
+    sp.run(["docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::3306",
+            "-e", "MARIADB_PASSWORD", "-e", "MARIADB_ROOT_PASSWORD", "-e", "MARIADB_USER=smoke",
+            "-e", "MARIADB_DATABASE=" + DATABASE, "mariadb:10.11"], env=env, check=True)
+    try:
+        def sql(query):
+            result = sp.run(["docker", "exec", "-i", name, "sh", "-c",
+                             'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -usmoke -BN "$MARIADB_DATABASE"'],
+                            text=True, input=query, capture_output=True, timeout=30)
+            if result.returncode:
+                raise RuntimeError(result.stderr[-500:])
+            return result.stdout.strip()
+
+        port = sp.check_output(["docker", "port", name, "3306/tcp"], text=True).strip()
+        match = re.fullmatch(r"127\.0\.0\.1:(\d+)", port)
+        if not match:
+            raise RuntimeError("Expected one loopback database port")
+        for _ in range(60):
+            if sp.run(["docker", "exec", name, "healthcheck.sh", "--connect", "--innodb_initialized"],
+                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=10).returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise TimeoutError("MariaDB startup")
+        yield match[1], password, sql
+    finally:
+        sp.run(["docker", "rm", "-f", name], check=True, timeout=30)
+
+
+def configure(template, port, password):
+    values = dict(host="127.0.0.1", port=port, username="smoke", database=DATABASE, password=password)
+    lines = template.splitlines()
+    inside = False
+    for i, line in enumerate(lines):
+        if re.match(r"^\w", line):
+            inside = line.startswith("database:")
+        field = re.match(r"^  (\w+):", line)
+        if inside and field and field[1] in values:
+            lines[i] = f"  {field[1]}: {values.pop(field[1])}"
+        if inside and line.startswith("  url:"):
+            lines[i] = '  url: ""'
+        if line.startswith("  jwt-secret:"):
+            lines[i] = "  jwt-secret: base64:" + base64.b64encode(secrets.token_bytes(48)).decode()
+    if values:
+        raise ValueError(f"Template missing database fields: {list(values)}")
+    return "\n".join(lines) + "\n"
+
+
+# Same pinned CurseMaven artifacts used by the NeoForge Gradle build.
+REGION_MODS = {
+    "worldedit-225608/5830452": "5e7752c97876d87411e3760bcc573cc431f43c453722e6959fa7fe54db1b01ca",
+    "worldguard-neoforge-1706897/8944941": "7e5eeba20f9753ac9f51ef4db4b827d6ceea33823fee2c66245de28e4bf75242",
+}
+
+
+def prepare(root, files, port, password):
+    cache = Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1/curse.maven"
+    (root / "mods").mkdir()
+    for coordinate, digest in REGION_MODS.items():
+        name = coordinate.replace("/", "-") + ".jar"
+        jar = next((cache / coordinate).glob("*/" + name), None)
+        if jar:
+            data = jar.read_bytes()
+        else:
+            with urlopen(f"https://cursemaven.com/curse/maven/{coordinate}/{name}", timeout=60) as response:
+                data = response.read()
+        if sha256(data).hexdigest() != digest:
+            raise ValueError(f"Unexpected checksum: {name}")
+        (root / "mods" / name).write_bytes(data)
+    for key, data in files.items():
+        if key.startswith("mods/"):
+            target = root / key
+        elif key.startswith("templates/"):
+            target = root / "config" / Path(key).relative_to("templates")
+            data = configure(data.decode(), port, password).encode()
+        else:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    (root / "server.properties").write_text(
+        "server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nwhite-list=true\nenforce-whitelist=true\n"
+        "enable-rcon=false\nenable-query=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\n"
+        "level-type=minecraft:normal\nlevel-seed=1102\nspawn-protection=0\n", encoding="ascii")
+    (root / "eula.txt").write_text("eula=true\n", encoding="ascii")
+
+
+def verify_console(text, first):
+    required = ["Treasury enabled (NeoForge port ", "Business enabled (NeoForge port ",
+                "TreasuryAPI enabled (NeoForge port ", "Realty backend ready (database ",
+                "Treasury economy connected", "Starting Minecraft server on 127.0.0.1:",
+                "Primary currency:", "(treasury:credits)", "Shop sale handler added by another mod: treasury:chestshop_ledger",
+                "Economy provider: Elements: Economy", "HIBERNIA_SMOKE_READY", "Stopping server",
+                "All dimensions are saved", "Storage saved and closed."]
+    missing = [marker for marker in required if marker not in text]
+    if missing:
+        raise RuntimeError(f"Missing server evidence: {missing}")
+    for line in text.splitlines():
+        if first and re.fullmatch(r"SEVERE: default-(freehold-authority|leasehold-landlord) could not be resolved: "
+                                  r"'GovSecurity' \(party\.unknown-account\); type: government", line):
+            continue
+        if re.search(r"/(ERROR|FATAL)\]|^SEVERE:|NoClassDefFoundError|Exception in thread", line):
+            raise RuntimeError("Unexpected server error: " + line[:300])
+
+
+def boot(root, sql, first):
+    args = LOADER / ("win_args.txt" if os.name == "nt" else "unix_args.txt")
+    log = root / "console.log"
+    with log.open("wb") as output, sp.Popen(
+        ["java", "-Xms512M", "-Xmx3G", "@" + args.as_posix(), "--nogui"],
+        cwd=root, env=java_env(), stdin=sp.PIPE, stdout=output, stderr=sp.STDOUT
+    ) as server:
+        def send(command):
+            server.stdin.write((command + "\n").encode())
+            server.stdin.flush()
+
+        def wait(marker, timeout):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if server.poll() is not None:
+                    raise RuntimeError(f"Server exited {server.returncode} before {marker}")
+                if marker in log.read_text(encoding="utf8", errors="replace"):
+                    return
+                time.sleep(.5)
+            raise TimeoutError(marker)
+
+        try:
+            wait(")! For help,", 240)
+            send("say HIBERNIA_SMOKE_READY")
+            wait("HIBERNIA_SMOKE_READY", 30)
+            history = sql("SELECT version FROM flyway_schema_history WHERE version IS NOT NULL AND success=1;")
+            expected = {p.name.split("__")[0][1:] for p in
+                        (ROOT / "economy-flyway/src/main/resources/db/migration").glob("V*__*.sql")}
+            if (not expected or set(history.splitlines()) != expected
+                    or sql("SELECT COUNT(*) FROM flyway_schema_history WHERE success=0;") != "0"):
+                raise RuntimeError("Installed Flyway versions differ from the checked-out migrations")
+            count = len(expected) if first else 0
+            if f"Economy schema ready: {count} migration(s) applied." not in log.read_text(
+                    encoding="utf8", errors="replace"):
+                raise RuntimeError("Unexpected number of applied migrations")
+            if first:
+                send("gov account create GovSecurity")
+            for _ in range(30):
+                if sql("SELECT COUNT(*) FROM accounts WHERE account_type='GOVERNMENT' "
+                       "AND display_name='GovSecurity' AND is_archived=0;") == "1":
+                    break
+                time.sleep(.5)
+            else:
+                raise RuntimeError("Missing GovSecurity fixture")
+            print(f"Verified {len(expected)} migrations and GovSecurity", flush=True)
+            sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
+            if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
+                raise RuntimeError("Money invariants failed")
+            send("save-all flush")
+            send("stop")
+            if server.wait(timeout=90):
+                raise RuntimeError("Unclean server shutdown")
+        finally:
+            if server.poll() is None:
+                try:
+                    send("stop")
+                    server.wait(timeout=30)
+                except (OSError, sp.TimeoutExpired):
+                    server.kill()
+                    server.wait()
+    verify_console(log.read_text(encoding="utf8", errors="replace"), first)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
+    args = parser.parse_args()
+    eula = args.runtime and args.runtime / "eula.txt"
+    accepted = eula and eula.is_file() and "eula=true" in eula.read_text().splitlines()
+    if not accepted and os.getenv("MINECRAFT_EULA") != "true":
+        parser.error("Requires existing Minecraft EULA acceptance (https://aka.ms/MinecraftEULA)")
+    if not re.search(r'version "21[."]', sp.check_output(
+            ["java", "-version"], stderr=sp.STDOUT, text=True, env=java_env())):
+        parser.error("Use Java 21")
+    package = runpy.run_path(str(ROOT / "ops/package-release.py"))
+    files = package["assemble"](package["revisions"]())
+    with tempfile.TemporaryDirectory(prefix="hibernia-smoke-", dir=Path(tempfile.gettempdir()).resolve()) as tmp:
+        root = Path(tmp)
+        install(root, args.runtime)
+        with scratch_db() as (port, password, sql):
+            prepare(root, files, port, password)
+            for first in (True, False):
+                try:
+                    boot(root, sql, first)
+                except Exception:
+                    log = root / "console.log"
+                    if log.exists():
+                        for line in log.read_text(encoding="utf8", errors="replace").splitlines()[-12:]:
+                            print("server:", line.replace(password, "***")[:240])
+                    raise
+                print("Clean boot passed" if first else "Restart passed", flush=True)
+
+
+if __name__ == "__main__":
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
+    main()
