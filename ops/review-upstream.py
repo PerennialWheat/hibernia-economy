@@ -23,6 +23,18 @@ def classify(path, patched):
     return "verify shared source and tests"
 
 
+def verification(path):
+    """Keep changed checks visible even when their source merged without conflicts."""
+    if path.startswith((".github/workflows/", ".github/actions/")):
+        return "review CI coverage and triggers"
+    if "/db/migration/" in "/" + path and path.endswith(".sql"):
+        return "check migration version and upgrade"
+    if (re.search(r"(^|/)(src/test[^/]*|tests?|e2e|integration)/", path)
+            or re.search(r"(_test\.py|/test_[^/]+\.py|\.(spec|test)\.[^/]+)$", path)):
+        return "verify test runs on NeoForge"
+    return None
+
+
 def signals(diff):
     """Inspect added and removed lines, including platform code in shared-looking files."""
     current = None
@@ -52,7 +64,7 @@ def main():
     parser.add_argument("upstream", nargs="?", help="incoming revision, typically upstream/main")
     parser.add_argument("--base", help="previous upstream revision for a post-merge review")
     parser.add_argument("--merge", help="inspect a two-parent merge, upstream second")
-    parser.add_argument("--summary", action="store_true", help="show counts and retained paths only")
+    parser.add_argument("--summary", action="store_true", help="show counts, retained paths and verification signals")
     args = parser.parse_args()
     if bool(args.merge) == bool(args.upstream) or (args.merge and args.base):
         parser.error("supply UPSTREAM [--base BASE] or --merge MERGE")
@@ -104,13 +116,26 @@ def main():
             equivalents.setdefault(meta, []).append(name)
     touched = signals(git("diff", "--no-renames", "--no-ext-diff", "-U0", base, tip,
                           "--", "*.java", "*.kt", "*.yml"))
+    # Source sets retain some upstream Paper tests on disk but exclude them from compilation.
+    exclusions = set()
+    for module in ("treasury", "business", "treasury-api-plugin"):
+        script = f"{module}/build.gradle.kts"
+        revision = result or before
+        if git("ls-tree", revision, "--", script):
+            for block in re.findall(r"java\.exclude\((.*?)\)", git("show", f"{revision}:{script}"), re.S):
+                exclusions.update(f"{module}/src/test/java/{name}" for name in re.findall(r'"([^"]+\.java)"', block))
     counts = Counter()
     for row in changes:
         status, path = row.split("\t", 1)
         category = classify(path, patched)
         counts[category] += 1
-        if not args.summary or path in retained or path in touched:
+        check = verification(path)
+        if not args.summary or path in retained or path in touched or check:
             flag = " [kept first parent]" if path in retained else ""
+            if check:
+                flag += f" [{check}]"
+            if path in exclusions:
+                flag += " [excluded from NeoForge compilation]"
             if path in touched:
                 flag += " [" + ", ".join(sorted(touched[path])) + "]"
             if path in retained and path in incoming:

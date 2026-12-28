@@ -53,7 +53,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: economy-explorer/package-lock.json
-      - run: npm ci --no-audit --no-fund
+      - run: bash ../ops/ci-npm-install.sh
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
@@ -121,7 +121,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: economy-explorer/package-lock.json
-      - run: npm ci --no-audit --no-fund
+      - run: bash ../ops/ci-npm-install.sh
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: End-to-end tests

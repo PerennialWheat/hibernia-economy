@@ -10,6 +10,16 @@ import org.junit.jupiter.api.Test;
 
 class FeatureFlagSnapshotTest {
     @Test
+    void rejectsOversizedAndMalformedKeysEvenWhenPublished() {
+        String limit = "a." + "b".repeat(126);
+        var flags = new FeatureFlagSnapshot(() -> 0L);
+        flags.publish(Map.of(limit, true, limit + "b", true, "bad key", true), 0);
+        assertTrue(flags.isEnabled(limit));
+        assertFalse(flags.isEnabled(limit + "b"));
+        assertFalse(flags.isEnabled("bad key"));
+    }
+
+    @Test
     void sharedContract() throws Exception {
         try (var stream = Objects.requireNonNull(getClass().getResourceAsStream("/feature-flags.tsv"))) {
             for (String line : new String(stream.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {

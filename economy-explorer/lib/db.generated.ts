@@ -158,6 +158,7 @@ export interface ChestshopPreviewPreference {
 export interface ChestshopSale {
   customerUuidBin: Buffer;
   direction: "BUY" | "SELL";
+  elementsTradeId: Generated<Buffer | null>;
   isAdminShop: Generated<number>;
   itemCustom: Generated<number>;
   itemData: Generated<string | null>;
@@ -207,6 +208,7 @@ export interface ChestshopShop {
   signY: number;
   signZ: number;
   stockAt: Generated<Date | null>;
+  stockToken: Generated<Buffer | null>;
   visible: Generated<number>;
   world: string;
   worldUuid: Generated<Buffer | null>;
@@ -288,6 +290,12 @@ export interface EffectiveAccountAccess {
   accountId: Generated<number>;
   level: Generated<string | null>;
   subjectUuidBin: Generated<Buffer>;
+}
+
+export interface ElementsServerShopAccount {
+  accountId: number;
+  shopId: string;
+  updatedAt: Generated<Date>;
 }
 
 export interface ExplorerAudit {
@@ -959,6 +967,7 @@ export interface DB {
   economyConfig: EconomyConfig;
   economyPlayers: EconomyPlayers;
   effectiveAccountAccess: EffectiveAccountAccess;
+  elementsServerShopAccount: ElementsServerShopAccount;
   explorerAudit: ExplorerAudit;
   explorerGovUnit: ExplorerGovUnit;
   explorerGovUnitAccount: ExplorerGovUnitAccount;

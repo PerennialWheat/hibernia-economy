@@ -33,6 +33,19 @@ class PortTests(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         self.base = self.commit("base", shared="old", custom="old", identical="old")
 
+    def test_summary_includes_clean_test_workflow_and_migration_changes(self):
+        for folder in ("treasury/src/test/java", ".github/workflows", "db/migration"):
+            (self.repo / folder).mkdir(parents=True, exist_ok=True)
+        fork = self.commit("exclude fixture", **{"treasury/build.gradle.kts": 'java.exclude("PayTest.java")'})
+        self.git("checkout", "--quiet", "--detach", self.base)
+        tip = self.commit("checks", **{"treasury/src/test/java/PayTest.java": "class PayTest {}",
+                                      ".github/workflows/example.yml": "name: checks",
+                                      "db/migration/V2__new.sql": "SELECT 1;", "sample.test.ts": "test()"})
+        self.git("checkout", "--quiet", "--detach", fork)
+        report = self.review(tip, "--summary")
+        for label in ("excluded from NeoForge compilation", "review CI coverage", "check migration", "sample.test.ts"):
+            self.assertIn(label, report)
+
     def review(self, *args):
         return subprocess.check_output([sys.executable, OPS / "review-upstream.py",
                                         self.repo, *args], encoding="utf8")

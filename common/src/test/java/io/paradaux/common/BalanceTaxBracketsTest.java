@@ -18,6 +18,15 @@ import org.junit.jupiter.api.Test;
 class BalanceTaxBracketsTest {
 
     @Test
+    void exportedRatesAreAnImmutableSnapshot() {
+        var rates = new TreeMap<BigDecimal, BigDecimal>();
+        rates.put(BigDecimal.TEN, new BigDecimal("0.01"));
+        var snapshot = BalanceTaxBrackets.of(rates).asMap();
+        assertEquals(rates, snapshot);
+        assertThrows(UnsupportedOperationException.class, snapshot::clear);
+    }
+
+    @Test
     void exactBracketKeepsBoundsEvenWhenAdjacentRatesMatch() {
         BalanceTaxBrackets b = BalanceTaxBrackets.fromRawEntries(
                 Map.of("100000.00", "0.0100", "200000", "0.01", "300000", "0.012"), w -> {});
