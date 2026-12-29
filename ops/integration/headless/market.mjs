@@ -91,6 +91,10 @@ async function lease(a, b, fresh) {
     await b.command('/realty extend testlease', /successfully extended your lease/);
   }
   await b.command('/realty info testlease', /Leased by SmokeBo/);
+  // Both the combined and filtered lists must resolve the lease and render its remaining time.
+  for (const command of ['/realty list', '/realty list rented']) {
+    await b.command(command, /Rented[\s\S]*testlease \([^)]+\)/);
+  }
 }
 
 export async function crashPurchase(buyer, recovering) {

@@ -54,6 +54,12 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Stop the disposable JVM after stock reservation before commit, then independently after commit before delivery. Check the physical intent, review hold, receipt, postings, balances and saved stock on recovery. See [extended checks](NEOFORGE.md#extended-storage-and-crash-verification).
 - [ ] Client rendering, full modpack interactions and power loss during a world save remain outside the automated scenarios. Retain manual review for ambiguous deliveries.
 
+## Realty through 40f85cf1
+
+- [x] Adopt upstream's ten-attempt retry for concurrent party creation (MariaDB 1020, 1062, 1213). Keep the thread timeout assertions and configurable stress test, with 50 rounds per kind by default.
+- [x] Check shutdown before reserving and before the first debit on purchases, rentals, renewals and offer instalments. Allow active payments up to 30 seconds before closing Realty's database. A timeout or ambiguous commit requires manual review.
+- [x] Exercise the combined and rented-only property lists with the protocol tenant before and after restart. The NeoForge path reads lease details directly on the same worker without waiting for another task.
+
 ## Upstream through 776febfb · Developer apps
 
 - [x] Apply Paper V79 as NeoForge V82 without changing deployed migrations. Keep developer apps and API activity logging off by default. See [rollout and command access](NEOFORGE.md#flyway-migration-numbering).
