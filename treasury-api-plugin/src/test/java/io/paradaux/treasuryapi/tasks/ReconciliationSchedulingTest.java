@@ -19,21 +19,27 @@ class ReconciliationSchedulingTest {
     @Test
     void shutdownBeforeAndAfterInjectorCreationIsIdempotent() throws Exception {
         var plugin = mock(TreasuryAPI.class);
-        var shutdown = TreasuryAPI.class.getDeclaredMethod("shutdown");
+        var shutdown = TreasuryAPI.class.getDeclaredMethod("shutdown", Throwable.class);
         shutdown.setAccessible(true);
-        shutdown.invoke(plugin);
+        var resources = new io.paradaux.common.ModResources();
+        var owned = TreasuryAPI.class.getDeclaredField("resources");
+        owned.setAccessible(true);
+        owned.set(plugin, resources);
+        shutdown.invoke(plugin, new IllegalStateException("before injector"));
 
         var injector = mock(com.google.inject.Injector.class);
         var scheduler = mock(HiberniaScheduler.class);
-        when(injector.getInstance(HiberniaScheduler.class)).thenReturn(scheduler);
+        resources.onStop(scheduler::shutdown);
         var field = TreasuryAPI.class.getDeclaredField("injector");
         field.setAccessible(true);
         field.set(plugin, injector);
         var logger = TreasuryAPI.class.getDeclaredField("logger");
         logger.setAccessible(true);
         logger.set(plugin, Logger.getLogger("shutdown-test"));
-        shutdown.invoke(plugin);
-        shutdown.invoke(plugin);
+        shutdown.invoke(plugin, new IllegalStateException("after injector"));
+        shutdown.invoke(plugin, (Object) null);
+        org.junit.jupiter.api.Assertions.assertNull(field.get(plugin));
+        verifyNoInteractions(injector);
         verify(scheduler).shutdown();
     }
 

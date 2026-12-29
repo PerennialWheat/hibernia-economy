@@ -32,8 +32,8 @@ Names in the evidence column are searchable source or test names relative to the
    performed in this audit. Keep the CI pins paired until all three consumers build together.
 2. **Before enabling government keys** retain an explicit offboarding step. The stale-sync
    fallback is shared with Paper. Changing it would be a policy change. See the REST row below.
-3. **Before changing defaults** check the seven unused Business debit grants below. A new route
-   might start relying on them. Keep government issuance explicit even for operators.
+3. **Before changing defaults** check the Business allowlist and debit route gates below.
+   Keep government issuance explicit even for operators.
 4. **Before deleting any fork override** compare the effect in game, SQL, API output or an
    integration test. A successful merge or identical file name alone cannot establish parity.
 
@@ -49,7 +49,7 @@ Names in the evidence column are searchable source or test names relative to the
 | Platform | Firm balance placeholder reads can return blank on a cold main-thread lookup or the previous value while refreshing. Native Java resolvers do not install Bukkit PlaceholderAPI. | `BusinessPlaceholders`, [resolver behavior](NEOFORGE.md#shop-discovery-and-balance-placeholders). Compare cold, warm, archived and missing firms. |
 | Platform | Firm menus use shared chest controls. Wrapped uses a virtual lectern with clickable chat fallback. Taking the book closes it without producing an item. | `FirmChestMenu`, `ReadOnlyBook`, [screens](NEOFORGE.md#player-screens-on-1211). Verify pagination, inventory safety and disabled flags. |
 | Extension | Pooled SQL sessions align with the JVM clock. On newer MariaDB, the common pool also requests the locking-read semantics expected by the ledger. Compare date boundaries before changing JDBC defaults. | `LocalTimeDataSource`, `DataSourceProvider`, `DatabaseConfiguration`, [database clocks](NEOFORGE.md#database-clocks). Test expired requests, DST and a blocked locking read. |
-| Review | The port grants seven additional default-true `business.debit.*` names ending in accept, cancel, charge, list, pay, propose and reject. The actual direct debit command annotations use `business.finance` or `business.pay`. No additional command access established by this scan. | `BusinessPermissions`, `DirectDebitCommands`. Check external consumers and new permission checks before removing or reusing these names. |
+| Shared | 11M removed seven unused default-true `business.debit.*` fallback nodes (accept, cancel, charge, list, pay, propose and reject). None appeared in the Paper descriptor or in reviewed route permission checks. Direct debit still uses `business.finance` or `business.pay`. | `BusinessPermissionDefaultsTest` checks the native set against the Paper allowlist. Check any third-party use of `BusinessPermissions.has` before upgrading. |
 
 The literal scan counted 517 upstream command, route and permission strings in the three
 economy modules, none missing and 25 added occurrences. The additions cover shop aliases,
@@ -138,3 +138,12 @@ Path overlap is not a count of Git conflicts. Compare the two implementations di
 - Business MainThreadAccess cancels a still-queued read when its caller times out or is interrupted. Already running reads can finish. Preserve the server thread's interrupt state.
 - TasklieDeploymentListener checks the same three Hibernia mod versions as startup. Elements has its own release cycle. Keep reporting opt-in.
 - TreasuryAPI reconciliation uses the NeoForge scheduler. ReconciliationSchedulingTest covers its 200-tick initial delay and bounded interval. Paper's startup timing differs. No government credential rule changed.
+
+### 11M and 11N · Lifecycle and runtime checks
+
+Treasury, Business and TreasuryAPI register cleanup as resources are acquired. On failed
+startup the original exception reaches NeoForge with any cleanup failures suppressed.
+During ordinary shutdown each registered resource is attempted once, with pools closed
+last. This covers resources handed to the mod, including Treasury's pre-injector pool.
+A failure inside a provider before it returns a resource still requires provider-side cleanup.
+A third-party mod can keep a failed server JVM alive. Check process exit before a restart.

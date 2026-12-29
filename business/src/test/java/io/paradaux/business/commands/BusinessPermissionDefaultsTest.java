@@ -101,6 +101,13 @@ class BusinessPermissionDefaultsTest {
     }
 
     @Test
+    void neoForgeFallbackGrantsMatchThePaperAllowlist() throws Exception {
+        var field = io.paradaux.business.platform.BusinessPermissions.class.getDeclaredField("DEFAULT_TRUE");
+        field.setAccessible(true);
+        assertThat(field.get(null)).isEqualTo(OPEN_BY_DEFAULT);
+    }
+
+    @Test
     void adminAndOverrideNodesAreOperatorOnly() throws Exception {
         var declared = CommandRoutes.declaredPermissions();
 

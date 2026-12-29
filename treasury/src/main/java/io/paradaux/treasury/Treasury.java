@@ -4,6 +4,7 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.google.inject.Module;
 import com.zaxxer.hikari.HikariDataSource;
+import io.paradaux.common.ModResources;
 import io.paradaux.common.DataSourceProvider;
 import io.paradaux.common.flags.FeatureFlagRuntime;
 import io.paradaux.hibernia.framework.commander.CommandManager;
@@ -100,7 +101,7 @@ public class Treasury {
     private HiberniaModule hiberniaModule;
     @Getter
     private Injector injector;
-    private DataSource dataSource;
+    private final ModResources resources = new ModResources();
     private ElementsBridge elementsBridge;
     private FeatureFlagRuntime featureFlags;
     private io.paradaux.treasury.services.cache.BalanceDisplayCache displayBalances;
@@ -121,13 +122,14 @@ public class Treasury {
 
         try {
             enableEconomy();
-        } catch (RuntimeException | LinkageError failure) {
+            NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown(null));
+        } catch (RuntimeException | Error failure) {
+            shutdown(failure);
             logger.log(Level.SEVERE,
                     "Economy startup failed; resolve the release/schema failure before restarting.", failure);
             throw failure;
         }
 
-        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown());
     }
 
     public static Treasury getInstance() {
@@ -261,7 +263,7 @@ public class Treasury {
         var migration = SchemaMigrator.configure(dbCfg).load().migrate();
         logger.info("Economy schema ready: " + migration.migrationsExecuted + " migration(s) applied.");
 
-        dataSource = DataSourceProvider.builder(
+        DataSource dataSource = DataSourceProvider.builder(
                         dbCfg.getHost(),
                         Integer.parseInt(dbCfg.getPort()),
                         dbCfg.getDatabase(),
@@ -278,11 +280,13 @@ public class Treasury {
                 .build()
                 .get();
 
+        if (dataSource instanceof HikariDataSource pool) resources.onStop(pool::close);
         List<Module> modules = new ArrayList<>();
         modules.add(hiberniaModule);
         modules.add(new TreasuryModule(this, groupResolver));
         modules.add(new DatabaseModule(dataSource));
         this.injector = Guice.createInjector(modules);
+        resources.onStop(injector.getInstance(HiberniaScheduler.class)::shutdown);
 
         GovernmentConfiguration govCfg = injector.getInstance(GovernmentConfiguration.class);
         logger.info("Government accounts: starting-balances='" + govCfg.getStartingBalancesAccount()
@@ -296,6 +300,7 @@ public class Treasury {
             logger.warning("Could not publish config to economy_config: " + e);
         }
         featureFlags = new FeatureFlagRuntime(dataSource, message -> logger.warning(message));
+        resources.onStop(featureFlags::close);
         featureFlags.start();
 
         // Commands register on the NeoForge RegisterCommandsEvent; listeners register on the game bus.
@@ -306,10 +311,12 @@ public class Treasury {
         injector.getInstance(TreasuryApiImpl.class);
         injector.getInstance(TaxApiImpl.class);
         elementsBridge = injector.getInstance(ElementsBridge.class);
+        resources.onStop(elementsBridge::close);
         injector.getInstance(ShopToggleService.class);
 
         displayBalances = new io.paradaux.treasury.services.cache.BalanceDisplayCache(
                 injector.getInstance(io.paradaux.treasury.services.AccountService.class)::getDisplayBalances, logger);
+        resources.onStop(displayBalances::close);
         placeholders = new io.paradaux.treasury.integration.TreasuryPlaceholders(displayBalances);
         injector.getInstance(HiberniaScheduler.class).runTimer(20L, 20L, displayBalances);
 
@@ -386,32 +393,14 @@ public class Treasury {
         }
     }
 
-    private void shutdown() {
-        if (!enabled && injector == null) {
-            return;
-        }
+    private void shutdown(Throwable startupFailure) {
         enabled = false;
-        if (elementsBridge != null) elementsBridge.close();
-        try {
-            if (injector != null) {
-                injector.getInstance(HiberniaScheduler.class).shutdown();
-            }
-        } catch (RuntimeException ignored) {
-            // best-effort shutdown
-        }
-        if (featureFlags != null) {
-            featureFlags.close();
-            featureFlags = null;
-        }
-        if (displayBalances != null) {
-            displayBalances.close();
-            displayBalances = null;
-        }
-        if (dataSource instanceof HikariDataSource hds) {
-            hds.close();
-        }
-        dataSource = null;
+        resources.drain(logger, startupFailure);
         injector = null;
-        logger.info("Treasury disabled.");
+        elementsBridge = null;
+        featureFlags = null;
+        displayBalances = null;
+        placeholders = null;
+        if (startupFailure == null) logger.info("Treasury disabled.");
     }
 }

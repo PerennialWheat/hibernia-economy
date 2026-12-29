@@ -212,10 +212,19 @@ the JUnit XML includes executed cases.
 | Treasury FeatureFlagProvider | FeatureFlagRuntime covers shared flag state. Bukkit service registration and teardown have no direct equivalent. |
 | Both modules’ PlaceholderExpansion, PlaceholderHook and WithoutPlaceholderApi | TreasuryPlaceholders and BusinessPlaceholders cover native formatting. PlaceholderAPI metadata and plugin discovery are Paper-specific. |
 | TreasuryStartup, TreasuryStartupFailure and BusinessStartup | Server smoke tests cover boot. ReleaseCohort and SchemaMigrator cover individual guards. Failure cleanup across the full mod lifecycle still needs fault injection. |
-| Business FirmChatService and FirmChatWithoutCarbon | FirmChatPrivacy exercises NeoForge cancellation, membership expiry, selection and spy revocation. CarbonChat event routing differs. Verify recipient delivery on a live server. |
+| Business FirmChatService and FirmChatWithoutCarbon | FirmChatPrivacy exercises NeoForge cancellation, membership expiry, selection and spy revocation. CarbonChat event routing differs. The three-player smoke checks outsider denial, private delivery and dismissal. Use graphical clients for dashboard and spy checks. |
 | Business MenuCommands, FirmDashboard and FirmMenu | FirmMenuAdapter checks native navigation gates. Usher callbacks differ. Graphical interaction coverage is partial. |
 | TreasuryAPI TreasuryAPIModuleSoftDepend | Disposable server startup exercises mod loading. It cannot reproduce isolated Bukkit plugin class loaders. |
 | TreasuryAPI MembershipCandidates | NeoForgeMembershipCandidates covers inherited grants. Bukkit permission defaults and child propagation differ from LuckPerms. |
+
+### Investigating integration test resets
+
+A failed test-table truncate reports the table, SQL state and vendor error. On a lock
+timeout or deadlock the harness queries up to ten visible connection IDs. A metadata
+holder is specific to that table. An active transaction in the schema is only a lead.
+MariaDB may disable metadata instrumentation or restrict visibility. Check the original
+exception and any suppressed details. Preserve the failure and investigate before
+rerunning. The harness does not retry a partially completed reset.
 
 ### Disposable NeoForge startup
 

@@ -168,6 +168,25 @@ class SalaryServiceImplTest implements io.paradaux.hibernia.testsupport.Minecraf
     }
 
     @Test
+    void configuredAfkContextSkipsOnlyWhileExclusionIsEnabled() {
+        var player = onlinePlayer(UUID.randomUUID(), "senator");
+        online(player);
+        var manager = org.mockito.Mockito.mock(ContextManager.class);
+        var contexts = org.mockito.Mockito.mock(ImmutableContextSet.class);
+        when(luckPerms.getContextManager()).thenReturn(manager);
+        when(manager.getContext(player)).thenReturn(contexts);
+        when(contexts.contains("activity", "away")).thenReturn(true);
+        var config = cfg(true, AMOUNTS);
+        var salaries = service(config, true);
+        config.publish(new SalaryConfiguration.Snapshot(
+                true, "DCGovernment", 900, AMOUNTS, true, "activity", "away"));
+        assertThat(salaries.planPayroll()).isEmpty();
+        config.publish(new SalaryConfiguration.Snapshot(
+                true, "DCGovernment", 900, AMOUNTS, false, "activity", "away"));
+        assertThat(salaries.planPayroll()).hasSize(1);
+    }
+
+    @Test
     void plan_skipsAfkPlayer() {
         // A salaried player flagged AFK via the LuckPerms context is not paid.
         ServerPlayer p = org.mockito.Mockito.mock(ServerPlayer.class);

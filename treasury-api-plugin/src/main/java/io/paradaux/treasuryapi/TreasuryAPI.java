@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.zaxxer.hikari.HikariDataSource;
+import io.paradaux.common.ModResources;
 import io.paradaux.business.api.BusinessApi;
 import io.paradaux.common.JwtKeys;
 import io.paradaux.hibernia.framework.commander.CommandManager;
@@ -57,7 +58,7 @@ public final class TreasuryAPI {
     private final HiberniaMod frameworkMod;
     private HiberniaModule hibernia;
     private Injector injector;
-    private DataSource dataSource;
+    private final ModResources resources = new ModResources();
     private boolean enabled;
     private DeveloperAppSessions sessions;
 
@@ -73,11 +74,12 @@ public final class TreasuryAPI {
         this.frameworkMod = new HiberniaMod(MOD_ID, VERSION, configDir, logger);
         try {
             enable();
-        } catch (RuntimeException | LinkageError failure) {
+            NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown(null));
+        } catch (RuntimeException | Error failure) {
+            shutdown(failure);
             logger.log(Level.SEVERE, "TreasuryAPI startup failed.", failure);
             throw failure;
         }
-        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown());
     }
 
     public static TreasuryAPI getInstance() {
@@ -143,15 +145,17 @@ public final class TreasuryAPI {
         logger.info("Setting up dependency injection...");
         this.injector = Guice.createInjector(
                 hibernia, new TreasuryAPIModule(this, treasuryApi, businessApi, featureFlags), new DatabaseModule(dbCfg));
-        this.dataSource = injector.getInstance(DataSource.class);
+        DataSource dataSource = injector.getInstance(DataSource.class);
+        if (dataSource instanceof HikariDataSource pool) resources.onStop(pool::close);
+        resources.onStop(injector.getInstance(HiberniaScheduler.class)::shutdown);
 
         sessions = injector.getInstance(DeveloperAppSessions.class);
         injector.getInstance(CommandManager.class).registerAll();
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
-            if (event.getEntity() instanceof ServerPlayer player) sessions.join(player);
+            if (enabled && event.getEntity() instanceof ServerPlayer player) sessions.join(player);
         });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
-            if (event.getEntity() instanceof ServerPlayer player) sessions.quit(player.getUUID());
+            if (enabled && event.getEntity() instanceof ServerPlayer player) sessions.quit(player.getUUID());
         });
         sessions.schedule();
 
@@ -206,18 +210,10 @@ public final class TreasuryAPI {
         }
     }
 
-    private void shutdown() {
-        if (!enabled && injector == null) return;
+    private void shutdown(Throwable startupFailure) {
         enabled = false;
-        try {
-            if (injector != null) injector.getInstance(HiberniaScheduler.class).shutdown();
-        } catch (RuntimeException ignored) {
-        }
-        if (dataSource instanceof HikariDataSource hds) {
-            hds.close();
-        }
-        dataSource = null;
+        resources.drain(logger, startupFailure);
         injector = null;
-        logger.info("TreasuryAPI disabled.");
+        if (startupFailure == null) logger.info("TreasuryAPI disabled.");
     }
 }

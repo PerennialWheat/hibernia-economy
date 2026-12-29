@@ -3,6 +3,7 @@ package io.paradaux.business;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.zaxxer.hikari.HikariDataSource;
+import io.paradaux.common.ModResources;
 import io.paradaux.business.api.BusinessApi;
 import io.paradaux.business.integration.BusinessPlaceholders;
 import io.paradaux.business.commands.*;
@@ -73,7 +74,7 @@ public class Business {
     private final HiberniaMod frameworkMod;
     private HiberniaModule hiberniaModule;
     private Injector injector;
-    private DataSource dataSource;
+    private final ModResources resources = new ModResources();
     private volatile boolean enabled;
 
     public Business(IEventBus modEventBus) {
@@ -88,11 +89,12 @@ public class Business {
         this.frameworkMod = new HiberniaMod(MOD_ID, VERSION, configDir, logger);
         try {
             enable();
-        } catch (RuntimeException | LinkageError failure) {
+            NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown(null));
+        } catch (RuntimeException | Error failure) {
+            shutdown(failure);
             logger.log(Level.SEVERE, "Business startup failed.", failure);
             throw failure;
         }
-        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> shutdown());
     }
 
     public static Business getInstance() {
@@ -210,7 +212,9 @@ public class Business {
         FeatureFlagApi flags = featureFlagApi();
         this.injector = Guice.createInjector(
                 hiberniaModule, new BusinessModule(this, treasury, sales, flags), new DatabaseModule(dbCfg));
-        this.dataSource = injector.getInstance(DataSource.class);
+        DataSource dataSource = injector.getInstance(DataSource.class);
+        if (dataSource instanceof HikariDataSource pool) resources.onStop(pool::close);
+        resources.onStop(injector.getInstance(HiberniaScheduler.class)::shutdown);
 
         injector.getInstance(CommandManager.class).registerAll();
         injector.getInstance(ListenerManager.class).registerAll();
@@ -248,7 +252,9 @@ public class Business {
         scheduler.runTimer(flushTicks, flushTicks, salesNotifications::flush);
 
         try {
-            injector.getInstance(io.paradaux.business.chat.FirmChatService.class).initialise();
+            var chat = injector.getInstance(io.paradaux.business.chat.FirmChatService.class);
+            resources.onStop(chat::shutdown);
+            chat.initialise();
         } catch (Throwable t) {
             logger.info("Firm chat unavailable: " + t.getClass().getSimpleName());
         }
@@ -257,26 +263,10 @@ public class Business {
         logger.info("Business enabled (NeoForge port " + VERSION + ").");
     }
 
-    private void shutdown() {
-        if (!enabled && injector == null) {
-            return;
-        }
+    private void shutdown(Throwable startupFailure) {
         enabled = false;
-        try {
-            if (injector != null) {
-                try {
-                    injector.getInstance(io.paradaux.business.chat.FirmChatService.class).shutdown();
-                } catch (RuntimeException ignored) {
-                }
-                injector.getInstance(HiberniaScheduler.class).shutdown();
-            }
-        } catch (RuntimeException ignored) {
-        }
-        if (dataSource instanceof HikariDataSource hds) {
-            hds.close();
-        }
-        dataSource = null;
+        resources.drain(logger, startupFailure);
         injector = null;
-        logger.info("Business disabled.");
+        if (startupFailure == null) logger.info("Business disabled.");
     }
 }

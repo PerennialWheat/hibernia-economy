@@ -84,7 +84,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Record the [five-fork behavior audit](NEOFORGE-DIVERGENCES.md) and add `ops/port-check.py --divergences` for future merges.
 - [ ] Before integrating Elements: Vault 1.1 (`716e75e`), reconcile overlapping registry APIs. Verify defensive item copies, two-way and free offers, capacity semantics and snapshot completeness in both source trees and test downstream compatibility.
 - [ ] If using AFK salary exclusions, verify the target LuckPerms context provider reports the configured AFK value. The port reads this value and cannot infer it from player inactivity.
-- [ ] Review the seven additional Business debit default grants against any external consumers before removal or reuse. Existing command annotations use `business.finance` and `business.pay`.
+- [x] Review Business debit defaults and compare native grants with the Paper descriptor (11M).
 
 ## 11J · Developer apps on the NeoForge stack
 
@@ -98,8 +98,23 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Cover government, fine, payment, mandate and firm commands, salary processing, tax parsing, reload rollback, first login, permission defaults and membership reconciliation.
 - [x] Check revoked spy access, stale firm selections and queued reads after timeout. Exercise the opt-in deployment reporter with a mock sender.
 - [x] Verify 361 cases across the restored suites (172 Treasury, 164 Business, 25 TreasuryAPI). Fail CI if any active annotated Java fixture in these modules has no executed cases.
-- [ ] Watch for an intermittent embedded MariaDB lock timeout in DatabaseHandle.reset before DeveloperGrantServiceIT. All 243 TreasuryAPI cases passed on the next run without relaxing checks.
-- [ ] Follow up on lifecycle failure cleanup and native menus and chat delivery. Keep the government credential decision under 11I separate.
+- [x] Capture the intermittent embedded reset failure and add diagnostics (11N). Root cause remains open.
+- [x] Exercise lifecycle failure cleanup, native menus and chat delivery in 11M and 11N. Keep the government credential decision under 11I separate.
+
+## 11M · Native integration and parity
+
+- [x] Exercise private chat with both MCP clients on an isolated NeoForge server. Verify non-member rejection, mutual delivery, dismissal, operator spy on/off, ordinary spy denial and public chat after leaving.
+- [x] Open the firm chooser, select a firm, refresh the dashboard, go back and close on both clients. Retain Paper-specific sources for future merges.
+- [x] Extend the headless three-player fixture with an outsider observing both public and system messages, plus a dismissed employee.
+- [x] Remove seven unused fallback grants after checking the Paper allowlist, route annotations and local consumers. No direct debit route changed. Check third-party integrations that use the fallback directly.
+- [x] Test a custom LuckPerms AFK key/value and disabled exclusion. Live LuckPerms exposed world, dimension type and game mode only. The target AFK provider check above is still required.
+
+## 11N · Startup, shutdown and database diagnostics
+
+- [x] Drain owned resources on startup errors and normal stop in Treasury, Business and TreasuryAPI. With an incompatible Elements jar, Treasury preserved the missing AsyncEscrow error and no application DB connections remained. WorldEdit kept the failed JVM alive. Confirm process exit before starting another server on the same world.
+- [x] Exercise normal shutdown with matching jars and verify zero remaining application connections. The disposable server used its own world and MariaDB instance.
+- [x] Verify failed reset diagnostics with a controlled MariaDB 11.4 lock. Identify the table and active transaction without retrying, then release and verify successful truncation.
+- [ ] The intermittent embedded timeout recurred during a reset of economy_players before DeveloperGrantServiceIT. The post-failure metadata query showed no holder. An active transaction alone does not prove ownership. Capture instrumentation at failure if it recurs.
 
 ## 10F · Automated verification
 

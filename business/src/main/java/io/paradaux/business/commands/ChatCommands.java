@@ -16,8 +16,8 @@ import net.minecraft.server.level.ServerPlayer;
  * {@code /firm chat} — enter the employee-only firm chat channel (PAR-20),
  * akin to Factions' {@code /f chat}. {@code /firm chat} joins the player's sole
  * firm; {@code /firm chat <firm>} picks one when they're in several;
- * {@code /firm chat off} leaves. Routing is handled by the CarbonChat channel
- * once selected; this command just sets the active firm + selects the channel.
+ * {@code /firm chat off} leaves. The NeoForge chat listener routes messages
+ * to the selected firm after checking current membership.
  */
 @Singleton
 @Command({"db", "democracybusiness", "business", "firm", "company"})

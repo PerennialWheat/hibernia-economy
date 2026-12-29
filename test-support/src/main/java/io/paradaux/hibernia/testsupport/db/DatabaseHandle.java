@@ -1,5 +1,7 @@
 package io.paradaux.hibernia.testsupport.db;
 
+import static io.paradaux.hibernia.testsupport.db.ResetDiagnostics.q;
+
 import ch.vorburger.mariadb4j.DB;
 import ch.vorburger.mariadb4j.DBConfiguration;
 import ch.vorburger.mariadb4j.DBConfigurationBuilder;
@@ -257,7 +259,7 @@ final class DatabaseHandle implements AutoCloseable {
             st.execute("SET FOREIGN_KEY_CHECKS = 0");
             try {
                 for (String table : dirty) {
-                    st.execute("TRUNCATE TABLE " + q(table));
+                    ResetDiagnostics.truncate(st, table);
                 }
                 for (Map.Entry<String, SeedTable> seed : seeds.entrySet()) {
                     restore(c, seed.getKey(), seed.getValue());
@@ -271,7 +273,7 @@ final class DatabaseHandle implements AutoCloseable {
     private static void restore(Connection c, String table, SeedTable seed) throws SQLException {
         try (Statement st = c.createStatement()) {
             // Bypass delete triggers that protect committed rollout flags.
-            st.execute("TRUNCATE TABLE " + q(table));
+            ResetDiagnostics.truncate(st, table);
         }
         String placeholders =
                 String.join(", ", java.util.Collections.nCopies(seed.columns().size(), "?"));
@@ -306,11 +308,7 @@ final class DatabaseHandle implements AutoCloseable {
     }
 
     private static List<String> quoted(List<String> names) {
-        return names.stream().map(DatabaseHandle::q).toList();
-    }
-
-    private static String q(String identifier) {
-        return '`' + identifier.replace("`", "``") + '`';
+        return names.stream().map(ResetDiagnostics::q).toList();
     }
 
     @Override

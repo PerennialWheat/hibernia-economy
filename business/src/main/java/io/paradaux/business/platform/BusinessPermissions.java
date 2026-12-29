@@ -38,9 +38,7 @@ public final class BusinessPermissions {
             "business.transfer.complete", "business.transfer.reject", "business.account.alias",
             "business.account.create", "business.account.list", "business.account.setdefault",
             "business.account.archive", "business.account.sync", "business.account.members",
-            "business.account.authorizers", "business.account.finance",
-            "business.debit.propose", "business.debit.charge", "business.debit.cancel",
-            "business.debit.accept", "business.debit.reject", "business.debit.pay", "business.debit.list");
+            "business.account.authorizers", "business.account.finance");
 
     private static final PermissionChecker DEFAULTS = PermissionChecker.defaults(DEFAULT_TRUE);
 

@@ -160,7 +160,33 @@ async function corporateAccount(player, firm) {
   return line.match(/(\d+)\. /)[1];
 }
 
-async function business(a, b) {
+async function firmChat(owner, member, outsider) {
+  await outsider.command('/firm chat MapleWorks', /not a member of that firm/);
+  await owner.command('/firm chat MapleWorks', /now chatting in MapleWorks/);
+  await member.command('/firm chat MapleWorks', /now chatting in MapleWorks/);
+  const marker = 'MaplePrivate11M';
+  const leaks = [];
+  const system = line => { if (line.includes(marker)) leaks.push('system'); };
+  const chat = packet => { if (packet.plainMessage === marker) leaks.push('chat'); };
+  outsider.messages.on('system', system);
+  outsider.messages.on('chat', chat);
+  try {
+    await Promise.all([
+      member.expect(/\[Firm\] SmokeAda: MaplePrivate11M/),
+      owner.command(marker, /\[Firm\] SmokeAda: MaplePrivate11M/)
+    ]);
+    await owner.command('/firm chat off', /left firm chat/);
+    await member.command('/firm chat off', /left firm chat/);
+    // Flush the observer's connection after both deliveries before checking privacy.
+    await outsider.command('/bal', /Your balance:/);
+    assert.deepEqual(leaks, []);
+  } finally {
+    outsider.messages.off('system', system);
+    outsider.messages.off('chat', chat);
+  }
+}
+
+async function business(a, b, c) {
   await a.command('/business create MapleWorks', /Successfully created a firm name MapleWorks/);
   await b.command('/business create PineWorks', /Successfully created a firm name PineWorks/);
   const account = await corporateAccount(a, 'MapleWorks');
@@ -175,11 +201,14 @@ async function business(a, b) {
   ]);
   await b.command('/business offer accept MapleWorks', /You have accepted a job offer to join MapleWorks/);
   await a.command('/business staff list MapleWorks', /SmokeBo .* Employee joined/);
+  await firmChat(a, b, c);
   await b.command('/business withdraw MapleWorks 1', /do not have permission/);
   await keys(a, b, true, account, other);
   await a.command('/business staff promote MapleWorks SmokeBo', /SmokeBo has been promoted to Supervisor/);
   await a.command('/business staff demote MapleWorks SmokeBo', /SmokeBo has been demoted to Employee/);
+  await b.command('/firm chat MapleWorks', /now chatting in MapleWorks/);
   await a.command('/business fire MapleWorks SmokeBo', /SmokeBo has been fired from MapleWorks/);
+  await b.command('Dismissed11M', /Firm message not sent.*no longer a member/);
   console.log('Firm account isolation, staff transitions and employee permissions verified');
 }
 
@@ -273,7 +302,7 @@ async function exercise() {
     console.log('Denied unauthorized creation, self-payment and overdraft. Verified both payment receipts.');
     await a.command('/balance', /Your balance: \$9,987\.66$/);
     await keys(a, b, false);
-    await business(a, b);
+    await business(a, b, c);
   }
   const account = await corporateAccount(a, 'MapleWorks');
   await Promise.all([
