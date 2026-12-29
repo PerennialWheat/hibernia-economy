@@ -123,7 +123,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Rebuild Explorer database types from MariaDB 10.11, rehearse upgrades with dirty data and verify money invariants and Wrapped queries.
 - [x] Schedule browser tests, shared mutation checks and concurrent Realty party creation. Local PIT improved from 254/274 to 262/274 detected with the existing thresholds.
 - [x] Report incoming and merged checks, excluded fixtures and JVM execution gaps. See [CI triage](NEOFORGE.md#continuous-verification).
-- [ ] Port additional Paper-only fixtures and measure module-specific mutation coverage before enforcing new thresholds. Hosted protocol tests do not cover graphical clients.
+- [x] Review retained fixtures in 11L and measure focused mutation coverage before setting thresholds in 11P. Graphical checks remain separate.
+
+## 11O and 11P · Performance and release readiness
+
+- [x] Measure membership writes, repeated searches, expiry scans, cold shop sorting and chunk generation versus reloads. [Read the measurements and deployment gates](NEOFORGE-READINESS.md).
+- [x] Batch Realty membership changes in groups of 250 without changing transaction boundaries. Verify overlapping and duplicate grants and region isolation.
+- [x] Extend mutation testing to Treasury and Business, add boundary cases and retain all three reports in full CI.
+- [x] Flag overrides that remain unchanged after upstream edits and save the path report with CI results. Review the report manually before retiring an override.
 
 ## Monitoring and compatibility
 
@@ -134,7 +141,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Disable inherited automatic Paper CI and publishing in fork settings. Keep upstream workflows intact. Verify six mod jars from the pinned checkouts in NeoForge CI.
 - [ ] Monitor startup and forced chunk restoration on the intended modpack. One 100-tick window reached p99 84.3 ms. Investigate if stalls recur in normal play. Keep the recovery sweep for direct console inventory replacement.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
-- [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. A mass membership change needs separate profiling and ordering safeguards before moving those writes.
+- [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. Measure many-region bursts on the target database before moving those writes off-thread. Preserve WorldGuard ordering.
 - [ ] Monitor repeated Realty search counts and cold shop sorting on production-sized data. Validate public reverse proxy limits with real traffic before tuning.
 
 ## Completed verification

@@ -227,7 +227,7 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
         working-directory: hibernia-economy
         run: |
-          sh gradlew :common:pitest --rerun
+          sh gradlew :common:pitest --rerun :treasury:pitest --rerun :business:pitest --rerun
           cd realty
           JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000 sh gradlew :realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun
       - name: Retain candidate and API jars for review
@@ -248,6 +248,9 @@ jobs:
           if-no-files-found: ignore
           path: |
             hibernia-economy/build/reports/paper-inventory.json
+            hibernia-economy/build/reports/divergences.txt
             hibernia-economy/common/build/reports/pitest/
+            hibernia-economy/treasury/build/reports/pitest/
+            hibernia-economy/business/build/reports/pitest/
             hibernia-economy/treasury-rest-api/build/reports/jacoco/
             **/build/test-results/test/TEST-*.xml

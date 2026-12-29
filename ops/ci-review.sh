@@ -5,7 +5,12 @@ if ! git rev-parse --quiet --verify "${BASE:-0}^{commit}" >/dev/null; then
   BASE=$(git rev-parse HEAD^1)
 fi
 node economy-flyway/scripts/check-migrations.mjs "$BASE"
+mkdir -p build/reports
+python3 -B ops/port-check.py --ci-review >build/reports/divergences.txt
 {
+  echo '### Economy overrides since the recorded review'
+  sed -n '/^[^ ]/s/^/    /p' build/reports/divergences.txt
+  echo 'See divergences.txt for paths. An unchanged override warrants review even after a conflict-free merge.'
   echo '### Pending changes from origin/main'
   python3 -B ops/review-upstream.py . origin/main --summary | sed 's/^/    /'
   # A push can include several upstream merges as well as ordinary port commits.

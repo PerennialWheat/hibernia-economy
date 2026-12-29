@@ -8,6 +8,7 @@ plugins {
     `java-test-fixtures`
     id("net.neoforged.moddev") version "2.0.147"
     id("io.paradaux.neoforge-server-conventions")
+    id("io.paradaux.mutation-testing-conventions")
 }
 
 group = "io.paradaux"
@@ -182,4 +183,17 @@ tasks.test {
     val artifact = tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile }
     inputs.file(artifact)
     systemProperty("treasury.pluginJar", artifact.get().asFile.absolutePath)
+}
+
+// Pure JVM baseline. Keep server bootstrap and shared database fixtures out of PIT workers.
+pitest {
+    val subjects = listOf(
+        "io.paradaux.treasury.internal.utils.Money",
+        "io.paradaux.treasury.internal.utils.TaxCycleSchedule",
+    )
+    // 11P measured 100% mutation detection and at least 97% line coverage for this slice.
+    mutationThreshold.set(95)
+    coverageThreshold.set(95)
+    targetClasses.set(subjects)
+    targetTests.set(subjects.map { "${it}Test" })
 }

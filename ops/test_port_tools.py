@@ -45,11 +45,14 @@ class PortTests(unittest.TestCase):
         self.git("checkout", "-q", "fork")
         scan = CHECK["divergence_review"]
         self.assertEqual(list(scan(self.repo, *refs, self.base, tip).values()),
-                         [set(), set(), set(), {"shared"}])
+                         [set(), set(), set(), set(), {"shared"}])
         self.git("merge", "--quiet", "-s", "ours", tip, "-m", "retain overrides")
         self.commit("follow up", custom="old", new="adapter", identical="new")
         self.assertEqual(list(scan(self.repo, *refs, tip, tip).values()),
-                         [{"shared"}, {"new"}, {"custom"}, set()])
+                         [{"shared"}, {"shared"}, {"new"}, {"custom"}, set()])
+        self.commit("port shared", shared="ported fix")
+        report = scan(self.repo, *refs, tip, tip)
+        self.assertFalse(report["unchanged overrides despite integrated upstream edits"])
         with self.assertRaises(ValueError):
             scan(self.repo, tip, reviewed, tip, tip)
 

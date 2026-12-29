@@ -3,6 +3,7 @@ package io.paradaux.business.internal.model.directdebit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -37,5 +38,10 @@ class DirectDebitPeriodTest {
     @CsvSource({"fortnightly", "''", "yearly"})
     void rejectsUnknownPeriods(String raw) {
         assertThat(DirectDebitPeriod.parse(raw)).isEmpty();
+    }
+
+    @Test
+    void absentPeriodIsNotAValidSchedule() {
+        assertThat(DirectDebitPeriod.parse(null)).isEmpty();
     }
 }

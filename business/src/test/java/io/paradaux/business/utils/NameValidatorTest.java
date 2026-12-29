@@ -90,4 +90,14 @@ class NameValidatorTest {
     void accountName_rejectsNull() {
         assertThat(NameValidator.isValidAccountName(null)).isFalse();
     }
+
+    @Test
+    void discordInvitesRequireTheExactHostAndABoundedCode() {
+        assertThat(NameValidator.isValidDiscordInvite("https://discord.gg/a1")).isTrue();
+        assertThat(NameValidator.isValidDiscordInvite("https://discord.gg/" + "A".repeat(32))).isTrue();
+        assertThat(NameValidator.isValidDiscordInvite("https://discord.gg/" + "A".repeat(33))).isFalse();
+        assertThat(NameValidator.isValidDiscordInvite("https://discord.gg/a")).isFalse();
+        assertThat(NameValidator.isValidDiscordInvite("https://discord.gg.example.org/abc")).isFalse();
+        assertThat(NameValidator.isValidDiscordInvite(null)).isFalse();
+    }
 }

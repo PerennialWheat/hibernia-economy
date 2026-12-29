@@ -32,4 +32,21 @@ class ModResourcesTest {
         assertEquals(java.util.List.of("worker", "pool"), events);
         assertArrayEquals(new Throwable[] {cause}, startup.getSuppressed());
     }
+
+    @Test
+    void normalStopAndRepeatedFailureStillDrainEarlierResources() {
+        var logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        var failure = new IllegalStateException("startup");
+        for (Throwable startup : new Throwable[] {null, failure}) {
+            var resources = new ModResources();
+            var calls = new ArrayList<String>();
+            resources.onStop(() -> calls.add("pool"));
+            resources.onStop(() -> {
+                throw failure;
+            });
+            resources.drain(logger, startup);
+            assertEquals(java.util.List.of("pool"), calls);
+        }
+    }
 }

@@ -7,6 +7,7 @@ plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.147"
     id("io.paradaux.neoforge-server-conventions")
+    id("io.paradaux.mutation-testing-conventions")
 }
 
 group = "io.paradaux"
@@ -124,4 +125,17 @@ tasks.named<ShadowJar>("shadowJar") {
         "org/apache/logging/**",
         "edu/umd/**",
     )
+}
+
+// Pure JVM baseline. Keep server bootstrap and shared database fixtures out of PIT workers.
+pitest {
+    val subjects = listOf(
+        "io.paradaux.business.internal.model.directdebit.DirectDebitPeriod",
+        "io.paradaux.business.utils.NameValidator",
+    )
+    // 11P measured 100% mutation detection and at least 97% line coverage for this slice.
+    mutationThreshold.set(95)
+    coverageThreshold.set(95)
+    targetClasses.set(subjects)
+    targetTests.set(subjects.map { "${it}Test" })
 }

@@ -176,10 +176,24 @@ def divergence_review(repo, original, reviewed, base, incoming="upstream/main"):
     pending = paths(base, incoming)
     return {
         "previous overrides touched by integrated upstream": merged & previous,
+        "unchanged overrides despite integrated upstream edits": (merged & previous & current) - changed,
         "fork differences touched since review": changed & current,
         "no longer different from integrated upstream": previous - current,
         "pending upstream touching fork differences": pending & current,
     }
+
+
+def ci_review(repo, document):
+    """The full economy checkout has origin/main. The pinned dependencies may be shallow."""
+    incoming = "origin/main"
+    base = git(repo, "merge-base", "HEAD", incoming)
+    refs = audit_refs(document, "hibernia-economy")
+    review = divergence_review(repo, *refs, base, incoming)
+    for label, paths in review.items():
+        print(f"{label}: {len(paths)}")
+        # The full report is retained even on a very large upstream merge.
+        for path in sorted(paths):
+            print("  " + ascii(path))
 
 
 def main():
@@ -188,7 +202,11 @@ def main():
     parser.add_argument("--impact", action="store_true", help="summarize pending upstream changes in every checkout")
     parser.add_argument("--parity", action="store_true", help="compare config paths and literal permission defaults")
     parser.add_argument("--divergences", action="store_true", help="show paths to revisit since the recorded audit")
+    parser.add_argument("--ci-review", action="store_true", help="compare only the economy checkout to origin/main")
     args = parser.parse_args()
+    if args.ci_review:
+        ci_review(ROOT, (ROOT / "NEOFORGE-DIVERGENCES.md").read_text(encoding="utf8"))
+        return 0
     expected = pins(ROOT)
     failed = False
     print("Committed trees | cached refs only | dirty count includes untracked entries")

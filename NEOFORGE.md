@@ -138,8 +138,8 @@ without starting a second workflow. The schedule is 08:37 UTC. Leave the default
 | REST contract | When the committed spec changes | Breaking-change comparison with the PR base or previous push |
 | Flyway and accounting | Every run | Clean and dirty upgrades, validation, money invariants, rejection canary, generated Explorer types and Wrapped SQL |
 | Paper inventory | Every run | Source classification, related checks and outstanding assertions in `paper-inventory.json` |
-| Live dedicated server | Every run on the EULA-enabled fork | Two headless players, payment and ledger checks, save, restart and reconnect |
-| Extended checks | Nightly and manual | Four browser shards, shared financial PIT thresholds and Realty concurrent party creation under load |
+| Live dedicated server | Every run on the EULA-enabled fork | Three headless players, private firm chat, payment and ledger checks, save, restart and reconnect |
+| Extended checks | Nightly and manual | Four browser shards, shared and module-specific PIT thresholds and Realty concurrent party creation under load |
 
 The upgrade uses the previous revision for migration changes. Otherwise it replays the latest
 first-parent schema transition, so even a documentation commit exercises a real upgrade.
@@ -161,18 +161,41 @@ error once with a fresh cache. Dependency errors and failed tests still fail CI.
    suite first. The focused nightly stress rerun replaces the backend XML after the full summary.
    Review required checks before merging. Direct pushes are verified after the push.
 
+### Mutation checks and upstream overrides
+
+Run `.\gradlew.bat :common:pitest --rerun :treasury:pitest --rerun :business:pitest --rerun`
+from the economy checkout. Let Gradle build the local Vault dependency. Each task reports
+to its module's `build/reports/pitest/`. Full CI retains all three reports.
+
+| Module | Mutated classes | Minimum mutation / line coverage |
+| --- | --- | --- |
+| Common | Shared logic excluding DataSourceProvider | 95% / 89% |
+| Treasury | Money, TaxCycleSchedule | 95% / 95% |
+| Business | DirectDebitPeriod, NameValidator | 95% / 95% |
+
+The two focused checks measure pure JVM rules. They give no score for SQL, Minecraft
+integration or the rest of those modules. Review surviving mutants and uncovered lines
+before adding targets or raising a floor. Keep database suites in the regular test run.
+
+Each economy CI run compares the recorded audit with the integrated ancestor of
+`origin/main` and writes `divergences.txt`. Inspect unchanged fork overrides when the
+corresponding upstream file changed. A deliberate platform replacement may be correct.
+Run `python -B ops/port-check.py --ci-review` to repeat that comparison locally, or
+`python -B ops/port-check.py --divergences --parity --docs` across all five checkouts
+after updating the local upstream refs. See [release readiness](NEOFORGE-READINESS.md).
+
 ### Boundaries of the inherited suites
 
 Keep the upstream JVM workflow as a reference. Its Paper builds, optional plugin classpaths,
 coverage comments and PIT tasks for Treasury, Business, TreasuryAPI and ChestShop cannot run
-unchanged on this build. Only `:common:pitest` is enabled. The REST JaCoCo and Explorer
+unchanged on this build. The REST JaCoCo and Explorer
 coverage gates remain separate. The reusable Explorer workflow shares both test suites with
 upstream. Keep the release, registry and deployment workflows disabled on this fork.
 
 The upstream live harness provisions Paper, Bukkit dependencies, a diagnostic plugin, Nexo
 fixtures and four Paper jars. Preserve its SQL assertions and acceptance scenarios as references.
 For the port, use the [two-account checks](NEOFORGE-DEPLOY.md#acceptance-checks) and
-`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI uses the [headless pair](#disposable-neoforge-startup) for basic multiplayer checks.
+`ops/integration/port-smoke.mjs` on a disposable NeoForge server. Hosted CI uses the [headless clients](#disposable-neoforge-startup) for basic multiplayer checks.
 Keep MCP clients for in-game menus, client mods and visual checks. Do not attach public pull-request jobs to a workstation or its credentials.
 
 ### Paper test inventory
