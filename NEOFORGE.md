@@ -404,6 +404,12 @@ operator and explicit-only defaults. It checks adjacent literal command and rout
 with their permissions in Treasury, Business and TreasuryAPI. Dynamic checks, argument
 permissions, GUI callbacks and Realty's Brigadier tree still need behavioral tests.
 
+When adding a Treasury or Business route, classify it in the module's
+`*CommandGateTableTest`. The upstream comparison cannot catch missing classifications
+for new NeoForge routes. Include both suites in focused checks, for example
+`sh gradlew :treasury:test --tests '*CommandGateTableTest' --tests '*Permission*'`.
+Use `:business:test` for Business routes.
+
 The source checks in `port-check.py` compare committed HEAD with its upstream merge base. They flag missing
 literal command, route and permission annotations by Java file in Treasury, Business and
 TreasuryAPI, and edits to just one of two matching Elements Java paths. They cannot prove
