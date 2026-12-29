@@ -351,6 +351,7 @@ final class MarketWriter implements AutoCloseable {
         return "Market payments " + (REQUEST_LIMIT - interactiveSlots.availablePermits()) + "/" + REQUEST_LIMIT
                 + ", previews " + (REQUEST_LIMIT - previewSlots.availablePermits()) + "/" + REQUEST_LIMIT
                 + ", admission refusals " + rejected.sum() + ", pending stock updates " + pending.size()
+                + ", oldest pending stock " + pending.ageMillis() + " ms"
                 + ", stock retry " + (retryStock != 0) + ", sale retry " + (retrySales != 0);
     }
 
@@ -423,9 +424,27 @@ final class MarketWriter implements AutoCloseable {
 
     // One consumer. Coalesce in place until a successful write. Producers never wait for SQL.
     static final class StockQueue {
-        private final java.util.LinkedHashMap<UUID, StockWrite> rows = new java.util.LinkedHashMap<>();
+        private static final class Entry {
+            final long since;
+            StockWrite value;
 
-        synchronized void put(StockWrite write) { rows.put(write.token(), write); }
+            Entry(long since) { this.since = since; }
+        }
+
+        private final java.util.LinkedHashMap<UUID, Entry> rows = new java.util.LinkedHashMap<>();
+        private final java.util.function.LongSupplier clock;
+
+        StockQueue() { this(System::nanoTime); }
+        StockQueue(java.util.function.LongSupplier clock) { this.clock = clock; }
+
+        synchronized long ageMillis() {
+            return rows.isEmpty() ? 0 : TimeUnit.NANOSECONDS.toMillis(
+                    clock.getAsLong() - rows.firstEntry().getValue().since);
+        }
+
+        synchronized void put(StockWrite write) {
+            rows.computeIfAbsent(write.token(), ignored -> new Entry(clock.getAsLong())).value = write;
+        }
         synchronized void remove(UUID token) { rows.remove(token); }
         synchronized int size() { return rows.size(); }
         synchronized boolean isEmpty() { return rows.isEmpty(); }
@@ -433,8 +452,8 @@ final class MarketWriter implements AutoCloseable {
         synchronized List<StockWrite> batch() {
             if (rows.isEmpty()) return List.of();
             var batch = new ArrayList<StockWrite>(BATCH);
-            for (StockWrite write : rows.values()) {
-                batch.add(write);
+            for (Entry entry : rows.values()) {
+                batch.add(entry.value);
                 if (batch.size() == BATCH) break;
             }
             return batch;
@@ -442,9 +461,9 @@ final class MarketWriter implements AutoCloseable {
 
         synchronized void written(List<StockWrite> batch) {
             for (StockWrite write : batch) {
-                StockWrite latest = rows.remove(write.token());
+                Entry latest = rows.remove(write.token());
                 // Requeue in-flight changes behind tokens still waiting for their first turn.
-                if (latest != null && !latest.equals(write)) put(latest);
+                if (latest != null && !latest.value.equals(write)) put(latest.value);
             }
         }
     }

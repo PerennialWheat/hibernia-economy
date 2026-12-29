@@ -545,10 +545,18 @@ upgrades with slot limits above 64 use simulated insertion to estimate room.
 Elements coalesces chunk loads, guarded inserts, menu closes and direct vanilla
 `/item replace block` and `/item modify block` hints by shop ID. They share a
 FIFO queue with up to 32 notifications per tick and a soft 1 ms budget.
+Collection has a separate soft 0.5 ms budget. Per tick it can process up to
+128 changed locations, 32 chunks, 32 shared vaults and 128 delayed checks.
+Each pending source gets a turn. A single chunk or vault can fan out to many shops.
 Trade events remain synchronous. Linked shops check vault chunk availability
 over 40 ticks without reading slots or loading chunks. Vault restocks run
 across the configured interval and displays refresh across 20 ticks.
-Sign-only displays stop at the first tradable offer.
+Sign-only displays stop at the first tradable offer. Display work requires
+a player in the same dimension within the server view distance plus two
+chunks on each axis. Leaving that area removes display entities on their
+next turn. Hoppers and stock synchronization continue in force-loaded
+chunks. A hidden preview is suppressed when the client starts tracking
+its item display. The shop sign remains visible.
 Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
 with rebuilds. One slow read can exceed the budget. Rebuilds always get at
 least one entry when pending. Recovery scans keep their separate cadence.
@@ -562,7 +570,10 @@ are asynchronous. Replacing a queued value keeps its position. Changes
 arriving during a successful write go to the back. After the first batch
 of 64, the writer can start up to three more full batches if no sale is
 waiting and less than 8 ms have elapsed. A slow query may exceed this
-budget. Inspect the backlog with `/shop deliveries status`.
+budget. Inspect the backlog with `/shop deliveries status`. The oldest pending stock
+age measures time waiting in the writer, including retries. Replacing a
+pending value retains its age until its turn completes. This excludes time
+in the inventory notification queue and downstream caches.
 
 If a loaded container position is vanilla air, Treasury suspends the listing
 at the next refresh. This includes either half of a double chest. The shop,

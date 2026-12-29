@@ -145,6 +145,16 @@ public final class ElementsShopSync {
         }
     }
 
+    // Changing the source preserves the physical position. Retiring it here
+    // could race publication of the new listing.
+    void forgetPreviousSource(ShopInfo shop) {
+        var previous = new ShopKey(shop.server() ? ShopSource.PLAYER : ShopSource.SERVER, shop.id());
+        invalidate(previous);
+        lastPositions.remove(previous);
+        suspended.remove(previous);
+        schedule.forget(previous);
+    }
+
     /** Full structural sync for one shop after a create/link/owner/offer/flag change. */
     public void syncShopById(ShopSource source, String id) {
         Optional<EconomyService> eco = EconomyAPI.get();

@@ -269,6 +269,7 @@ public final class ElementsBridge {
         if (event.change() == ShopUpdatedEvent.Change.STOCK_CHANGED) {
             sync.syncStock(event.shop());
         } else {
+            if (event.change() == ShopUpdatedEvent.Change.ADMIN_CHANGED) sync.forgetPreviousSource(event.shop());
             sync.syncShopById(event.shop().source(), event.shop().id());
         }
     }

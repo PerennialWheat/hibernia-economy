@@ -151,7 +151,16 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Test FIFO stock coalescing, failed writes, deactivation, in-flight replacements and continuing progress across 1,024 tokens. Bound catch-up bursts and yield to queued sales.
 - [x] Share the notification budget across inventory changes and chunk loads. Stagger displays and indexed vault restocks. Cache controller method discovery and skip unnecessary sign-only quotes.
 - [x] Verify direct slot replacement in the other half of a double chest, two shops sharing a tagged vault, simultaneous MCP purchases and automation across a recovery interval. See [12C measurements](NEOFORGE-READINESS.md#12c-shop-synchronization).
-- [ ] Monitor directory lag when many multi-offer shops cross stack boundaries together. The status command reports pending count, not oldest age. Keep recovery for silent inventory mutations.
+- [ ] Monitor directory lag when many multi-offer shops cross stack boundaries together. Compare oldest pending writer age with actual stock observations. Keep recovery for silent inventory mutations.
+
+### 12D - Unattended shops and registry lifecycle
+
+- [x] Limit display refresh to nearby players, reuse unchanged sign state and respect hidden previews on tracking. Allocate capacity probes only when a slot requires one.
+- [x] Bound collection of inventory hints and give newly indexed shops a turn during the current cycle. Keep the recovery interval and worker count unchanged.
+- [x] Record the oldest pending writer age in `/shop deliveries status`. Test queue replacement, retries, acknowledgement and removal.
+- [x] Verify eight offers survive conversion to admin stock and back. Check independent preview settings and sign height after restart with both MCP clients.
+- [x] Compare 1,024 force-loaded eight-offer shops with two MCP players nearby and 400 blocks away. See [12D measurements](NEOFORGE-READINESS.md#12d-unattended-shops).
+- [ ] Profile transitions separately if long ticks recur. A single high-fan-out chunk or shared vault can exceed the soft collection budget.
 
 ## Monitoring and compatibility
 

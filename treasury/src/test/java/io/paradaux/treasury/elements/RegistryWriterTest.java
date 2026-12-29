@@ -12,6 +12,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
     @Test
+    void oldestAgeSurvivesCoalescingAndRetriesButResetsAfterService() {
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        var queue = new MarketWriter.StockQueue(now::get);
+        var token = java.util.UUID.randomUUID();
+        queue.put(new StockWrite(token, 1, null));
+        var first = queue.batch();
+        now.set(TimeUnit.MILLISECONDS.toNanos(225));
+        queue.put(new StockWrite(token, 2, null));
+        assertThat(queue.ageMillis()).isEqualTo(225);
+        queue.written(first);
+        assertThat(queue.ageMillis()).isZero();
+        now.addAndGet(3_000_000);
+        assertThat(queue.ageMillis()).isEqualTo(3);
+        queue.remove(token);
+        assertThat(queue.ageMillis()).isZero();
+    }
+
+    @Test
     void aFlushBoundsBurstWorkAndStopsAtTheFirstFailure(@TempDir Path dir) {
         var mapper = org.mockito.Mockito.mock(io.paradaux.treasury.mappers.ChestShopMarketMapper.class);
         var writer = new MarketWriter(mapper, dir);

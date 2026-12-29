@@ -121,6 +121,42 @@ balances ended at $9,999 and no ledger transaction was unbalanced.
 The tagged inventory tests cover linkage, not a real Create multiblock.
 No final modpack or auction tests were performed.
 
+## 12D unattended shops
+
+Compared the local 12C jars and 12D development builds on fresh flat worlds
+with MariaDB, NeoForge 21.1.268, view and simulation distance four and two
+MCP clients. Four force-loaded chunks held 1,024 barrels with eight offers
+and a downward hopper each. Both runs first measured players near the market
+horizontally, then teleported them roughly 400 blocks away in the same dimension.
+Only the unattended phase moved items. Item previews were off for the benchmark.
+
+| Stage | 12C mean MSPT | 12D mean MSPT | 12D maximum ms |
+| --- | ---: | ---: | ---: |
+| Nearby idle | 5.210 | 5.116 | 7.873 |
+| Distant idle | 5.584 | 0.811 | 1.422 |
+| Distant synchronized inserts | 1.760 | 0.923 | 26.420 |
+
+Each mean uses consecutive 100-tick windows ending at ticks 600–1,000,
+1,200–1,600 and 1,700–2,400 respectively. The transition window peaked at
+269.015 ms before and 67.396 ms after. Returning peaked at 54.102 ms on
+12D. Chunk generation and teleport work overlap these spikes. One run per
+build cannot isolate their causes or establish a nearby speedup.
+
+12C retained 1,024 text displays at distance. 12D retained zero and restored
+1,024 on return. Each run placed 102,400 diamonds in barrels and SQL caught
+up to 100 per listing. On 12D the remaining diamond capacity was 1,628 per
+shop and the seven other offers each reported 1,600. During the initial
+burst the writer reported 3,809 pending updates with the oldest waiting
+2,561 ms, then 89 at 110 ms and eventually zero. These are samples.
+Switching a shop to admin mode kept all eight offers active with unlimited
+stock. Switching back restored 100 diamonds without duplicating rows.
+After timing, we corrected sign height on hologram toggles. A fresh restart
+restored all 1,024 signs. The sign moved from Y 64.425 to 64.1 and back.
+Both clients saw the sign and only the client with previews enabled saw
+the rotating item.
+
+The fixture used vanilla barrels. Large modded slot limits need separate checks.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale
