@@ -89,6 +89,11 @@ final class DatabaseHandle implements AutoCloseable {
                 cfg.setBaseDir(directory.resolve("base").toFile());
                 cfg.setDataDir(directory.resolve("data").toFile());
                 cfg.setTmpDir(directory.resolve("tmp").toString());
+                // Avoid creating and removing a separate .ibd file per TRUNCATE on Windows.
+                // This tablespace lives only as long as this disposable embedded server.
+                if (System.getProperty("os.name", "").startsWith("Windows")) {
+                    cfg.addArg("--innodb-file-per-table=0");
+                }
                 cfg.setPort(0); // dynamic free port
                 DBConfiguration dbConfig = cfg.build();
                 embedded = DB.newEmbeddedDB(dbConfig);
@@ -236,9 +241,9 @@ final class DatabaseHandle implements AutoCloseable {
      * Returns every table to its just-migrated state. Only tables that are dirty —
      * holding rows, or with an AUTO_INCREMENT counter that has moved — are
      * truncated, which keeps the per-test cost to a handful of statements while still
-     * covering every table in the schema. Seed tables are always rewritten from the
-     * snapshot (they're tiny) so a test that edits a built-in role can't leak that
-     * edit either. FK checks are off only for the duration of the reset.
+     * covering every table in the schema. Compare tiny seed tables with their snapshot
+     * before using DDL. A moved counter still forces restoration even for identical rows.
+     * FK checks are off only for the duration of the reset.
      */
     void reset() throws SQLException {
         try (Connection c = dataSource.getConnection();
@@ -248,11 +253,13 @@ final class DatabaseHandle implements AutoCloseable {
                 throw new IllegalStateException("Refusing to truncate: " + refusal);
             }
             Set<String> dirty = new LinkedHashSet<>(nonEmpty(c, tables));
+            Set<String> movedCounters = new LinkedHashSet<>();
             try (ResultSet rs = st.executeQuery("SELECT TABLE_NAME FROM information_schema.TABLES "
                     + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' "
                     + "AND AUTO_INCREMENT > 1")) {
-                while (rs.next()) dirty.add(rs.getString(1));
+                while (rs.next()) movedCounters.add(rs.getString(1));
             }
+            dirty.addAll(movedCounters);
             dirty.remove(HISTORY_TABLE);
             dirty.removeAll(seeds.keySet());
 
@@ -262,11 +269,30 @@ final class DatabaseHandle implements AutoCloseable {
                     ResetDiagnostics.truncate(st, table);
                 }
                 for (Map.Entry<String, SeedTable> seed : seeds.entrySet()) {
-                    restore(c, seed.getKey(), seed.getValue());
+                    String table = seed.getKey();
+                    if (movedCounters.contains(table) || !matchesSeed(c, table, seed.getValue())) {
+                        restore(c, table, seed.getValue());
+                    }
                 }
             } finally {
                 st.execute("SET FOREIGN_KEY_CHECKS = 1");
             }
+        }
+    }
+
+    // A different scan order only causes a redundant restore. Never infer equality from row count.
+    private static boolean matchesSeed(Connection c, String table, SeedTable seed) throws SQLException {
+        String sql = "SELECT " + String.join(", ", quoted(seed.columns())) + " FROM " + q(table) + " LIMIT "
+                + (seed.rows().size() + 1);
+        try (Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
+            for (Object[] row : seed.rows()) {
+                if (!rs.next()) return false;
+                for (int i = 0; i < row.length; i++) {
+                    if (!java.util.Objects.deepEquals(row[i], rs.getObject(i + 1))) return false;
+                }
+            }
+            return !rs.next();
         }
     }
 

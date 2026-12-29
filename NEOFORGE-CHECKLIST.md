@@ -114,7 +114,8 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Drain owned resources on startup errors and normal stop in Treasury, Business and TreasuryAPI. With an incompatible Elements jar, Treasury preserved the missing AsyncEscrow error and no application DB connections remained. WorldEdit kept the failed JVM alive. Confirm process exit before starting another server on the same world.
 - [x] Exercise normal shutdown with matching jars and verify zero remaining application connections. The disposable server used its own world and MariaDB instance.
 - [x] Verify failed reset diagnostics with a controlled MariaDB 11.4 lock. Identify the table and active transaction without retrying, then release and verify successful truncation.
-- [ ] The intermittent embedded timeout recurred during a reset of economy_players before DeveloperGrantServiceIT. The post-failure metadata query showed no holder. An active transaction alone does not prove ownership. Capture instrumentation at failure if it recurs.
+- [x] Compare seed rows against the migrated snapshot before restoring. Changed rows and advanced counters still force restoration. Windows embedded tests use a disposable shared InnoDB tablespace. Two pairs of 1,500 insert/truncate cycles took 7.9–8.2 seconds shared and 22.0–25.5 seconds file-per-table, with no timeout in the isolated benchmark.
+- [ ] Watch Windows MariaDB 11.4 reset timeouts. They occurred with embedded and standalone file-per-table databases on economy_players, feature_flags, firm_transfer_requests and account_balances_mat. No holder was visible after failure. A connection with an active transaction alone does not prove ownership. Capture lock instrumentation during the wait if it recurs.
 
 ## 10F · Automated verification
 

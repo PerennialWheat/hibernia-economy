@@ -7,7 +7,8 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 class ModResourcesTest {
-    @Test void partialStartupClosesPoolEvenBeforeInjectorExists() {
+    @Test
+    void partialStartupClosesPoolEvenBeforeInjectorExists() {
         var resources = new ModResources();
         var calls = new ArrayList<String>();
         resources.onStop(() -> calls.add("pool"));
@@ -16,7 +17,8 @@ class ModResourcesTest {
         assertEquals(java.util.List.of("pool"), calls);
     }
 
-    @Test void workerFailureCannotMaskStartupOrPreventPoolClose() {
+    @Test
+    void workerFailureCannotMaskStartupOrPreventPoolClose() {
         var resources = new ModResources();
         var events = new ArrayList<String>();
         var cause = new LinkageError();

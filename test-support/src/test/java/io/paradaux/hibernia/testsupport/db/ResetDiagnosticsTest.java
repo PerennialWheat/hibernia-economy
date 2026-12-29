@@ -11,7 +11,8 @@ import java.sql.Statement;
 import org.junit.jupiter.api.Test;
 
 class ResetDiagnosticsTest {
-    @Test void lockTimeoutIdentifiesTableAndSurvivingHolderWithoutRetry() throws SQLException {
+    @Test
+    void lockTimeoutIdentifiesTableAndSurvivingHolderWithoutRetry() throws SQLException {
         var st = mock(Statement.class);
         var connection = mock(Connection.class);
         var query = mock(PreparedStatement.class);
@@ -34,7 +35,8 @@ class ResetDiagnosticsTest {
         verify(query).close();
     }
 
-    @Test void missingDiagnosticsPrivilegeDoesNotMaskDeadlock() throws SQLException {
+    @Test
+    void missingDiagnosticsPrivilegeDoesNotMaskDeadlock() throws SQLException {
         var st = mock(Statement.class);
         var deadlock = new SQLException("deadlock", "40001", 1213);
         when(st.execute(anyString())).thenThrow(deadlock);

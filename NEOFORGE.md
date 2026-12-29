@@ -219,6 +219,10 @@ the JUnit XML includes executed cases.
 
 ### Investigating integration test resets
 
+Windows embedded tests use a shared InnoDB tablespace inside each disposable database
+directory to reduce file churn. External databases keep their own settings. The harness
+compares migrated seed rows before rewriting them, including changes that preserve row count.
+
 A failed test-table truncate reports the table, SQL state and vendor error. On a lock
 timeout or deadlock the harness queries up to ten visible connection IDs. A metadata
 holder is specific to that table. An active transaction in the schema is only a lead.

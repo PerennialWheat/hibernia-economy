@@ -18,8 +18,8 @@ final class ResetDiagnostics {
         try {
             st.execute(sql);
         } catch (SQLException failure) {
-            SQLException context = new SQLException("Test reset failed at " + sql,
-                    failure.getSQLState(), failure.getErrorCode(), failure);
+            SQLException context = new SQLException(
+                    "Test reset failed at " + sql, failure.getSQLState(), failure.getErrorCode(), failure);
             if (failure.getErrorCode() == 1205 || failure.getErrorCode() == 1213) {
                 try (PreparedStatement locks = st.getConnection().prepareStatement("""
                         SELECT DISTINCT t.PROCESSLIST_ID, 'metadata holder'
@@ -41,8 +41,8 @@ final class ResetDiagnostics {
                                     "No visible holders or transactions. Metadata lock instrumentation may be off."));
                         } else {
                             do {
-                                context.addSuppressed(new SQLException(
-                                        "Observed after reset failure: " + rs.getString(2) + " connection " + rs.getLong(1)));
+                                context.addSuppressed(new SQLException("Observed after reset failure: "
+                                        + rs.getString(2) + " connection " + rs.getLong(1)));
                             } while (rs.next());
                         }
                     }
