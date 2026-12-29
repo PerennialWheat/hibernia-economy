@@ -1,13 +1,18 @@
 """Optional isolated storage and process-loss checks for neoforge-smoke.py."""
 from contextlib import contextmanager
 from hashlib import sha256
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
+import socket
 import subprocess as sp
 import tempfile
+from threading import Thread
 import time
 from urllib.request import urlopen
 from uuid import UUID
@@ -235,6 +240,57 @@ def seed_app_requests(sql, ada):
     """)
 
 
+@contextmanager
+def grant_receiver(sql):
+    """Fail the first approval POST. A retry must carry the same signed body."""
+    secret = secrets.token_hex(32)
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            signature = "sha256=" + hmac.new(secret.encode(), body, "sha256").hexdigest()
+            event = self.headers.get("X-Treasury-Event")
+            valid = self.path == "/hook" and hmac.compare_digest(
+                signature, self.headers.get("X-Treasury-Signature", ""))
+            received.append((event, body, valid, time.monotonic()))
+            fail = event == "grant.approved" and sum(e == event for e, *_ in received) == 1
+            self.send_response(503 if fail else 204)
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        port = server.server_port
+        sql("INSERT INTO developer_app_webhook(app_id, target_url, secret) "
+            f"SELECT app_id, 'http://127.0.0.1:{port}/hook', '{secret}' FROM developer_app_version "
+            "WHERE name='Smoke Bot'")
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield port
+        finally:
+            server.shutdown()
+            worker.join()
+    verify_delivery(received)
+    print("Signed grant delivery, 503 retry and successful acknowledgement verified")
+
+
+def verify_delivery(received):
+    expected = {"grant.approved": ("two", "ACTIVE"), "grant.declined": ("one", "DECLINED")}
+    for event, body, valid, _ in received:
+        payload = json.loads(body)
+        grant = payload["grant"]
+        if (not valid or payload["type"] != event
+                or expected.get(event) != (grant["customerRef"], grant["status"])):
+            raise RuntimeError("Invalid grant webhook signature or payload")
+    approved = [r for r in received if r[0] == "grant.approved"]
+    if (len(received) != 3 or len(approved) != 2 or approved[0][1] != approved[1][1]
+            or approved[1][3] - approved[0][3] < 1.8):
+        raise RuntimeError("Wrong delivery count, retry delay or body")
+
+
 def verify_permissions(root, env, running_server, rest_api, sql, player_port, db_port, password, players):
     """Exercise actual LuckPerms membership changes and REST access on a separate world copy."""
     ada, bo = (player["uuid"] for player in players[:2])
@@ -254,7 +310,8 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
         cfg = work / "config/treasuryapi/config.yml"
         cfg.write_text(cfg.read_text(encoding="utf8").replace("interval-seconds: 1800", "interval-seconds: 2"),
                        encoding="utf8")
-        with running_server(work) as (_, send, wait), rest_api(work, db_port, password) as api:
+        with (grant_receiver(sql) as hook, running_server(work) as (_, send, wait),
+              rest_api(work, db_port, password, hook) as api):
             wait("Group reconciliation cron scheduled", 10)
             send("lp creategroup smokestaff")
             wait("smokestaff was successfully created", 15)
@@ -274,9 +331,13 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                     send("lp user SmokeAda permission set treasuryapi.government.issue true")
                     wait("treasuryapi.government.issue", 10, client)
                     send('tellraw SmokeAda "SMOKE_GRANTED"')
-                    for action, marker, expected in (("add", "JOIN", "1"), ("remove", "LEAVE", "0")):
+                    for name, action, marker, expected, witness in (
+                        ("SmokeAda", "add", "JOIN", "1", "1"),
+                        ("SmokeAda", "remove", "LEAVE", "0", "1"),
+                        ("SmokeBo", "remove", "EMPTY", "0", "0"),
+                    ):
                         wait("<SmokeAda> SMOKE_" + marker, 25, client)
-                        send("lp user SmokeAda parent " + action + " smokestaff")
+                        send(f"lp user {name} parent {action} smokestaff")
                         for _ in range(24):
                             membership = sql(f"""
                                 SELECT COUNT(*) FROM explorer_lp_group_member WHERE lp_group='smokestaff'
@@ -286,7 +347,7 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                                 SELECT COUNT(*) FROM explorer_group_member JOIN explorer_group USING(group_id)
                                   WHERE name='SmokeStaff' AND source='luckperms' AND player_uuid_bin=uuid_to_bin('{ada}');
                             """)
-                            if membership.splitlines() == [expected, "1", expected]:
+                            if membership.splitlines() == [expected, witness, expected]:
                                 break
                             time.sleep(.35)
                         else:
@@ -294,6 +355,17 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                         send(f'tellraw SmokeAda "SMOKE_{marker}_OK"')
                     if client.wait(timeout=60):
                         raise RuntimeError("Government driver failed")
+                    if "Group membership sync is stale" not in (work / "rest.log").read_text(errors="replace"):
+                        raise RuntimeError("No stale government group warning")
+                    for _ in range(40):
+                        deliveries = sql("SELECT event_type, delivery_status, attempts, http_status "
+                                         "FROM developer_app_event ORDER BY event_type")
+                        if deliveries.splitlines() == ["grant.approved\tDELIVERED\t2\t204",
+                                                       "grant.declined\tDELIVERED\t1\t204"]:
+                            break
+                        time.sleep(.5)
+                    else:
+                        raise RuntimeError("Grant deliveries did not settle: " + deliveries)
                 except Exception:
                     for line in (work / "console.log").read_text(encoding="utf8", errors="replace").splitlines():
                         if re.search(r"^\S+(?:Exception|Error):|smokestaff|/ERROR", line):
@@ -308,3 +380,79 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                  "SELECT event_type FROM developer_app_event ORDER BY event_type;")
     if states.splitlines() != ["DECLINED", "ACTIVE", "grant.approved", "grant.declined"]:
         raise RuntimeError("Unexpected app grant states or duplicate decision events")
+
+
+def verify_browser(root, env, running_server, rest_api, sql, player_port, db_port, password, identities, secret):
+    explorer = HERE.parents[1] / "economy-explorer"
+    roles = dict(zip(("developer", "reviewer", "customer", "tracer", "ordinary"),
+                     identities(("AppD", "AppR", "AppC", "AppT", "AppO")), strict=True))
+    with snapshot(root) as work:
+        (work / "whitelist.json").write_text(json.dumps(list(roles.values())), encoding="ascii")
+        with running_server(work), rest_api(work, db_port, password) as api:
+            sp.run(["node", str(HERE / "headless/players.mjs"), str(player_port), "apps"],
+                   cwd=work, env=env, check=True, timeout=120)
+            for player in roles.values():
+                player["account"] = int(sql("SELECT account_id FROM accounts WHERE account_type='PERSONAL' "
+                                            f"AND owner_uuid_bin=uuid_to_bin('{player['uuid']}')"))
+            players = work / "players.json"
+            players.write_text(json.dumps(roles), encoding="ascii")
+            browser_suite(work, explorer, env, sql, secret, player_port, db_port, password, api, players)
+
+
+def browser_suite(work, explorer, env, sql, secret, player_port, db_port, password, api, players):
+    # Match explorer.sh. Keep the service credential in the Next process only.
+    def mint(*args):
+        return sp.run(["node", "scripts/mint-service-token.mjs", "--owner",
+                       "00000000-0000-4000-8000-000000000001", *args], cwd=explorer,
+                      env=dict(env, JWT_SECRET=secret), text=True, capture_output=True, check=True, timeout=15)
+
+    key = sql(mint("--create").stdout)
+    token = mint("--key-id", key)
+    sql(token.stderr)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    url = "http://127.0.0.1:" + port
+    rest = "http://127.0.0.1:" + api
+    auth = secrets.token_hex(32)
+    db = dict(env, DB_HOST="127.0.0.1", DB_PORT=db_port, DB_NAME="economy_smoke", DB_USERNAME="smoke",
+              DB_PASSWORD=password, NEXT_TELEMETRY_DISABLED="1")
+    server = dict(db, AUTH_SECRET=auth, AUTH_URL=url, SITE_URL=url, AUTH_TRUST_HOST="true",
+                  AUTH_KEYCLOAK_ISSUER="https://identity.example.test/realms/test", AUTH_KEYCLOAK_ID="explorer",
+                  TREASURY_API_BASE_URL=rest, TREASURY_ADMIN_TOKEN=token.stdout.strip())
+    browser = dict(db, E2E_BASE_URL=url, E2E_REST_URL=rest, E2E_AUTH_SECRET=auth, DEVSERVER_PORT=str(player_port),
+                   IT_REPO_ROOT=str(HERE.parents[1]), IT_NEOFORGE_DIR=str(work), IT_PLAYERS_FILE=str(players),
+                   IT_EXPLORER_FIXTURE=str(players))
+    with (work / "next.log").open("wb") as log, sp.Popen(
+            ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", port],
+            cwd=explorer, env=server, stdout=log, stderr=sp.STDOUT) as process:
+        try:
+            for _ in range(120):
+                if process.poll() is not None:
+                    raise RuntimeError("Explorer exited during startup")
+                try:
+                    with socket.create_connection(("127.0.0.1", int(port)), timeout=1):
+                        break
+                except OSError:
+                    time.sleep(.5)
+            else:
+                raise TimeoutError("Explorer startup")
+            # A failed assertion can include one-time credentials or an entire page.
+            # Report test locations only on CI. Full output remains local to the operator.
+            ci = os.getenv("GITHUB_ACTIONS") == "true"
+            result = sp.run(["node", "node_modules/@playwright/test/cli.js", "test", "--config",
+                    "playwright.live-server.config.ts", "developer-apps.spec.ts", "--trace=off",
+                    "--reporter=list", "--output", str(work / "results")],
+                   cwd=explorer, env=browser, timeout=600, capture_output=ci)
+            if ci:
+                for line in result.stdout.decode("utf8", errors="replace").splitlines():
+                    if re.search(r"^\s*(?:\S+\s+\d+\s+\[chromium\]|\d+ (?:passed|failed))", line):
+                        print(line)
+            result.check_returncode()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except sp.TimeoutExpired:
+                    process.kill()

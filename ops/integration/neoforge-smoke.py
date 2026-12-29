@@ -142,10 +142,10 @@ def prepare(root, files, port, password):
 PLAYERS = ("SmokeAda", "SmokeBo", "SmokeCy")
 
 
-def identities():
+def identities(names=PLAYERS):
     # Minecraft's offline profile identifier (Java UUID.nameUUIDFromBytes).
     profiles = []
-    for name in PLAYERS:
+    for name in names:
         digest = md5(("OfflinePlayer:" + name).encode(), usedforsecurity=False).digest()
         profiles.append({"name": name, "uuid": str(UUID(bytes=digest, version=3))})
     return profiles
@@ -392,24 +392,31 @@ def interrupt_purchase(container, sql, send, wait, client):
     send('tellraw SmokeAda "SMOKE_ROLLBACK_OK"')
 
 
+def signing_secret(root):
+    config = (root / "config/treasuryapi/config.yml").read_text(encoding="utf8")
+    secret = re.search(r"^  jwt-secret: (base64:\S+)", config, re.M)
+    if not secret:
+        raise RuntimeError("Missing generated TreasuryAPI secret")
+    return secret[1]
+
+
 @contextmanager
-def rest_api(root, db_port, password):
+def rest_api(root, db_port, password, hook_port=None):
     """Use the actual server key and migrated disposable schema. Never publish the log."""
     jars = [p for p in (ROOT / "treasury-rest-api/build/libs").glob("*.jar")
             if not p.name.endswith(("-plain.jar", "-sources.jar", "-javadoc.jar"))]
     if len(jars) != 1:
         raise RuntimeError("Expected one REST application jar. Run :treasury-rest-api:clean :treasury-rest-api:bootJar")
     jar = jars[0]
-    config = (root / "config/treasuryapi/config.yml").read_text(encoding="utf8")
-    secret = re.search(r"^  jwt-secret: (base64:\S+)", config, re.M)
-    if not secret:
-        raise RuntimeError("Missing generated TreasuryAPI secret")
     env = dict(java_env(), SERVER_ADDRESS="127.0.0.1", SERVER_PORT="0",
                DB_URL=f"jdbc:mariadb://127.0.0.1:{db_port}/{DATABASE}", DB_USERNAME="smoke",
-               DB_PASSWORD=password, JWT_SECRET=secret[1], WEBHOOK_ENABLED="false")
+               DB_PASSWORD=password, JWT_SECRET=signing_secret(root), WEBHOOK_ENABLED="false")
+    args = ["java", "-Xmx384m", "-jar", str(jar), "--treasury.activity.flush-ms=1000"]
+    if hook_port:
+        env.update(WEBHOOK_ENABLED="true", WEBHOOK_POLL_MS="250", WEBHOOK_RETRY_BASE_SECONDS="2")
+        args.append(f"--treasury.webhook.insecure-test-targets=127.0.0.1:{hook_port}")
     log = root / "rest.log"
-    with log.open("wb") as out, sp.Popen(["java", "-Xmx384m", "-jar", str(jar)], cwd=root,
-                                         env=env, stdout=out, stderr=sp.STDOUT) as proc:
+    with log.open("wb") as out, sp.Popen(args, cwd=root, env=env, stdout=out, stderr=sp.STDOUT) as proc:
         try:
             for _ in range(180):
                 output = log.read_text(encoding="utf8", errors="replace")
@@ -610,10 +617,12 @@ def main():
     parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
     parser.add_argument("--players", action="store_true", help="Exercise three loopback-only protocol players")
     parser.add_argument("--extended", action="store_true",
-                        help="Also check Explorer history, Create, crash recovery and LuckPerms in disposable fixtures")
+                        help="Also check Explorer history and apps, webhooks, Create, recovery and LuckPerms in disposable fixtures")
     args = parser.parse_args()
     if args.extended:
         args.players = True
+        if not (ROOT / "economy-explorer/.next/BUILD_ID").is_file():
+            parser.error("Build economy-explorer and install Playwright Chromium before --extended")
     if args.players and not (ROOT / "ops/integration/headless/node_modules/minecraft-protocol").is_dir():
         parser.error("Run npm ci --ignore-scripts in ops/integration/headless first")
     eula = args.runtime and args.runtime / "eula.txt"
@@ -668,6 +677,8 @@ def main():
                                           player_port, identities(), stage)
                 extra["verify_permissions"](root, java_env(), running_server, rest_api, sql, player_port,
                                             port, password, identities())
+                extra["verify_browser"](root, java_env(), running_server, rest_api, sql, player_port,
+                                        port, password, identities, signing_secret(root))
                 if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                     raise RuntimeError("Money invariants failed after crash recovery")
 

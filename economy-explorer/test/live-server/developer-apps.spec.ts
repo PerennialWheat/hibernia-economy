@@ -57,6 +57,15 @@ async function flag(name: string, on: boolean) {
 
 async function mockPlayer(...args: string[]) {
   const port = process.env.DEVSERVER_PORT!;
+  if (process.env.IT_NEOFORGE_DIR) {
+    // The disposable runner has already joined the five roles and resolved their accounts.
+    if (args[0] === 'join') return;
+    expect(args[0]).toBe('run');
+    await promisify(execFile)(process.execPath, [
+      process.env.IT_REPO_ROOT + '/ops/integration/headless/players.mjs', port, 'confirm', ...args.slice(1),
+    ], { cwd: process.env.IT_NEOFORGE_DIR, timeout: 60_000 });
+    return;
+  }
   const quoted = args.map((a) => (a.includes(' ') ? `'${a}'` : a)).join(' ');
   await promisify(execFile)('sh', ['./gradlew', '-p', 'integration-tests', '--console=plain', '-q',
     ':tests:explorerPlayer', `--args=${quoted}`, `-Dmockclient.port=${port}`, `-Ddevserver.port=${port}`],

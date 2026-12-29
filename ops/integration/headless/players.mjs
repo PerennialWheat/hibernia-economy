@@ -9,9 +9,10 @@ import protocol from 'minecraft-protocol';
 const port = Number(process.argv[2]);
 const phase = process.argv[3];
 assert(Number.isInteger(port) && port > 1023 && port <= 65535);
-assert(['fresh', 'restart', 'crash', 'recover', 'government'].includes(phase));
+assert(['fresh', 'restart', 'crash', 'recover', 'government', 'apps', 'confirm'].includes(phase));
 const whitelist = JSON.parse(readFileSync('whitelist.json', 'utf8'));
-assert.deepEqual(whitelist.map(p => p.name), ['SmokeAda', 'SmokeBo', 'SmokeCy']);
+assert.deepEqual(whitelist.map(p => p.name), ['apps', 'confirm'].includes(phase)
+  ? ['AppD', 'AppR', 'AppC', 'AppT', 'AppO'] : ['SmokeAda', 'SmokeBo', 'SmokeCy']);
 
 // NBT chat components can put a bare string under the empty key.
 function text(component) {
@@ -200,6 +201,10 @@ async function government(a, b) {
   await api(token, 'accounts/' + process.env.OTHER_ACCOUNT + '/transactions', 403);
   await a.command('SMOKE_LEAVE', /SMOKE_LEAVE_OK/);
   await api(token, path, 403);
+  // Upstream treats a completely empty sync as stale. Explicit revocation must still win.
+  await a.command('SMOKE_EMPTY', /SMOKE_EMPTY_OK/);
+  await api(token, path, 200);
+  await api(token, 'accounts/' + process.env.OTHER_ACCOUNT + '/transactions', 403);
   await a.command('/treasuryapi government revoke ' + id, /has been revoked/);
   await api(token, path, 401);
   assert.equal(a.appsVisible(), true, 'Preview holder did not receive the apps branch');
@@ -217,6 +222,24 @@ async function government(a, b) {
 }
 
 async function exercise() {
+  if (phase === 'apps') {
+    for (const profile of whitelist) {
+      const p = player(profile);
+      await p.ready;
+      await p.command('/balance', /Your balance: \$10,000\.00$/);
+      await p.disconnect();
+    }
+    return;
+  }
+  if (phase === 'confirm') {
+    const [name, ready, reply, command] = process.argv.slice(4);
+    assert.equal(name, 'AppC');
+    assert.match(command, /^\/treasuryapi apps confirm [0-9a-f-]{36}$/);
+    const p = player(whitelist.find(profile => profile.name === name));
+    await Promise.all([p.ready, p.expect(new RegExp(ready))]);
+    await p.command(command, new RegExp(reply));
+    return;
+  }
   if (phase === 'government') return government(player(whitelist[0]), player(whitelist[1]));
   if (phase === 'crash' || phase === 'recover') {
     const buyer = player(whitelist[1]);

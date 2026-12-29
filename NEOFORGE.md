@@ -277,17 +277,39 @@ modded storage, LuckPerms synchronization and client rendering.
 
 Run the same startup command with `--extended` in place of `--players` for scheduled and
 manual CI coverage. CI also selects this mode when the integration harness or Treasury’s
-Elements adapter changes. It includes the normal three-player test and needs a Java 21
+Elements adapter or live Explorer tests change. It includes the normal three-player test and needs a Java 21
 JDK with the Java Debug Interface, a temporary filesystem supporting hard links and access to
 the pinned Create 6.0.10 and LuckPerms 5.4.150 downloads on Modrinth. Install the locked
-Explorer dependencies first with `npm ci --prefix economy-explorer --ignore-scripts`.
+Explorer dependencies, Chromium and a current production build before the extended run.
+
+```sh
+cd economy-explorer
+npm ci --ignore-scripts
+npx playwright install chromium --only-shell
+npm run build
+cd ..
+```
+
 No additional mods go into the release.
 
 Explorer reads both sides of the in-game payment through its production account history query.
 A separate copy of the stopped world checks developer app command visibility, grant approval,
 decline and replay with a preview holder and a regular player. It also checks government issuance and current-access flags,
 LuckPerms group changes, the Explorer membership tables and REST access loss. These flags
-change only in the disposable database. The Playwright suite uses its own signed-session fixtures.
+change only in the disposable database. The test removes the last synced group member and
+checks the upstream stale-sync warning. Revoke affected keys explicitly because a stale
+snapshot can leave group access usable until the next successful nonempty sync.
+
+For the game decisions a loopback receiver verifies signed payloads, returns HTTP 503 on
+the first approval and checks the retry and final database state. Only that REST process
+allows the exact ephemeral test destination. The separate browser phase disables delivery
+before the upstream test registers its example webhook.
+
+The developer app Playwright suite runs against a production build of Explorer, the real REST
+jar and five whitelisted NeoForge players sharing the disposable database. It uses signed local
+Auth.js sessions and a temporary SERVICE key. The customer rejoins to run the exact confirmation
+command shown in Chromium. The suite checks the payment against ledger postings, balances and
+activity records. It does not contact a real identity provider or exercise a public gateway.
 
 The runner copies the clean stopped fixture for each scenario. Create requires a modded client
 handshake, so the Create copy uses a server-only test mod to register an actual item vault and

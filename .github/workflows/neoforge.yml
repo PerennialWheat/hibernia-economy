@@ -197,8 +197,10 @@ jobs:
           mode=--players
           # Also exercise the extended suite whenever its harness or the settlement boundary changes.
           if [[ "$FULL_CI" == true || "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
-             ! git diff --quiet "$BASE" HEAD -- ops/integration treasury/src/main/java/io/paradaux/treasury/elements; then
+             ! git diff --quiet "$BASE" HEAD -- ops/integration treasury/src/main/java/io/paradaux/treasury/elements \
+               economy-explorer/test/live-server economy-explorer/playwright.live-server.config.ts; then
             mode=--extended
+            (cd economy-explorer && npx playwright install --with-deps chromium --only-shell && NEXT_TELEMETRY_DISABLED=1 npm run build)
           fi
           python3 -B ops/integration/neoforge-smoke.py "$mode"
       - name: Stage rolling API and REST artifacts

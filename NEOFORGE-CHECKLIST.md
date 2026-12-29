@@ -64,7 +64,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 - [x] Apply Paper V79 as NeoForge V82 without changing deployed migrations. Keep developer apps and API activity logging off by default. See [rollout and command access](NEOFORGE.md#flyway-migration-numbering).
 - [x] Adapt session visibility, asynchronous checks, grant suggestions, clickable decisions and API activity notices. Preserve shared grant logic and REST address parsing on Java 21.
-- [ ] The inherited live Explorer browser journey launches the Paper stack. The NeoForge runner covers in-game decisions separately from the Playwright fixtures.
+- [x] Run the inherited developer app journey on the NeoForge stack (11J). The Paper launcher remains available upstream.
 
 ## 11H · Paper test coverage and dependency checks
 
@@ -76,8 +76,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 - [x] Verify personal and firm credentials from live Minecraft against the real REST application. Check gameplay payments, balances, firm isolation, rotation, revocation, webhook listing and invalid target rejection. Check both sides of the same payment with Explorer's production history query.
 - [x] Exercise group-backed government credentials with the deployment LuckPerms jar, an explicit permission grant, two players and membership removal. Add browser coverage for losing and regaining a synchronized grant. Keep browser fixtures separate from the disposable Minecraft database.
-- [ ] Preserve the [upstream stale-sync rule](wiki/government-api-keys.md) pending an upstream decision. An empty group snapshot can leave a valid government key usable after its last member is removed. Revoke affected credentials explicitly. External webhook transport and retry delivery remain outside the Minecraft runner.
+- [ ] Preserve the [upstream stale-sync rule](wiki/government-api-keys.md) pending an upstream decision. An empty group snapshot can leave a valid government key usable after its last member is removed. Revoke affected credentials explicitly. The disposable test now checks this behavior and explicit revocation (11J).
 - [x] Stage the candidate and API jars and build both container images without publishing. Keep inherited Paper, publisher and deploy workflows disabled. See [CI modes](NEOFORGE.md#continuous-verification).
+
+## 11J · Developer apps on the NeoForge stack
+
+- [x] Confirm government key denial with a fresh group snapshot, stale-sync warning and continued scoped access when the last member leaves, then HTTP 401 after revocation. Keep the policy issue in 11I open.
+- [x] Deliver actual Minecraft decline and approval events to an isolated loopback receiver. Check HMAC, customer reference, decision, retry delay, identical retry bytes, HTTP acknowledgements and persisted attempts after a single 503.
+- [x] Run all 12 upstream developer app browser tests with Chromium, Explorer, REST and NeoForge sharing one disposable database. Five players joined and the customer rejoined to confirm. Verified the $12.34 payment, both ledger entries, activity permissions, flag transitions and clean money invariants. Auth.js sessions are local fixtures. Public gateway and external identity provider tests remain separate.
 
 ## 10F · Automated verification
 

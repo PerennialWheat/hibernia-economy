@@ -13,6 +13,22 @@ EXTENDED = runpy.run_path(str(Path(__file__).with_name("extended.py")))
 
 
 class ServerSmokeTest(unittest.TestCase):
+    def test_grant_delivery_rejects_bad_proof_and_repeated_or_premature_retries(self):
+        def receipt(event, customer, state, at, valid=True):
+            body = json.dumps({"type": event, "grant": {"customerRef": customer, "status": state}})
+            return event, body.encode(), valid, at
+
+        decline = receipt("grant.declined", "one", "DECLINED", 1)
+        approve = receipt("grant.approved", "two", "ACTIVE", 2)
+        retry = receipt("grant.approved", "two", "ACTIVE", 4)
+        verify = EXTENDED["verify_delivery"]
+        verify([decline, approve, retry])
+        for tail in ([], [retry, retry], [receipt("grant.approved", "two", "ACTIVE", 4, False)],
+                     [receipt("grant.approved", "one", "ACTIVE", 4)], [approve],
+                     [(retry[0], retry[1] + b" ", True, 4)]):
+            with self.assertRaises(RuntimeError):
+                verify([decline, approve, *tail])
+
     def test_explorer_history_requires_both_legs(self):
         with patch("subprocess.run") as launch:
             for invalid in ("", "1\t8\t-12.34", "1\t8\t-12.34\n2\t9\t12.34",
