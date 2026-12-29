@@ -142,6 +142,12 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Batch WorldGuard membership saves and commit tracking once per changed plot. Test failed revocation and failed commit. Verify two additions, two removals, a mixed change, unchanged reruns and persisted membership after restart.
 - [x] Reject an insert on the disposable tracking table during a membership swap. WorldGuard saved the removal and withheld the replacement. After removing the fault, the first sync granted only client2 and the next changed nothing. The changed count reflects completed plots, so inspect reported errors even when it is zero.
 
+## Passive automation audit
+
+- [x] Run 512 synchronized hoppers with both MCP clients, plain barrels, one and eight offers per shop, then repeat with signs off after restart. Verify physical totals, registry drain and ledger counts. See [measurements](NEOFORGE-READINESS.md#passive-automation).
+- [ ] High priority for registry accuracy. Give continuously dirty tokens fair service in MarketWriter. Test sustained churn, replacement during SQL, retry and deactivation. Check the oldest pending age and per-token progress while automation runs.
+- [ ] Profile a class-level controller lookup cache and staggered sign refresh separately. Preserve multiblock resolution, shop protection, availability and display timing. Repeat the same load before adopting either change.
+
 ## Monitoring and compatibility
 
 - [x] Compare Explorer Knip findings by file, category and symbol with the merged main revision in CI. At 5b07b8f6 all 141 findings matched 776febfb. Review new entries in the job summary. Analysis failures still fail the step.

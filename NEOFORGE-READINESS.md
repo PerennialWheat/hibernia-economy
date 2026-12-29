@@ -11,6 +11,67 @@ Use the checked-in gitlinks and workflow pins when rebuilding. Elements replaces
 Keep the deferred Vault 1.1 merge separate. Use the [merge guide](NEOFORGE-DIVERGENCES.md)
 for upstream changes and [installation guide](NEOFORGE-DEPLOY.md) for deployment.
 
+## Passive automation
+
+Separate local audit at checkout `882bd585`. The existing development jars carry
+`gfdd12043e5cc` and include the 12B market diagnostics. Elements Economy was at
+`70c7d116` and Vault at `850a7c91`. Two MCP players stayed online in a disposable
+flat world on NeoForge 21.1.268 with MariaDB 11.4.5. This measures a dense loaded
+market without purchases, chunk travel or third-party item movers.
+
+The temporary fixture placed 512 downward hoppers over a 32 × 16 array of
+barrels. Each phase lasted 1,600 ticks. At tick 600 each hopper received 100
+diamonds, moving one every eight ticks for about 40 seconds, roughly 1,280
+inserts per second. Both-direction shops had item holograms off. Only diamonds
+moved in the eight-offer case. The last row repeats that case after restarting,
+clearing the barrels directly and disabling signs in the disposable config.
+
+| Setup | Idle mean ms | Moving mean ms | Moving peak ms | Moving ticks over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Plain barrels | 0.949 | 1.251 | 10.628 | 0 |
+| One offer, signs on | 2.576 | 1.143 | 5.270 | 0 |
+| Eight offers, signs on | 2.224 | 1.138 | 8.875 | 0 |
+| Eight offers, signs off | 0.986 | 1.068 | 7.986 | 0 |
+
+Figures use consecutive 100-tick server timing windows ending at ticks 400–600
+and 900–1,400 respectively. Setup and the first 200 ticks after filling are
+excluded. Initial placement and restart each had three ticks over 50 ms in
+the first 100 ticks. Single sequential runs, JVM warmup and different inventory
+paths limit comparisons. The smaller active shop means do not establish a
+speedup over vanilla. Every phase ended with 51,200 diamonds in barrels,
+100 each, and empty hoppers. The registry converged to 512 full diamond rows,
+zero stock in all other offers and zero pending writes. Only the two starting
+balance transactions existed and there were no shop sales.
+
+**Registry freshness is the main issue.** In roughly one-second SQL samples,
+17 one-offer rows still read zero when the highest read 99. With eight offers,
+30 read zero when 423 already read 100. All 512 reached 100 two samples later.
+With signs off, all barrels physically held 94 at tick 1,350. Surrounding SQL
+samples had 29 zeros and 18 old values of 100 from before the direct clear.
+The latter run mixes restart reconciliation and automation. The live status
+command sampled 923 pending stock updates without retries, then zero after drain.
+
+Treasury's `MarketWriter.flushStock` takes the first 64 pending map entries
+on each pass with a 100 ms fixed delay. Coalescing limits duplicates but a
+repeatedly refreshed prefix can delay later tokens indefinitely. All 47 extreme
+values in the repeat fell in the last quarter when modeling Java UUID hash
+iteration with 8,192 buckets. The live table size was not instrumented.
+This supports unfair batching as a cause. A deterministic test should keep
+early tokens changing while checking that later tokens progress before load stops.
+Preserve latest-value coalescing and conditional removal after successful SQL.
+This concerns directory freshness. No payment or delivery guarantees were tested.
+
+**Allocation pressure.** In approximately 28 seconds of movement per phase,
+JFR server-thread allocation samples weighted about 77 MB, 944 MB, 1,857 MB
+and 1,047 MB respectively. These estimate allocations, not retained heap.
+With signs off, about 528 MB traced to `Reflect.hasMethod` under
+`ShopCapabilities.controller`, which enumerates methods even for ordinary
+barrels. Cache method presence by class, never the controller position.
+`ShopStock.room` appeared in both registry snapshots and sign availability
+checks. `ShopDisplays.onTick` visits loaded shops once a second when players
+are in the dimension. Test spreading that work across ticks while keeping
+per-shop refresh frequency. Neither optimization was applied in this audit.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale
