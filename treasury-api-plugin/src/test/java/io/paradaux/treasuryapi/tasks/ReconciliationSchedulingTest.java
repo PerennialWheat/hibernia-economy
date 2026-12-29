@@ -3,20 +3,13 @@ package io.paradaux.treasuryapi.tasks;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 import io.paradaux.treasuryapi.TreasuryAPI;
+import net.luckperms.api.LuckPermsProvider;
 import io.paradaux.treasuryapi.mappers.ExplorerGroupMapper;
 import io.paradaux.treasuryapi.services.DerivedGroupReconciliation;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.luckperms.api.LuckPerms;
-import org.bukkit.Bukkit;
-import org.bukkit.Server;
-import org.bukkit.plugin.ServicesManager;
-import org.bukkit.scheduler.BukkitScheduler;
-import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,47 +17,45 @@ import org.mockito.ArgumentCaptor;
 
 class ReconciliationSchedulingTest {
     @Test
-    void disableCancelsScheduledWorkEvenWhenStartupDidNotCreateInjector() {
-        TreasuryAPI plugin = mock(TreasuryAPI.class);
-        Server server = mock(Server.class);
-        AsyncScheduler clock = mock(AsyncScheduler.class);
-        when(plugin.getServer()).thenReturn(server);
-        when(server.getAsyncScheduler()).thenReturn(clock);
-        when(server.getServicesManager()).thenReturn(mock(ServicesManager.class));
-        doCallRealMethod().when(plugin).onDisable();
+    void shutdownBeforeAndAfterInjectorCreationIsIdempotent() throws Exception {
+        var plugin = mock(TreasuryAPI.class);
+        var shutdown = TreasuryAPI.class.getDeclaredMethod("shutdown");
+        shutdown.setAccessible(true);
+        shutdown.invoke(plugin);
 
-        plugin.onDisable();
-
-        verify(clock).cancelTasks(plugin);
+        var injector = mock(com.google.inject.Injector.class);
+        var scheduler = mock(HiberniaScheduler.class);
+        when(injector.getInstance(HiberniaScheduler.class)).thenReturn(scheduler);
+        var field = TreasuryAPI.class.getDeclaredField("injector");
+        field.setAccessible(true);
+        field.set(plugin, injector);
+        var logger = TreasuryAPI.class.getDeclaredField("logger");
+        logger.setAccessible(true);
+        logger.set(plugin, Logger.getLogger("shutdown-test"));
+        shutdown.invoke(plugin);
+        shutdown.invoke(plugin);
+        verify(scheduler).shutdown();
     }
 
     @ParameterizedTest
     @CsvSource({"1800,1800", "7200,1800", "60,60", "0,1", "-1,1"})
     void bothSourcesRefreshOnRealSecondsWithoutServerTicks(long configured, long expected) {
         TreasuryAPI plugin = mock(TreasuryAPI.class);
-        Server server = mock(Server.class);
-        AsyncScheduler clock = mock(AsyncScheduler.class);
-        BukkitScheduler ticks = mock(BukkitScheduler.class);
-        when(plugin.getServer()).thenReturn(server);
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("schedule-test"));
-        when(server.getAsyncScheduler()).thenReturn(clock);
-        when(ticks.runTaskTimerAsynchronously(eq(plugin), any(Runnable.class), anyLong(), anyLong()))
-                .thenReturn(mock(BukkitTask.class));
-        ExplorerGroupMapper mapper = mock(ExplorerGroupMapper.class);
-        DerivedGroupReconciliation derived = mock(DerivedGroupReconciliation.class);
+        when(plugin.logger()).thenReturn(Logger.getLogger("schedule-test"));
+        var scheduler = mock(HiberniaScheduler.class);
+        var mapper = mock(ExplorerGroupMapper.class);
+        var derived = mock(DerivedGroupReconciliation.class);
+        new GroupReconciliationTask(plugin, mapper).schedule(scheduler, configured);
+        new DerivedGroupReconciliationTask(plugin, derived).schedule(scheduler, configured);
 
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::getScheduler).thenReturn(ticks);
-            new GroupReconciliationTask(plugin, mapper, mock(LuckPerms.class)).schedule(configured);
-            new DerivedGroupReconciliationTask(plugin, derived).schedule(configured);
-
-            @SuppressWarnings("unchecked")
-            ArgumentCaptor<Consumer<ScheduledTask>> callbacks = ArgumentCaptor.forClass(Consumer.class);
-            verify(clock, times(2))
-                    .runAtFixedRate(eq(plugin), callbacks.capture(), eq(1L), eq(expected), eq(TimeUnit.SECONDS));
-            verifyNoInteractions(ticks);
-            // Invoke the real scheduled work without advancing any Minecraft ticks.
-            callbacks.getAllValues().forEach(callback -> callback.accept(mock(ScheduledTask.class)));
+        // Framework timers use wall time in 50 ms units. Leave ten seconds for LP registration.
+        var callbacks = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler, times(2)).runTimer(eq(200L), eq(expected * 20), callbacks.capture());
+        verifyNoInteractions(mapper, derived);
+        try (var provider = mockStatic(LuckPermsProvider.class)) {
+            var lp = mock(LuckPerms.class);
+            provider.when(LuckPermsProvider::get).thenReturn(lp);
+            callbacks.getAllValues().forEach(Runnable::run);
             verify(mapper).listSyncedGroups();
             verify(derived).reconcile();
         }

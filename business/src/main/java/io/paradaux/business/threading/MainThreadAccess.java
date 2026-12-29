@@ -4,8 +4,8 @@ import com.google.inject.Inject;
 import com.google.inject.Singleton;
 import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -24,20 +24,16 @@ public class MainThreadAccess {
         if (scheduler.isMainThread()) {
             return read.get();
         }
-        CompletableFuture<T> future = new CompletableFuture<>();
-        scheduler.runSync(() -> {
-            try {
-                future.complete(read.get());
-            } catch (Throwable t) {
-                future.completeExceptionally(t);
-            }
-        });
+        FutureTask<T> future = new FutureTask<>(read::get);
+        scheduler.runSync(future);
         try {
             return future.get(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
+            future.cancel(false);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while reading server state", e);
         } catch (TimeoutException e) {
+            future.cancel(false);
             throw new IllegalStateException("Timed out waiting for server state", e);
         } catch (ExecutionException e) {
             throw new IllegalStateException("Could not read server state", e.getCause());

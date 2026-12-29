@@ -13,7 +13,10 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.inject.Provider;
-import io.paradaux.hibernia.framework.commander.CommandManager;
+import io.paradaux.hibernia.framework.platform.PermissionChecker;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.commands.CommandSourceStack;
+import io.paradaux.hibernia.framework.commander.HelpGenerator;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.internal.utils.TreasuryConstants;
 import io.paradaux.treasury.model.Page;
@@ -28,9 +31,6 @@ import io.paradaux.treasury.services.PlayerDirectoryService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +44,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 /** Exercises the private access gates through public command entrypoints, without a DB. */
 @ExtendWith(MockitoExtension.class)
-class GovCommandTest {
+class GovCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
+    @Mock
+    PermissionChecker permissions;
+
     private static final int SOURCE_ID = 501;
     private static final int TARGET_ID = 502;
     private static final UUID PLAYER_ID = UUID.randomUUID();
@@ -69,19 +72,23 @@ class GovCommandTest {
     Message message;
 
     @Mock
-    Provider<CommandManager> commandManager;
+    Provider<HelpGenerator> commandManager;
 
     @Mock
-    Player player;
+    CommandSourceStack player;
 
     @Mock
-    ConsoleCommandSender console;
+    ServerPlayer actor;
+
+    @Mock
+    CommandSourceStack console;
 
     private GovCommand command;
 
     @BeforeEach
     void setUp() {
-        command = new GovCommand(accounts, ledger, membership, government, directory, message, commandManager);
+        org.mockito.Mockito.lenient().when(player.getPlayer()).thenReturn(actor);
+        command = new GovCommand(accounts, ledger, membership, government, directory, message, permissions, commandManager);
     }
 
     @ParameterizedTest(name = "transfer: admin={0}, globalTransfer={1}, canSpend={2}, allowed={3}")
@@ -94,10 +101,10 @@ class GovCommandTest {
     void transfer_requiresSourceSpendAccessOrAnExplicitGlobalGrant(
             boolean admin, boolean globalTransfer, boolean canSpend, boolean allowed) {
         transferAccounts();
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
-        when(player.hasPermission("treasury.gov.admin")).thenReturn(admin);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
+        when(permissions.has(player, "treasury.gov.admin")).thenReturn(admin);
         if (!admin) {
-            when(player.hasPermission("treasury.gov.account.transfer")).thenReturn(globalTransfer);
+            when(permissions.has(player, "treasury.gov.account.transfer")).thenReturn(globalTransfer);
             if (!globalTransfer) when(membership.canSpend(SOURCE_ID, PLAYER_ID)).thenReturn(canSpend);
         }
 
@@ -121,12 +128,12 @@ class GovCommandTest {
     })
     void balanceAndHistory_requireBothTheViewNodeAndAccountAccess(
             boolean viewNode, boolean admin, boolean canView, boolean allowed) {
-        when(player.hasPermission("treasury.gov.account.view")).thenReturn(viewNode);
+        when(permissions.has(player, "treasury.gov.account.view")).thenReturn(viewNode);
         if (viewNode) {
             sourceAccount();
-            when(player.hasPermission("treasury.gov.admin")).thenReturn(admin);
+            when(permissions.has(player, "treasury.gov.admin")).thenReturn(admin);
             if (!admin) {
-                when(player.getUniqueId()).thenReturn(PLAYER_ID);
+                when(actor.getUUID()).thenReturn(PLAYER_ID);
                 when(membership.canView(SOURCE_ID, PLAYER_ID)).thenReturn(canView);
             }
         }
@@ -156,12 +163,12 @@ class GovCommandTest {
     })
     void memberManagement_requiresManageNodeAndAuthorizerOrAdmin(
             boolean manageNode, boolean admin, boolean authorizer, boolean allowed) {
-        when(player.hasPermission("treasury.gov.account.manage")).thenReturn(manageNode);
+        when(permissions.has(player, "treasury.gov.account.manage")).thenReturn(manageNode);
         if (manageNode) {
             sourceAccount();
-            when(player.hasPermission("treasury.gov.admin")).thenReturn(admin);
+            when(permissions.has(player, "treasury.gov.admin")).thenReturn(admin);
             if (!admin) {
-                when(player.getUniqueId()).thenReturn(PLAYER_ID);
+                when(actor.getUUID()).thenReturn(PLAYER_ID);
                 when(membership.isAuthorizer(SOURCE_ID, PLAYER_ID)).thenReturn(authorizer);
             }
         }
@@ -179,11 +186,11 @@ class GovCommandTest {
     @Test
     void memberCanSpendButCannotManageOtherMembers() {
         transferAccounts();
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
         when(membership.canSpend(SOURCE_ID, PLAYER_ID)).thenReturn(true);
-        when(player.hasPermission("treasury.gov.account.manage")).thenReturn(true);
-        when(player.hasPermission("treasury.gov.admin")).thenReturn(false);
-        when(player.hasPermission("treasury.gov.account.transfer")).thenReturn(false);
+        when(permissions.has(player, "treasury.gov.account.manage")).thenReturn(true);
+        when(permissions.has(player, "treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(player, "treasury.gov.account.transfer")).thenReturn(false);
 
         command.accountTransfer(player, "Police", "Health", AMOUNT);
         command.memberRemoveGroup(player, "Police", "officers");
@@ -197,11 +204,11 @@ class GovCommandTest {
     @Test
     void viewerCanReadButCannotSpendOrManage() {
         transferAccounts();
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
-        when(player.hasPermission("treasury.gov.account.view")).thenReturn(true);
-        when(player.hasPermission("treasury.gov.account.manage")).thenReturn(true);
-        when(player.hasPermission("treasury.gov.admin")).thenReturn(false);
-        when(player.hasPermission("treasury.gov.account.transfer")).thenReturn(false);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
+        when(permissions.has(player, "treasury.gov.account.view")).thenReturn(true);
+        when(permissions.has(player, "treasury.gov.account.manage")).thenReturn(true);
+        when(permissions.has(player, "treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(player, "treasury.gov.account.transfer")).thenReturn(false);
         when(membership.canView(SOURCE_ID, PLAYER_ID)).thenReturn(true);
         when(ledger.getTransactionHistory(SOURCE_ID, 0, 10)).thenReturn(new Page<>(List.of(), 0, 0, 10));
 
@@ -233,7 +240,9 @@ class GovCommandTest {
         assertTransfer(console);
         verify(membership).removeGroupMember(SOURCE_ID, "officers");
         verifyNoMoreInteractions(membership);
-        verifyNoInteractions(console);
+        verifyNoInteractions(permissions);
+        verify(console, org.mockito.Mockito.atLeastOnce()).getPlayer();
+        verifyNoMoreInteractions(console);
     }
 
     @ParameterizedTest
@@ -274,8 +283,8 @@ class GovCommandTest {
         Account target = account(TARGET_ID, "Recipient", false);
         target = target.withAccountType(type);
         when(accounts.getAccountById(TARGET_ID)).thenReturn(target);
-        when(player.hasPermission("treasury.gov.admin")).thenReturn(true);
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
+        when(permissions.has(player, "treasury.gov.admin")).thenReturn(true);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
 
         command.payoutAccountReason(player, "Police", TARGET_ID, AMOUNT, "approved grant");
 
@@ -288,8 +297,8 @@ class GovCommandTest {
     void payoutAccount_reportsLedgerAuthorizationDenialWithoutSuccess() {
         sourceAccount();
         when(accounts.getAccountById(TARGET_ID)).thenReturn(account(TARGET_ID, "Restricted", false));
-        when(player.hasPermission("treasury.gov.admin")).thenReturn(true);
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
+        when(permissions.has(player, "treasury.gov.admin")).thenReturn(true);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
         when(ledger.transfer(any())).thenThrow(new SecurityException("Authorizer required"));
 
         command.payoutAccount(player, "Police", TARGET_ID, AMOUNT);
@@ -335,7 +344,7 @@ class GovCommandTest {
     @Test
     void payoutAccount_requiresSourceAccess() {
         sourceAccount();
-        when(player.getUniqueId()).thenReturn(PLAYER_ID);
+        when(actor.getUUID()).thenReturn(PLAYER_ID);
 
         command.payoutAccount(player, "Police", TARGET_ID, AMOUNT);
 
@@ -381,7 +390,7 @@ class GovCommandTest {
     void moneyMoves_preserveMemoSuccessMessageAndLedgerPath(boolean payout, boolean asPlayer) {
         prepareMoneyMove(payout, asPlayer);
         when(accounts.formatAmount(AMOUNT)).thenReturn("$5.00");
-        CommandSender sender = asPlayer ? player : console;
+        CommandSourceStack sender = asPlayer ? player : console;
 
         if (payout) command.payoutAccountReason(sender, "Police", TARGET_ID, AMOUNT, "approved grant");
         else command.accountTransferReason(sender, "Police", "Health", AMOUNT, "approved grant");
@@ -421,7 +430,7 @@ class GovCommandTest {
     @CsvSource({"false, false", "false, true", "true, false", "true, true"})
     void moneyMoves_reportCurrentBalanceAndNeverSuccessOnFailure(boolean payout, boolean asPlayer) {
         prepareMoneyMove(payout, asPlayer);
-        CommandSender sender = asPlayer ? player : console;
+        CommandSourceStack sender = asPlayer ? player : console;
         if (asPlayer) when(ledger.transfer(any())).thenThrow(new IllegalStateException("Insufficient funds"));
         else when(ledger.adminTransfer(any())).thenThrow(new IllegalStateException("Insufficient funds"));
         BigDecimal balance = new BigDecimal("2.50");
@@ -457,9 +466,9 @@ class GovCommandTest {
                 .withAccountType(AccountType.PERSONAL)
                 .withOwnerUuid(recipientId);
         when(accounts.getAccountById(TARGET_ID)).thenReturn(target);
-        Player recipient = org.mockito.Mockito.mock(Player.class);
-        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(recipientId)).thenReturn(recipient);
+        ServerPlayer recipient = org.mockito.Mockito.mock(ServerPlayer.class);
+        try (var lookup = org.mockito.Mockito.mockStatic(PlayerLookup.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            lookup.when(() -> PlayerLookup.online(recipientId)).thenReturn(recipient);
             if (succeeds) {
                 when(accounts.formatAmount(AMOUNT)).thenReturn("$5.00");
             } else {
@@ -503,11 +512,10 @@ class GovCommandTest {
         sourceAccount();
         String name = "Health";
         when(accounts.governmentAccountExists(name)).thenReturn(true);
-        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
+        try (var lookup = org.mockito.Mockito.mockStatic(PlayerLookup.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             if (cached) {
-                bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayerIfCached(name))
-                        .thenReturn(player);
-                when(player.hasPlayedBefore()).thenReturn(true);
+                lookup.when(() -> PlayerLookup.resolve(name, directory))
+                        .thenReturn(java.util.Optional.of(new PlayerLookup.Known(PLAYER_ID, name, actor)));
             } else {
                 when(directory.resolveUuidByName(name)).thenReturn(java.util.Optional.of(PLAYER_ID));
             }
@@ -526,8 +534,8 @@ class GovCommandTest {
         if (payout) when(accounts.getAccountById(TARGET_ID)).thenReturn(account(TARGET_ID, "Health", false));
         else when(accounts.getGovernmentAccountByName("Health")).thenReturn(account(TARGET_ID, "Health", false));
         if (asPlayer) {
-            when(player.hasPermission("treasury.gov.admin")).thenReturn(true);
-            when(player.getUniqueId()).thenReturn(PLAYER_ID);
+            when(permissions.has(player, "treasury.gov.admin")).thenReturn(true);
+            when(actor.getUUID()).thenReturn(PLAYER_ID);
         }
     }
 
@@ -549,14 +557,9 @@ class GovCommandTest {
                         List.of(new io.paradaux.treasury.model.economy.AccountMember(SOURCE_ID, stored, null, null)));
         when(membership.getGroupAuthorizers(SOURCE_ID)).thenReturn(List.of("chiefs"));
 
-        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
-            var offline = org.mockito.Mockito.mock(org.bukkit.OfflinePlayer.class);
-            when(offline.getName()).thenReturn("Steve");
-            bukkit.when(() -> org.bukkit.Bukkit.getOfflinePlayer(stored)).thenReturn(offline);
-
-            command.memberList(console, "Police");
-            command.authList(console, "Police");
-        }
+        when(directory.resolveNameByUuid(stored)).thenReturn(java.util.Optional.of("Steve"));
+        command.memberList(console, "Police");
+        command.authList(console, "Police");
 
         verify(membership, never()).getMembers(anyInt());
         verify(membership, never()).getAuthorizers(anyInt());
@@ -576,9 +579,9 @@ class GovCommandTest {
         return account;
     }
 
-    private void assertTransfer(CommandSender sender) {
+    private void assertTransfer(CommandSourceStack sender) {
         ArgumentCaptor<TransferRequest> request = ArgumentCaptor.forClass(TransferRequest.class);
-        if (sender instanceof Player) {
+        if (sender.getPlayer() != null) {
             verify(ledger).transfer(request.capture());
             verify(ledger, never()).adminTransfer(any());
             assertThat(request.getValue().initiator()).isEqualTo(PLAYER_ID);

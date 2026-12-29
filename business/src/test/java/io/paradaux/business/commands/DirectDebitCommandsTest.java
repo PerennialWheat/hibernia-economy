@@ -29,11 +29,11 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class DirectDebitCommandsTest {
+class DirectDebitCommandsTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private final DirectDebitService debits = mock(DirectDebitService.class);
     private final FirmService firms = mock(FirmService.class);
@@ -41,7 +41,7 @@ class DirectDebitCommandsTest {
     private final FirmPlayerService players = mock(FirmPlayerService.class);
     private final TreasuryApi treasury = mock(TreasuryApi.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player sender = mock(Player.class);
+    private final ServerPlayer sender = mock(ServerPlayer.class);
     private final UUID senderId = UUID.randomUUID();
     private final UUID payerId = UUID.randomUUID();
     private final DirectDebitCommands commands =
@@ -51,7 +51,7 @@ class DirectDebitCommandsTest {
 
     @BeforeEach
     void setUp() {
-        when(sender.getUniqueId()).thenReturn(senderId);
+        when(sender.getUUID()).thenReturn(senderId);
         firm.setFirmId(12);
         firm.setDisplayName("Globex");
         when(treasury.formatAmount(any())).thenAnswer(i -> "$" + ((BigDecimal) i.getArgument(0)).toPlainString());
@@ -391,12 +391,12 @@ class DirectDebitCommandsTest {
     @Test
     void routesCarryTheDocumentedPermissions() throws Exception {
         assertThat(commands.getClass()
-                        .getMethod("accept", Player.class, Long.class)
+                        .getMethod("accept", ServerPlayer.class, Long.class)
                         .getAnnotation(io.paradaux.hibernia.framework.commander.annotations.Permission.class)
                         .value())
                 .isEqualTo("business.pay");
         assertThat(commands.getClass()
-                        .getMethod("cancel", Player.class, FirmName.class, Long.class)
+                        .getMethod("cancel", ServerPlayer.class, FirmName.class, Long.class)
                         .getAnnotation(io.paradaux.hibernia.framework.commander.annotations.Permission.class)
                         .value())
                 .isEqualTo("business.finance");

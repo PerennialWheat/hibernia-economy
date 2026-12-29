@@ -21,14 +21,14 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
-class FinanceCommandGateTest {
+class FinanceCommandGateTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     enum Operation {
         BALANCE,
         DEPOSIT,
@@ -59,7 +59,7 @@ class FinanceCommandGateTest {
     private final FirmConfiguration config = mock(FirmConfiguration.class);
     private final TreasuryApi treasury = mock(TreasuryApi.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player player = mock(Player.class);
+    private final ServerPlayer player = mock(ServerPlayer.class);
     private final FirmGate gate = new FirmGate(firms, staff, message);
     private final FirmAccountService firmAccounts = mock(FirmAccountService.class);
     private final AccountCommands accounts = new AccountCommands(
@@ -101,7 +101,7 @@ class FinanceCommandGateTest {
         firm.setFirmId(12);
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
         UUID actor = UUID.randomUUID();
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
         when(staff.hasPermission(12, actor, RolePermission.SALES_READ)).thenReturn(true);
         SaleRow row = SaleRow.builder()
                 .occurredAt(LocalDateTime.of(2026, 1, 1, 12, 0))
@@ -127,7 +127,7 @@ class FinanceCommandGateTest {
         UUID actor = UUID.randomUUID();
         Firm source = new Firm();
         source.setFirmId(12);
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
         when(firms.getFirmByNameOrId("Acme")).thenReturn(source);
         when(staff.hasPermission(12, actor, RolePermission.MONEY_SPEND)).thenReturn(true);
         Account government = Account.builder().accountId(77).displayName("88").build();
@@ -173,7 +173,7 @@ class FinanceCommandGateTest {
         Firm source = new Firm();
         source.setFirmId(12);
         source.setDisplayName("Acme");
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
         when(firms.getFirmByNameOrId("Acme")).thenReturn(source);
         when(staff.hasPermission(12, actor, RolePermission.MONEY_SPEND)).thenReturn(true);
 
@@ -195,7 +195,7 @@ class FinanceCommandGateTest {
         source.setFirmId(12);
         Firm target = new Firm();
         target.setFirmId(99);
-        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(player.getUUID()).thenReturn(UUID.randomUUID());
         when(firms.getFirmByNameOrId("Acme")).thenReturn(source);
         when(firms.getFirmByNameOrId("Globex")).thenReturn(target);
 

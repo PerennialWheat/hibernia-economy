@@ -4,11 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,10 +28,10 @@ class SourceIncomeTaxConfigurationBukkitCtorTest {
     Treasury plugin;
 
     @Mock
-    FileConfiguration fileConfig;
+    YamlConfig fileConfig;
 
     @Mock
-    ConfigurationSection ratesSection;
+    YamlConfig ratesSection;
 
     @BeforeEach
     void wireConfig() {

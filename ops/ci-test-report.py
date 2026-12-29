@@ -48,23 +48,32 @@ def inventory(module):
     return count, skipped, failures, len(excluded), sorted(missing)
 
 
+# These modules have a reviewed exclusion inventory and no abstract test-only suites.
+REQUIRE_EXECUTION = {"treasury", "business", "treasury-api-plugin"}
+
+
 def main():
     print("### JVM verification\n\nModule | Cases | Skipped | Failed | Explicit Paper exclusions")
     print("---|---:|---:|---:|---:")
     review = []
     empty = []
+    unexecuted = []
     for module in MODULES:
         total, skipped, failed, excluded, missing = inventory(Path(module))
         print(f"{module} | {total} | {skipped} | {failed} | {excluded}")
         if total == skipped:
             empty.append(module)
         review.extend(missing)
+        if module in REQUIRE_EXECUTION:
+            unexecuted.extend(missing)
     if review:
         print("\nCheck Java sources without matching executed classes (includes abstract fixtures):\n")
         for name in review:
             print("    " + name)
     if empty:
         raise SystemExit("No executed JVM tests in " + ", ".join(empty))
+    if unexecuted:
+        raise SystemExit("No executed cases for " + ", ".join(unexecuted))
 
 
 if __name__ == "__main__":

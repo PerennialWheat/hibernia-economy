@@ -2,7 +2,6 @@ package io.paradaux.treasury.commands;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,20 +14,19 @@ import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.services.PlayerDirectoryService;
 import java.math.BigDecimal;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.AfterEach;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.PlayerList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class PayCommandTest {
+class PayCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     /** A name that exists as both a player alt and a GOVERNMENT account on DC. */
     private static final String COLLIDING_NAME = "DCGovernmentOR";
@@ -46,31 +44,37 @@ class PayCommandTest {
     Message message;
 
     @Mock
-    Player sender;
+    ServerPlayer sender;
 
     @Mock
-    OfflinePlayer targetPlayer;
+    ServerPlayer targetPlayer;
+
+    @Mock
+    org.mockito.MockedStatic<ServerLifecycleHooks> lifecycle;
 
     private PayCommand command;
-    private MockedStatic<Bukkit> bukkit;
 
     @BeforeEach
     void setUp() {
         command = new PayCommand(accountService, ledgerService, playerDirectory, message);
-        bukkit = mockStatic(Bukkit.class);
+        org.mockito.Mockito.lenient().when(sender.getGameProfile())
+                .thenReturn(new com.mojang.authlib.GameProfile(UUID.randomUUID(), "Alice"));
     }
 
-    @AfterEach
-    void tearDown() {
-        bukkit.close();
+    private void online(String name, UUID id) {
+        var server = org.mockito.Mockito.mock(MinecraftServer.class);
+        var list = org.mockito.Mockito.mock(PlayerList.class);
+        lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+        when(server.getPlayerList()).thenReturn(list);
+        when(list.getPlayerByName(name)).thenReturn(targetPlayer);
+        when(targetPlayer.getUUID()).thenReturn(id);
+        when(targetPlayer.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(id, name));
     }
 
     @Test
     void pay_refusesAndPromptsWhenNameIsBothPlayerAndGovernment() {
         // The name resolves to a cached player AND a non-archived gov account.
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached(COLLIDING_NAME)).thenReturn(targetPlayer);
-        when(targetPlayer.hasPlayedBefore()).thenReturn(true);
-        when(targetPlayer.getUniqueId()).thenReturn(UUID.randomUUID());
+        online(COLLIDING_NAME, UUID.randomUUID());
         when(accountService.governmentAccountExists(COLLIDING_NAME)).thenReturn(true);
 
         command.pay(sender, new PayTarget(COLLIDING_NAME), new BigDecimal("100"));
@@ -96,7 +100,6 @@ class PayCommandTest {
     @Test
     void pay_paysGovernmentWhenNameIsGovOnly_uncachedPlayer() {
         // No cached player for the name → falls through to the gov account.
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached(COLLIDING_NAME)).thenReturn(null);
 
         var gov = io.paradaux.treasury.model.economy.Account.builder()
                 .accountId(49929)
@@ -106,7 +109,7 @@ class PayCommandTest {
         when(accountService.getGovernmentAccountByName(COLLIDING_NAME)).thenReturn(gov);
         when(accountService.getOrCreatePersonalAccountId(any())).thenReturn(7);
         when(accountService.getBalanceReadOnly(7)).thenReturn(new BigDecimal("1000"));
-        when(sender.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        when(sender.getUUID()).thenReturn(java.util.UUID.randomUUID());
 
         command.pay(sender, new PayTarget(COLLIDING_NAME), new BigDecimal("100"));
 
@@ -123,11 +126,10 @@ class PayCommandTest {
         // directory rather than rejecting a legitimate payee as "unknown player".
         UUID senderUuid = UUID.randomUUID();
         UUID targetUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Notch")).thenReturn(null);
         when(playerDirectory.resolveUuidByName("Notch")).thenReturn(java.util.Optional.of(targetUuid));
         when(playerDirectory.resolveNameByUuid(targetUuid)).thenReturn(java.util.Optional.of("Notch"));
         when(accountService.governmentAccountExists("Notch")).thenReturn(false);
-        when(sender.getUniqueId()).thenReturn(senderUuid);
+        when(sender.getUUID()).thenReturn(senderUuid);
         when(accountService.getOrCreatePersonalAccountId(senderUuid)).thenReturn(7);
         when(accountService.getBalanceReadOnly(7)).thenReturn(new BigDecimal("1000"));
         when(accountService.getOrCreatePersonalAccountId(targetUuid)).thenReturn(8);
@@ -145,11 +147,9 @@ class PayCommandTest {
     void pay_tagsPlayerPaymentWithPluginSystem() {
         UUID senderUuid = UUID.randomUUID();
         UUID targetUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Bob")).thenReturn(targetPlayer);
-        when(targetPlayer.hasPlayedBefore()).thenReturn(true);
+        online("Bob", targetUuid);
         when(accountService.governmentAccountExists("Bob")).thenReturn(false);
-        when(sender.getUniqueId()).thenReturn(senderUuid);
-        when(targetPlayer.getUniqueId()).thenReturn(targetUuid);
+        when(sender.getUUID()).thenReturn(senderUuid);
         when(accountService.getOrCreatePersonalAccountId(senderUuid)).thenReturn(7);
         when(accountService.getBalanceReadOnly(7)).thenReturn(new BigDecimal("1000"));
         when(accountService.getOrCreatePersonalAccountId(targetUuid)).thenReturn(8);
@@ -167,7 +167,6 @@ class PayCommandTest {
 
     @Test
     void payMemo_rejectsAMemoThatWouldOverflowTheLedgerMessageColumn() {
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached(COLLIDING_NAME)).thenReturn(null);
         var gov = io.paradaux.treasury.model.economy.Account.builder()
                 .accountId(49929)
                 .displayName(COLLIDING_NAME)
@@ -175,8 +174,7 @@ class PayCommandTest {
                 .build();
         when(accountService.getGovernmentAccountByName(COLLIDING_NAME)).thenReturn(gov);
         when(accountService.getOrCreatePersonalAccountId(any())).thenReturn(7);
-        when(sender.getUniqueId()).thenReturn(UUID.randomUUID());
-        when(sender.getName()).thenReturn("Alice");
+        when(sender.getUUID()).thenReturn(UUID.randomUUID());
 
         command.payMemo(sender, new PayTarget(COLLIDING_NAME), new BigDecimal("100"), "x".repeat(300));
 

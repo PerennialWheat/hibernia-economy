@@ -70,7 +70,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 - [x] Restore six Business suites covering firm services, API snapshots, info, deposits, sales bounds and aliases plus Treasury transaction commands. The seven suites executed 156 cases locally. Keep the Paper baseline and reject new exclusions above the reviewed per-module ceilings.
 - [x] Verify the Realty mod descriptor and release gate against missing, optional or client-only region dependencies. Install both WorldEdit and WorldGuard.
-- [ ] 53 JVM files remain excluded (23 Treasury, 25 Business, 5 TreasuryAPI). See `ops/paper-inventory.py` for each remaining assertion and related coverage. A linked scenario does not establish full parity.
+- [ ] 20 JVM files remain excluded (8 Treasury, 10 Business, 2 TreasuryAPI). See `ops/paper-inventory.py` for each remaining assertion and related coverage. A linked scenario does not establish full parity.
 
 ## 11I · Minecraft, REST and Explorer
 
@@ -91,6 +91,15 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Confirm government key denial with a fresh group snapshot, stale-sync warning and continued scoped access when the last member leaves, then HTTP 401 after revocation. Keep the policy issue in 11I open.
 - [x] Deliver actual Minecraft decline and approval events to an isolated loopback receiver. Check HMAC, customer reference, decision, retry delay, identical retry bytes, HTTP acknowledgements and persisted attempts after a single 503.
 - [x] Run all 12 upstream developer app browser tests with Chromium, Explorer, REST and NeoForge sharing one disposable database. Five players joined and the customer rejoined to confirm. Verified the $12.34 payment, both ledger entries, activity permissions, flag transitions and clean money invariants. Auth.js sessions are local fixtures. Public gateway and external identity provider tests remain separate.
+
+## 11L · Restore upstream JVM tests
+
+- [x] Review the 53 exclusions and restore 33 fixtures at their upstream paths. Lower the inventory ceilings and [record the 20 remaining fixtures](NEOFORGE.md#remaining-paper-fixtures-after-11l).
+- [x] Cover government, fine, payment, mandate and firm commands, salary processing, tax parsing, reload rollback, first login, permission defaults and membership reconciliation.
+- [x] Check revoked spy access, stale firm selections and queued reads after timeout. Exercise the opt-in deployment reporter with a mock sender.
+- [x] Verify 361 cases across the restored suites (172 Treasury, 164 Business, 25 TreasuryAPI). Fail CI if any active annotated Java fixture in these modules has no executed cases.
+- [ ] Watch for an intermittent embedded MariaDB lock timeout in DatabaseHandle.reset before DeveloperGrantServiceIT. All 243 TreasuryAPI cases passed on the next run without relaxing checks.
+- [ ] Follow up on lifecycle failure cleanup and native menus and chat delivery. Keep the government credential decision under 11I separate.
 
 ## 10F · Automated verification
 

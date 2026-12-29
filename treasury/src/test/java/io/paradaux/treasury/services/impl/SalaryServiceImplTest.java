@@ -35,8 +35,13 @@ import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.model.user.UserManager;
 import net.luckperms.api.query.QueryOptions;
-import org.bukkit.Server;
-import org.bukkit.entity.Player;
+import io.paradaux.treasury.integration.luckperms.LuckPermsGroupResolver;
+import net.luckperms.api.LuckPermsProvider;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import org.mockito.MockedStatic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -44,7 +49,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class SalaryServiceImplTest {
+class SalaryServiceImplTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     AccountService accountService;
@@ -53,7 +58,13 @@ class SalaryServiceImplTest {
     LedgerService ledgerService;
 
     @Mock
-    Server server;
+    MinecraftServer server;
+
+    @Mock
+    MockedStatic<ServerLifecycleHooks> lifecycle;
+
+    @Mock
+    MockedStatic<LuckPermsProvider> provider;
 
     @Mock
     LuckPerms luckPerms;
@@ -74,13 +85,12 @@ class SalaryServiceImplTest {
     }
 
     private SalaryServiceImpl service(SalaryConfiguration config, boolean withLuckPerms) {
-        SalaryServiceImpl svc = new SalaryServiceImpl(config, accountService, ledgerService, server, notifier);
-        if (withLuckPerms) svc.setLuckPerms(luckPerms);
-        return svc;
+        provider.when(LuckPermsProvider::get).thenReturn(withLuckPerms ? luckPerms : null);
+        return new SalaryServiceImpl(config, accountService, ledgerService, notifier, new LuckPermsGroupResolver());
     }
 
     /** Wire an online player whose LuckPerms user resolves to the given groups. */
-    private Player onlinePlayer(UUID uuid, String... groups) {
+    private ServerPlayer onlinePlayer(UUID uuid, String... groups) {
         return onlinePlayer(false, uuid, groups);
     }
 
@@ -89,9 +99,9 @@ class SalaryServiceImplTest {
      * the service must skip before it ever reads their groups (e.g. AFK), so strict
      * stubs don't flag the group wiring as unused.
      */
-    private Player onlinePlayer(boolean lenient, UUID uuid, String... groups) {
-        Player p = org.mockito.Mockito.mock(Player.class);
-        stub(lenient, p.getUniqueId()).thenReturn(uuid);
+    private ServerPlayer onlinePlayer(boolean lenient, UUID uuid, String... groups) {
+        ServerPlayer p = org.mockito.Mockito.mock(ServerPlayer.class);
+        stub(lenient, p.getUUID()).thenReturn(uuid);
         User user = org.mockito.Mockito.mock(User.class);
         QueryOptions qo = org.mockito.Mockito.mock(QueryOptions.class);
         stub(lenient, luckPerms.getUserManager()).thenReturn(userManager);
@@ -111,8 +121,15 @@ class SalaryServiceImplTest {
         return lenient ? org.mockito.Mockito.lenient().when(call) : when(call);
     }
 
-    private void online(Player... players) {
-        doReturn(List.of(players)).when(server).getOnlinePlayers();
+    private void online(ServerPlayer... players) {
+        lifecycle.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+        PlayerList list = org.mockito.Mockito.mock(PlayerList.class);
+        when(server.getPlayerList()).thenReturn(list);
+        when(list.getPlayers()).thenReturn(List.of(players));
+        for (ServerPlayer player : players) {
+            UUID id = player.getUUID();
+            org.mockito.Mockito.lenient().when(list.getPlayer(id)).thenReturn(player);
+        }
     }
 
     // ---- planPayroll ----
@@ -153,7 +170,8 @@ class SalaryServiceImplTest {
     @Test
     void plan_skipsAfkPlayer() {
         // A salaried player flagged AFK via the LuckPerms context is not paid.
-        Player p = org.mockito.Mockito.mock(Player.class);
+        ServerPlayer p = org.mockito.Mockito.mock(ServerPlayer.class);
+        when(p.getUUID()).thenReturn(UUID.randomUUID());
         online(p);
         ContextManager cm = org.mockito.Mockito.mock(ContextManager.class);
         ImmutableContextSet ctx = org.mockito.Mockito.mock(ImmutableContextSet.class);
@@ -171,9 +189,9 @@ class SalaryServiceImplTest {
         UUID active = UUID.randomUUID();
         UUID afk = UUID.randomUUID();
         UUID unknownContext = UUID.randomUUID();
-        Player pActive = onlinePlayer(active, "senator");
-        Player pAfk = onlinePlayer(true, afk, "senator");
-        Player pUnknown = onlinePlayer(unknownContext, "president");
+        ServerPlayer pActive = onlinePlayer(active, "senator");
+        ServerPlayer pAfk = onlinePlayer(true, afk, "senator");
+        ServerPlayer pUnknown = onlinePlayer(unknownContext, "president");
         online(pActive, pAfk, pUnknown);
         ContextManager cm = org.mockito.Mockito.mock(ContextManager.class);
         ImmutableContextSet activeCtx = org.mockito.Mockito.mock(ImmutableContextSet.class);
@@ -194,7 +212,7 @@ class SalaryServiceImplTest {
     void plan_usesTheConfiguredAfkContext_andPaysAfkPlayersWhenSkippingIsOff() {
         SalaryConfiguration config = cfg(true, AMOUNTS);
         UUID u = UUID.randomUUID();
-        Player p = onlinePlayer(u, "senator");
+        ServerPlayer p = onlinePlayer(u, "senator");
         online(p);
         ContextManager cm = org.mockito.Mockito.mock(ContextManager.class);
         ImmutableContextSet ctx = org.mockito.Mockito.mock(ImmutableContextSet.class);
@@ -213,8 +231,8 @@ class SalaryServiceImplTest {
     @Test
     void plan_skipsWhenLuckPermsUserUnknown() {
         UUID u = UUID.randomUUID();
-        Player p = org.mockito.Mockito.mock(Player.class);
-        when(p.getUniqueId()).thenReturn(u);
+        ServerPlayer p = org.mockito.Mockito.mock(ServerPlayer.class);
+        when(p.getUUID()).thenReturn(u);
         when(luckPerms.getUserManager()).thenReturn(userManager);
         when(userManager.getUser(u)).thenReturn(null);
         online(p);
@@ -283,7 +301,7 @@ class SalaryServiceImplTest {
 
         Clock clock = Clock.fixed(Instant.ofEpochSecond(1_000_000L), ZoneOffset.UTC);
         SalaryServiceImpl svc =
-                new SalaryServiceImpl(cfg(true, AMOUNTS), accountService, ledgerService, server, notifier, clock);
+                new SalaryServiceImpl(cfg(true, AMOUNTS), accountService, ledgerService, notifier, new LuckPermsGroupResolver(), clock);
 
         svc.payout(List.of(new SalaryPayment(alice, "senator", new BigDecimal("65.0"))));
 
@@ -371,8 +389,8 @@ class SalaryServiceImplTest {
         SalaryConfiguration config = cfg(true, AMOUNTS);
         SalaryServiceImpl svc = service(config, true);
         UUID uuid = UUID.randomUUID();
-        Player player = onlinePlayer(uuid, "senator");
-        doReturn(List.of(player)).when(server).getOnlinePlayers();
+        ServerPlayer player = onlinePlayer(uuid, "senator");
+        online(player);
         var payroll = svc.preparePayroll();
         config.publish(new SalaryConfiguration.Snapshot(
                 true, "NewGovernment", 900, Map.of("senator", BigDecimal.ONE), true, "afk", "true"));

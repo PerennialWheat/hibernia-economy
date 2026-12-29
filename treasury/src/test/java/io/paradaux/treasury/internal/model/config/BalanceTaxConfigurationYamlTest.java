@@ -3,12 +3,11 @@ package io.paradaux.treasury.internal.model.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -18,7 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * Real-YAML parsing tests for {@link BalanceTaxConfiguration} (PAR-272).
  *
  * <p>The mock-based {@link BalanceTaxConfigurationBukkitCtorTest} stubs an
- * already-parsed {@code ConfigurationSection}, so it cannot catch the
+ * already-parsed {@code YamlConfig}, so it cannot catch the
  * decimal-bracket-key bug — that bug lived in how YAML/Bukkit parse the bracket
  * <em>keys</em>. These tests load actual YAML so the key parsing is exercised.
  */
@@ -28,17 +27,18 @@ class BalanceTaxConfigurationYamlTest {
     @Mock
     Treasury plugin;
 
-    private static YamlConfiguration yaml(String s) {
-        YamlConfiguration y = new YamlConfiguration();
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path directory;
+
+    private YamlConfig yaml(String s) {
         try {
-            y.loadFromString(s);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+            return YamlConfig.load(java.nio.file.Files.writeString(directory.resolve("config.yml"), s));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
-        return y;
     }
 
-    private BalanceTaxConfiguration load(YamlConfiguration cfg) {
+    private BalanceTaxConfiguration load(YamlConfig cfg) {
         when(plugin.getConfig()).thenReturn(cfg);
         return new BalanceTaxConfiguration(plugin);
     }
@@ -60,12 +60,12 @@ class BalanceTaxConfigurationYamlTest {
 
     @Test
     void shippedConfigYml_usesFlatWholeNumberBracketKeys_andParsesEndToEnd() throws Exception {
-        YamlConfiguration y;
+        YamlConfig y;
         try (InputStream in = getClass().getResourceAsStream("/config.yml")) {
             assertThat(in).as("config.yml on classpath").isNotNull();
             y = yaml(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
-        ConfigurationSection sec = y.getConfigurationSection("tax.balance.brackets");
+        YamlConfig sec = y.getConfigurationSection("tax.balance.brackets");
         assertThat(sec).isNotNull();
         // Flat whole-number keys, each mapping to a scalar rate (not a nested section):
         assertThat(sec.getKeys(false)).containsExactlyInAnyOrder("0", "100000", "200000", "300000", "500000");
@@ -79,6 +79,19 @@ class BalanceTaxConfigurationYamlTest {
         assertThat(cfg.getWeeklyRate(new BigDecimal("250000"))).isEqualByComparingTo("0.012");
         assertThat(cfg.getWeeklyRate(new BigDecimal("400000"))).isEqualByComparingTo("0.014");
         assertThat(cfg.getWeeklyRate(new BigDecimal("1000000"))).isEqualByComparingTo("0.018");
+    }
+
+    @Test
+    void decimalFloorDoesNotShadowAValidIntegerBracket() {
+        var cfg = load(yaml("""
+                tax:
+                  balance:
+                    enabled: true
+                    brackets:
+                      0: 0.03
+                      '150000.00': 0.05
+                """));
+        assertThat(cfg.getWeeklyRate(new BigDecimal("200000"))).isEqualByComparingTo("0.03");
     }
 
     @Test

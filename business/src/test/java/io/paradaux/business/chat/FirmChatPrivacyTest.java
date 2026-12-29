@@ -29,8 +29,10 @@ class FirmChatPrivacyTest implements io.paradaux.hibernia.testsupport.MinecraftT
     private final ArrayDeque<Runnable> reads = new ArrayDeque<>();
     private final ArrayDeque<Runnable> deliveries = new ArrayDeque<>();
     private final FirmStaffMapper roster = mock(FirmStaffMapper.class);
+    private long now = 42;
+    private boolean spyAllowed;
     private final FirmChatServiceImpl chat = new FirmChatServiceImpl(firms, mock(FirmStaffService.class),
-            Logger.getAnonymousLogger(), () -> 42L, ignored -> false, main, roster, worker);
+            Logger.getAnonymousLogger(), () -> now, ignored -> spyAllowed, main, roster, worker);
 
     @org.junit.jupiter.api.BeforeEach
     void queues() {
@@ -44,6 +46,54 @@ class FirmChatPrivacyTest implements io.paradaux.hibernia.testsupport.MinecraftT
         when(message.getPlayer()).thenReturn(player);
         when(player.getUUID()).thenReturn(id);
         return message;
+    }
+
+    @Test void revokedSpyPermissionClearsBothScopesUntilExplicitlyReenabled() {
+        spyAllowed = true;
+        assertTrue(chat.toggleFirmSpy(id, 9));
+        assertTrue(chat.isSpyingOn(id, 9));
+        assertFalse(chat.isSpyingOn(id, 10));
+        assertTrue(chat.toggleGlobalSpy(id));
+        assertTrue(chat.isSpyingOn(id, 10));
+        spyAllowed = false;
+        assertFalse(chat.isSpyingOn(id, 9));
+        spyAllowed = true;
+        assertFalse(chat.isAnySpy(id));
+    }
+
+    @Test void archivedFirmsCannotBeSelectedOrMakeTheChoiceAmbiguous() {
+        when(player.getUUID()).thenReturn(id);
+        var active = mock(Firm.class);
+        var archived = mock(Firm.class);
+        when(active.getFirmId()).thenReturn(9);
+        when(archived.getFirmId()).thenReturn(10);
+        when(archived.getArchived()).thenReturn(true);
+        when(firms.listOwnedOrMemberFirms(id)).thenReturn(List.of(active, archived));
+        assertTrue(chat.enterChat(player, 10).isEmpty());
+        assertSame(active, chat.enterChat(player, null).orElseThrow());
+        when(archived.getArchived()).thenReturn(false);
+        assertTrue(chat.enterChat(player, null).isEmpty());
+        assertEquals(9, chat.activeFirm(id).orElseThrow());
+    }
+
+    @Test void expiredSelectionSurvivesTransientFailureButNotConfirmedRemoval() {
+        when(player.getUUID()).thenReturn(id);
+        var firm = mock(Firm.class);
+        when(firm.getFirmId()).thenReturn(9);
+        when(firm.getProprietorUuid()).thenReturn(id.toString());
+        when(firms.listOwnedOrMemberFirms(id)).thenReturn(List.of(firm));
+        when(firms.getFirmById(9)).thenThrow(new IllegalStateException("offline")).thenReturn(firm).thenReturn(null);
+        assertTrue(chat.enterChat(player, 9).isPresent());
+        now += FirmChatServiceImpl.MEMBERSHIP_TTL_MS;
+        assertEquals(9, chat.activeFirm(id).orElseThrow());
+        verify(firms, never()).getFirmById(9);
+        now++;
+        assertTrue(chat.activeFirm(id).isEmpty());
+        assertEquals(9, chat.activeFirm(id).orElseThrow());
+        now += FirmChatServiceImpl.MEMBERSHIP_TTL_MS + 1;
+        assertTrue(chat.activeFirm(id).isEmpty());
+        assertTrue(chat.activeFirm(id).isEmpty());
+        verify(firms, times(3)).getFirmById(9);
     }
 
     @Test void publicChatPassesThroughWithoutMembershipReads() {

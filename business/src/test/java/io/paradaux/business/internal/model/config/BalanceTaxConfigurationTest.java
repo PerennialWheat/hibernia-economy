@@ -6,12 +6,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
-import io.paradaux.business.Business;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
+import io.paradaux.hibernia.framework.configurator.ConfigurationLoader;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
 import java.math.BigDecimal;
 import java.util.Set;
 import java.util.logging.Logger;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,21 +22,24 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class BalanceTaxConfigurationTest {
 
     @Mock
-    Business plugin;
+    HiberniaMod plugin;
 
     @Mock
-    FileConfiguration cfg;
+    ConfigurationLoader loader;
 
     @Mock
-    ConfigurationSection bracketsSec;
+    YamlConfig cfg;
+
+    @Mock
+    YamlConfig bracketsSec;
 
     @BeforeEach
     void setUp() {
-        // The constructor reads via plugin.getLogger() and plugin.getConfig().
+        // The constructor reads via plugin.logger() and loader.config().
         // Logger has no abstract methods we care about here; a real anonymous
         // subclass keeps Mockito off Java 21's reflection-restriction list.
-        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("BalanceTaxConfigurationTest"));
-        lenient().when(plugin.getConfig()).thenReturn(cfg);
+        lenient().when(plugin.logger()).thenReturn(Logger.getLogger("BalanceTaxConfigurationTest"));
+        lenient().when(loader.config()).thenReturn(cfg);
     }
 
     @Test
@@ -45,7 +48,7 @@ class BalanceTaxConfigurationTest {
         when(cfg.getString("tax.balance.government-account", "DCGovernment")).thenReturn(null);
         when(cfg.getConfigurationSection("tax.balance.brackets")).thenReturn(null);
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
 
         assertThat(tax.isEnabled()).isFalse();
         assertThat(tax.getGovernmentAccount()).isEqualTo("DCGovernment");
@@ -65,7 +68,7 @@ class BalanceTaxConfigurationTest {
         when(cfg.getString("tax.balance.government-account", "DCGovernment")).thenReturn("   ");
         when(cfg.getConfigurationSection("tax.balance.brackets")).thenReturn(null);
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
         assertThat(tax.getGovernmentAccount()).isEqualTo("DCGovernment");
     }
 
@@ -75,7 +78,7 @@ class BalanceTaxConfigurationTest {
         when(cfg.getString("tax.balance.government-account", "DCGovernment")).thenReturn("MyTreasury");
         when(cfg.getConfigurationSection("tax.balance.brackets")).thenReturn(null);
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
         assertThat(tax.getGovernmentAccount()).isEqualTo("MyTreasury");
     }
 
@@ -88,7 +91,7 @@ class BalanceTaxConfigurationTest {
         when(bracketsSec.getString(eq("0"), any())).thenReturn("0");
         when(bracketsSec.getString(eq("50000"), any())).thenReturn("0.05");
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
 
         assertThat(tax.isEnabled()).isTrue();
         assertThat(tax.getWeeklyRate(new BigDecimal("0"))).isEqualByComparingTo("0");
@@ -104,7 +107,7 @@ class BalanceTaxConfigurationTest {
         when(cfg.getConfigurationSection("tax.balance.brackets")).thenReturn(bracketsSec);
         when(bracketsSec.getKeys(false)).thenReturn(Set.of("not-a-number"));
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
 
         // Falls back to default brackets when the user-provided map ends up empty.
         assertThat(tax.getWeeklyRate(new BigDecimal("100000"))).isEqualByComparingTo("0.01");
@@ -118,7 +121,7 @@ class BalanceTaxConfigurationTest {
         when(bracketsSec.getKeys(false)).thenReturn(Set.of("0"));
         when(bracketsSec.getString(eq("0"), any())).thenReturn("1.5"); // > 1.0 — invalid
 
-        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration tax = new BalanceTaxConfiguration(loader, plugin);
 
         // 1.5 was skipped, falling back to defaults.
         assertThat(tax.getWeeklyRate(new BigDecimal("100000"))).isEqualByComparingTo("0.01");

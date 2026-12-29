@@ -24,8 +24,9 @@ import net.luckperms.api.node.matcher.NodeMatcherFactory;
 import net.luckperms.api.node.types.InheritanceNode;
 import net.luckperms.api.query.QueryOptions;
 import net.luckperms.api.util.Tristate;
-import org.bukkit.permissions.Permission;
-import org.bukkit.permissions.PermissionDefault;
+import net.luckperms.api.LuckPermsProvider;
+import org.junit.jupiter.api.AfterEach;
+import org.mockito.MockedStatic;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,14 +36,22 @@ class GroupReconciliationTaskTest {
     private final QueryOptions options = mock(QueryOptions.class);
     private final UUID id = UUID.randomUUID();
     private final User user = mock(User.class, RETURNS_DEEP_STUBS);
-    private TreasuryAPI plugin;
+    private MockedStatic<LuckPermsProvider> provider;
+
+    @AfterEach
+    void clearProvider() {
+        provider.close();
+    }
+
     private GroupReconciliationTask task;
 
     @BeforeEach
     void setup() {
-        plugin = mock(TreasuryAPI.class, RETURNS_DEEP_STUBS);
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("lp-test"));
-        task = new GroupReconciliationTask(plugin, mapper, lp);
+        provider = mockStatic(LuckPermsProvider.class);
+        provider.when(LuckPermsProvider::get).thenReturn(lp);
+        var plugin = mock(TreasuryAPI.class);
+        when(plugin.logger()).thenReturn(Logger.getLogger("lp-test"));
+        task = new GroupReconciliationTask(plugin, mapper);
         SyncedGroup group = new SyncedGroup();
         group.setGroupId(1);
         group.setLuckpermsNode("group.staff");
@@ -244,7 +253,6 @@ class GroupReconciliationTaskTest {
     void permissionTableIsNotBuiltForUsersHoldingNothingThatCouldGrantIt() {
         usePermissionRule("treasury.group.administrator");
         when(mapper.listLuckpermsMemberUuids(4)).thenReturn(List.of(id));
-        when(plugin.getServer().getPluginManager().getPermissions()).thenReturn(Set.of());
         Node unrelated = mock(Node.class);
         when(unrelated.getKey()).thenReturn("essentials.home");
         when(user.getNodes()).thenReturn(List.of(unrelated));
@@ -260,7 +268,6 @@ class GroupReconciliationTaskTest {
     @Test
     void holderOfAGrantingWildcardIsResolvedExactly() {
         usePermissionRule("treasury.group.administrator");
-        when(plugin.getServer().getPluginManager().getPermissions()).thenReturn(Set.of());
         Node wildcard = mock(Node.class);
         when(wildcard.getKey()).thenReturn("treasury.*");
         when(user.getNodes()).thenReturn(List.of(wildcard));
@@ -273,18 +280,17 @@ class GroupReconciliationTaskTest {
     }
 
     @Test
-    void ruleGrantedByABukkitDefaultFallsBackToEveryStoredUser() {
+    void commandDefaultsCannotGrantAnExplorerRoleWithoutLuckPermsNodes() {
         usePermissionRule("treasury.view");
-        when(plugin.getServer().getPluginManager().getPermissions())
-                .thenReturn(Set.of(new Permission("treasury.view", PermissionDefault.TRUE)));
-        when(user.getCachedData().getPermissionData(options).checkPermission("treasury.view"))
-                .thenReturn(Tristate.TRUE);
+        when(mapper.listLuckpermsMemberUuids(4)).thenReturn(List.of(id));
+        when(user.getNodes()).thenReturn(List.of());
+        when(user.getInheritedGroups(options)).thenReturn(List.of());
 
         task.run();
 
-        verify(lp.getUserManager()).getUniqueUsers();
-        verify(lp.getUserManager(), never()).searchAll(any());
-        verify(mapper).refreshLuckpermsMember(4, id, "treasury.view");
+        verify(lp.getUserManager(), never()).getUniqueUsers();
+        verify(mapper).removeLuckpermsMember(4, id);
+        verify(mapper, never()).refreshLuckpermsMember(eq(4), any(), anyString());
     }
 
     @Test
@@ -297,7 +303,6 @@ class GroupReconciliationTaskTest {
         second.setLuckpermsNode("treasury.group.moderator");
         when(mapper.listSyncedGroups()).thenReturn(List.of(first, second));
         when(mapper.listAccountGroups()).thenReturn(List.of());
-        when(plugin.getServer().getPluginManager().getPermissions()).thenReturn(Set.of());
         Node unrelated = mock(Node.class);
         when(unrelated.getKey()).thenReturn("essentials.home");
         when(user.getNodes()).thenReturn(List.of(unrelated));

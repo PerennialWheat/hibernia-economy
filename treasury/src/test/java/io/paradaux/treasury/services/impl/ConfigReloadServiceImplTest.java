@@ -10,7 +10,8 @@ import io.paradaux.treasury.internal.model.config.*;
 import io.paradaux.treasury.services.ConfigPublishService;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.bukkit.configuration.file.YamlConfiguration;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -18,6 +19,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 class ConfigReloadServiceImplTest {
     @TempDir
     Path directory;
+
+    private ConfigurationLoader loader() {
+        HiberniaMod mod = mock(HiberniaMod.class);
+        when(mod.logger()).thenReturn(java.util.logging.Logger.getLogger("reload"));
+        when(mod.dataPath("config.yml")).thenReturn(directory.resolve("config.yml"));
+        var loader = new ConfigurationLoader(mod);
+        loader.setConfig(YamlConfig.empty());
+        return spy(loader);
+    }
 
     @Test
     void invalidLastConfigDoesNotPublishEarlierCandidatesOrReloadMessages() throws Exception {
@@ -29,10 +39,10 @@ class ConfigReloadServiceImplTest {
                     default-rate: broken
                 """);
         Treasury plugin = mock(Treasury.class);
-        var previous = new YamlConfiguration();
-        previous.set("salaries.government-account", "Old");
+        var previous = YamlConfig.load(Files.writeString(directory.resolve("old.yml"),
+                "salaries: {government-account: Old}"));
         when(plugin.getConfig()).thenReturn(previous);
-        when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        var loader = loader();
         var salary = new SalaryConfiguration(plugin);
         var balance = new BalanceTaxConfiguration(plugin);
         var income = new SourceIncomeTaxConfiguration(plugin);
@@ -42,9 +52,8 @@ class ConfigReloadServiceImplTest {
         Message message = mock(Message.class);
         ConfigPublishService publisher = mock(ConfigPublishService.class);
         var service = new ConfigReloadServiceImpl(
-                plugin,
                 message,
-                mock(ConfigurationLoader.class),
+                loader,
                 salary,
                 balance,
                 income,
@@ -57,7 +66,7 @@ class ConfigReloadServiceImplTest {
         assertThat(salary.snapshot()).isSameAs(oldSalary);
         assertThat(balance.snapshot()).isSameAs(oldBalance);
         assertThat(income.snapshot()).isSameAs(oldIncome);
-        verify(plugin, never()).reloadConfig();
+        verify(loader, never()).setConfig(any());
         verifyNoInteractions(message, publisher);
     }
 
@@ -65,11 +74,10 @@ class ConfigReloadServiceImplTest {
     void malformedYamlIsRejectedBeforeTouchingLiveConfiguration() throws Exception {
         Files.writeString(directory.resolve("config.yml"), "salaries: [broken");
         Treasury plugin = mock(Treasury.class);
-        when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        var loader = loader();
         var service = new ConfigReloadServiceImpl(
-                plugin,
                 mock(Message.class),
-                mock(ConfigurationLoader.class),
+                loader,
                 mock(SalaryConfiguration.class),
                 mock(BalanceTaxConfiguration.class),
                 mock(SourceIncomeTaxConfiguration.class),
@@ -77,7 +85,7 @@ class ConfigReloadServiceImplTest {
                 mock(ConfigPublishService.class),
                 mock(TaxCycleConfiguration.class));
         assertThatIllegalArgumentException().isThrownBy(service::reloadAll);
-        verify(plugin, never()).reloadConfig();
+        verify(loader, never()).setConfig(any());
         verify(plugin, never()).getConfig();
     }
 
@@ -96,23 +104,12 @@ class ConfigReloadServiceImplTest {
                   level: INFO
                 """);
         Treasury plugin = mock(Treasury.class);
-        var previous = new YamlConfiguration();
-        previous.setDefaults(new YamlConfiguration());
-        when(plugin.getConfig()).thenReturn(previous);
-        when(plugin.getDataFolder()).thenReturn(directory.toFile());
-        doAnswer(invocation -> {
-                    when(plugin.getConfig())
-                            .thenReturn(YamlConfiguration.loadConfiguration(
-                                    directory.resolve("config.yml").toFile()));
-                    return null;
-                })
-                .when(plugin)
-                .reloadConfig();
+        when(plugin.getConfig()).thenReturn(YamlConfig.empty());
+        var loader = loader();
         var salary = new SalaryConfiguration(plugin);
         var balance = new BalanceTaxConfiguration(plugin);
         var income = new SourceIncomeTaxConfiguration(plugin);
         var logging = new LoggingConfiguration();
-        var loader = mock(ConfigurationLoader.class);
         when(loader.getComponents()).thenReturn(java.util.Map.of(LoggingConfiguration.class, logging));
         Message message = mock(Message.class);
         // Publishing the docs copy is fail-open: a failed write must not fail the reload.
@@ -121,7 +118,7 @@ class ConfigReloadServiceImplTest {
                 .when(publisher)
                 .publish();
         var service = new ConfigReloadServiceImpl(
-                plugin, message, loader, salary, balance, income, logging, publisher, new TaxCycleConfiguration());
+                message, loader, salary, balance, income, logging, publisher, new TaxCycleConfiguration());
         try (var levels = mockStatic(io.paradaux.treasury.internal.utils.LoggingConfigurer.class)) {
             service.reloadAll();
             levels.verify(() -> io.paradaux.treasury.internal.utils.LoggingConfigurer.apply("INFO"));
@@ -154,16 +151,15 @@ class ConfigReloadServiceImplTest {
     void invalidCoreSettingIsRefusedAndTheLiveConfigurationIsKept(String yaml, String key) throws Exception {
         Files.writeString(directory.resolve("config.yml"), yaml);
         Treasury plugin = mock(Treasury.class);
-        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
-        when(plugin.getDataFolder()).thenReturn(directory.toFile());
+        when(plugin.getConfig()).thenReturn(YamlConfig.empty());
+        var loader = loader();
         var salary = new SalaryConfiguration(plugin);
         var oldSalary = salary.snapshot();
         Message message = mock(Message.class);
         ConfigPublishService publisher = mock(ConfigPublishService.class);
         var service = new ConfigReloadServiceImpl(
-                plugin,
                 message,
-                mock(ConfigurationLoader.class),
+                loader,
                 salary,
                 new BalanceTaxConfiguration(plugin),
                 new SourceIncomeTaxConfiguration(plugin),
@@ -172,15 +168,14 @@ class ConfigReloadServiceImplTest {
                 new TaxCycleConfiguration());
         assertThatIllegalArgumentException().isThrownBy(service::reloadAll).withMessageContaining(key);
         assertThat(salary.snapshot()).isSameAs(oldSalary);
-        verify(plugin, never()).reloadConfig();
+        verify(loader, never()).setConfig(any());
         verifyNoInteractions(message, publisher);
     }
 
     @Test
-    void everyBadSettingIsNamedInOneRefusal() {
-        var cfg = new YamlConfiguration();
-        cfg.set("economy.starting-balance", "abc");
-        cfg.set("tax.cycles.daily.hour", 24);
+    void everyBadSettingIsNamedInOneRefusal() throws Exception {
+        var cfg = YamlConfig.load(Files.writeString(directory.resolve("bad.yml"),
+                "economy: {starting-balance: abc}\ntax: {cycles: {daily: {hour: 24}}}"));
         assertThat(CoreConfigValidation.problems(cfg))
                 .hasSize(2)
                 .anyMatch(p -> p.startsWith("economy.starting-balance"))
@@ -189,10 +184,10 @@ class ConfigReloadServiceImplTest {
 
     @Test
     void theShippedConfigurationIsValid() throws Exception {
-        var shipped = new YamlConfiguration();
+        var file = directory.resolve("shipped.yml");
         try (var in = getClass().getResourceAsStream("/config.yml")) {
-            shipped.loadFromString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            Files.copy(in, file);
         }
-        assertThat(CoreConfigValidation.problems(shipped)).isEmpty();
+        assertThat(CoreConfigValidation.problems(YamlConfig.load(file))).isEmpty();
     }
 }

@@ -10,6 +10,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.platform.PermissionChecker;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.commands.CommandSourceStack;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.commands.resolvers.PlayerName;
 import io.paradaux.treasury.model.economy.Account;
@@ -21,9 +24,6 @@ import io.paradaux.treasury.services.MembershipService;
 import io.paradaux.treasury.services.PlayerDirectoryService;
 import java.math.BigDecimal;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,7 +33,10 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class FineCommandAuthorizationTest {
+class FineCommandAuthorizationTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
+    @Mock
+    PermissionChecker permissions;
+
     private static final int GOV_ID = 501;
     private static final int FIRM_ID = 502;
     private static final UUID SENDER_ID = UUID.randomUUID();
@@ -59,16 +62,20 @@ class FineCommandAuthorizationTest {
     Message message;
 
     @Mock
-    Player sender;
+    ServerPlayer sender;
 
     @Mock
-    OfflinePlayer target;
+    CommandSourceStack source;
+
+    @Mock
+    ServerPlayer target;
 
     private FineCommand command;
 
     @BeforeEach
     void setUp() {
-        command = new FineCommand(accounts, government, membership, directory, webhook, message);
+        org.mockito.Mockito.lenient().when(sender.createCommandSourceStack()).thenReturn(source);
+        command = new FineCommand(accounts, government, membership, directory, webhook, message, permissions);
     }
 
     @ParameterizedTest(name = "{0}: admin={1}, canSpend={2}, allowed={3}")
@@ -93,15 +100,12 @@ class FineCommandAuthorizationTest {
         } else {
             when(accounts.getGovernmentAccountByName("Police")).thenReturn(account);
         }
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(admin);
-        when(sender.getUniqueId()).thenReturn(SENDER_ID);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(admin);
+        when(sender.getUUID()).thenReturn(SENDER_ID);
         if (!admin) when(membership.canSpend(GOV_ID, SENDER_ID)).thenReturn(canSpend);
         if (allowed) {
             switch (route) {
                 case "issue" -> {
-                    when(target.hasPlayedBefore()).thenReturn(true);
-                    when(target.getUniqueId()).thenReturn(TARGET_ID);
-                    when(target.getName()).thenReturn("Offender");
                     when(government.issueFine(TARGET_ID, GOV_ID, AMOUNT, "speeding", SENDER_ID))
                             .thenReturn(fine);
                 }
@@ -114,12 +118,13 @@ class FineCommandAuthorizationTest {
             }
         }
 
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+        try (MockedStatic<PlayerLookup> lookup = mockStatic(PlayerLookup.class)) {
             if (allowed && route.equals("issue")) {
-                bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Offender")).thenReturn(target);
+                lookup.when(() -> PlayerLookup.resolve("Offender", directory))
+                        .thenReturn(java.util.Optional.of(new PlayerLookup.Known(TARGET_ID, "Offender", target)));
             }
             invoke(route);
-            if (!allowed) bukkit.verifyNoInteractions();
+            if (!allowed) lookup.verifyNoInteractions();
         }
 
         if (allowed) {
@@ -143,9 +148,9 @@ class FineCommandAuthorizationTest {
     @CsvSource({"issue", "firm", "revoke"})
     void globalTransferPermissionDoesNotGrantFineAccess(String route) {
         // Unlike government transfers, fines accept only admin or per-account spend access.
-        when(sender.hasPermission(anyString()))
-                .thenAnswer(invocation -> invocation.getArgument(0).equals("treasury.gov.account.transfer"));
-        when(sender.getUniqueId()).thenReturn(SENDER_ID);
+        when(permissions.has(org.mockito.ArgumentMatchers.eq(source), anyString()))
+                .thenAnswer(invocation -> invocation.getArgument(1).equals("treasury.gov.account.transfer"));
+        when(sender.getUUID()).thenReturn(SENDER_ID);
         Account account = account(GOV_ID, "Police");
         if (route.equals("revoke")) {
             when(government.getFine(9))

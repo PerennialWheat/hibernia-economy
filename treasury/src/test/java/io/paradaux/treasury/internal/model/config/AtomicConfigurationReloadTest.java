@@ -3,34 +3,41 @@ package io.paradaux.treasury.internal.model.config;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
 class AtomicConfigurationReloadTest {
-    private YamlConfiguration config(String account, String rate) {
-        var config = new YamlConfiguration();
-        config.set("salaries.enabled", true);
-        config.set("salaries.government-account", account);
-        config.set("salaries.amount.worker", "12");
-        config.set("tax.balance.enabled", true);
-        config.set("tax.balance.government-account", account);
-        config.set("tax.balance.brackets.0", rate);
-        config.set("tax.source-income-tax.enabled", true);
-        config.set("tax.source-income-tax.government-account", account);
-        config.set("tax.source-income-tax.default-rate", rate);
-        return config;
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path directory;
+
+    private YamlConfig config(String account, String rate, int salary) throws java.io.IOException {
+        return YamlConfig.load(java.nio.file.Files.writeString(directory.resolve("config.yml"), """
+                salaries:
+                  enabled: true
+                  government-account: %1$s
+                  amount: {worker: %3$s}
+                tax:
+                  balance:
+                    enabled: true
+                    government-account: %1$s
+                    brackets: {0: %2$s}
+                  source-income-tax:
+                    enabled: true
+                    government-account: %1$s
+                    default-rate: %2$s
+                """.formatted(account, rate, salary)));
     }
 
     @Test
     void retainedSnapshotsStayConsistentAcrossReload() throws Exception {
         Treasury plugin = mock(Treasury.class);
-        when(plugin.getConfig()).thenReturn(config("Old", "0.1"));
+        when(plugin.getConfig()).thenReturn(config("Old", "0.1", 12));
         var salary = new SalaryConfiguration(plugin);
         var balance = new BalanceTaxConfiguration(plugin);
         var income = new SourceIncomeTaxConfiguration(plugin);
@@ -52,7 +59,7 @@ class AtomicConfigurationReloadTest {
             });
             try {
                 assertThat(captured.await(5, TimeUnit.SECONDS)).isTrue();
-                when(plugin.getConfig()).thenReturn(config("New", "0.2"));
+                when(plugin.getConfig()).thenReturn(config("New", "0.2", 12));
                 salary.reload();
                 balance.reload();
                 income.reload();
@@ -67,17 +74,16 @@ class AtomicConfigurationReloadTest {
     }
 
     @Test
-    void malformedReloadsKeepEveryFieldOfThePreviousSnapshot() {
+    void malformedReloadsKeepEveryFieldOfThePreviousSnapshot() throws Exception {
         Treasury plugin = mock(Treasury.class);
-        when(plugin.getConfig()).thenReturn(config("Old", "0.1"));
+        when(plugin.getConfig()).thenReturn(config("Old", "0.1", 12));
         var salary = new SalaryConfiguration(plugin);
         var balance = new BalanceTaxConfiguration(plugin);
         var income = new SourceIncomeTaxConfiguration(plugin);
         var oldSalary = salary.snapshot();
         var oldBalance = balance.snapshot();
         var oldIncome = income.snapshot();
-        var invalid = config("New", "garbage");
-        invalid.set("salaries.amount.worker", "-1");
+        var invalid = config("New", "garbage", -1);
         when(plugin.getConfig()).thenReturn(invalid);
         assertThatIllegalArgumentException().isThrownBy(salary::reload);
         assertThatIllegalArgumentException().isThrownBy(balance::reload);

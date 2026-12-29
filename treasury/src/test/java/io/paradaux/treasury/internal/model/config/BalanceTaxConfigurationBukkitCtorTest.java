@@ -3,12 +3,11 @@ package io.paradaux.treasury.internal.model.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,10 +29,10 @@ class BalanceTaxConfigurationBukkitCtorTest {
     Treasury plugin;
 
     @Mock
-    FileConfiguration fileConfig;
+    YamlConfig fileConfig;
 
     @Mock
-    ConfigurationSection bracketsSection;
+    YamlConfig bracketsSection;
 
     @BeforeEach
     void wireConfig() {

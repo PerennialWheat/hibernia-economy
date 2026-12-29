@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
 import io.paradaux.treasury.Treasury;
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
@@ -11,8 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -68,7 +67,7 @@ class SalaryConfigurationTest {
     // ---- Bukkit-config parsing path ----
 
     @Test
-    void injectCtor_parsesConfig(@Mock Treasury plugin, @Mock FileConfiguration cfg, @Mock ConfigurationSection sec) {
+    void injectCtor_parsesConfig(@Mock Treasury plugin, @Mock YamlConfig cfg, @Mock YamlConfig sec) {
         when(plugin.getConfig()).thenReturn(cfg);
         when(cfg.getBoolean("salaries.enabled", false)).thenReturn(true);
         when(cfg.getString("salaries.government-account", "DCGovernment")).thenReturn("DCGovernment");
@@ -93,7 +92,7 @@ class SalaryConfigurationTest {
     }
 
     @Test
-    void injectCtor_handlesMissingAmountSection(@Mock Treasury plugin, @Mock FileConfiguration cfg) {
+    void injectCtor_handlesMissingAmountSection(@Mock Treasury plugin, @Mock YamlConfig cfg) {
         when(plugin.getConfig()).thenReturn(cfg);
         lenient().when(cfg.getBoolean("salaries.enabled", false)).thenReturn(false);
         when(cfg.getString("salaries.government-account", "DCGovernment")).thenReturn("");
@@ -107,7 +106,7 @@ class SalaryConfigurationTest {
     }
 
     @Test
-    void reload_refreshesLiveValuesButKeepsTheScheduledInterval(@Mock Treasury plugin, @Mock FileConfiguration cfg) {
+    void reload_refreshesLiveValuesButKeepsTheScheduledInterval(@Mock Treasury plugin, @Mock YamlConfig cfg) {
         // The SalaryTask timer is scheduled once at startup and SalaryService buckets
         // its dedup key by getIntervalSeconds(). If a reload widened the interval while
         // the timer kept firing at the old period, every fire but the first in the new,

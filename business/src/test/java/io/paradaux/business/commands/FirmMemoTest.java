@@ -17,11 +17,11 @@ import io.paradaux.treasury.api.TreasuryApi;
 import io.paradaux.treasury.model.economy.Account;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-class FirmMemoTest {
+class FirmMemoTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmAccountsMapper links = mock(FirmAccountsMapper.class);
 
@@ -40,9 +40,9 @@ class FirmMemoTest {
         firm("Acme", 1, 10);
         firm("Globex", 2, 20);
         when(links.isFirmAccount(1, 42)).thenReturn(true);
-        Player sender = mock(Player.class);
+        ServerPlayer sender = mock(ServerPlayer.class);
         UUID actor = UUID.randomUUID();
-        when(sender.getUniqueId()).thenReturn(actor);
+        when(sender.getUUID()).thenReturn(actor);
         when(firms.isProprietor(1, actor)).thenReturn(true);
         FirmPlayer recipient = new FirmPlayer();
         recipient.setPlayerUuid(UUID.randomUUID().toString());

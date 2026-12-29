@@ -80,15 +80,8 @@ sourceSets {
     test {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
-            "io/paradaux/business/commands/CommandActorTest.java",
             "io/paradaux/business/chat/FirmChatServiceTest.java",
             "io/paradaux/business/chat/FirmChatWithoutCarbonTest.java",
-            "io/paradaux/business/commands/AccountTransferCommandTest.java",
-            "io/paradaux/business/commands/DirectDebitCommandsTest.java",
-            "io/paradaux/business/commands/FinanceCommandGateTest.java",
-            "io/paradaux/business/commands/FirmGateTest.java",
-            "io/paradaux/business/commands/FirmMemoTest.java",
-            "io/paradaux/business/commands/FirmReleaseNameCommandTest.java",
             "io/paradaux/business/commands/MenuCommandsTest.java",
             "io/paradaux/business/dialogs/FirmDashboardTest.java",
             "io/paradaux/business/dialogs/FirmMenuTest.java",
@@ -96,15 +89,7 @@ sourceSets {
             "io/paradaux/business/integration/BusinessPlaceholderExpansionTest.java",
             "io/paradaux/business/integration/BusinessPlaceholderHookTest.java",
             "io/paradaux/business/integration/BusinessWithoutPlaceholderApiTest.java",
-            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationBukkitCtorTest.java",
-            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationTest.java",
-            "io/paradaux/business/internal/model/config/BalanceTaxConfigurationYamlTest.java",
-            "io/paradaux/business/internal/model/config/FirmConfigurationTest.java",
-            "io/paradaux/business/services/impl/FirmNotificationServiceImplTest.java",
-            "io/paradaux/business/services/impl/FirmPlayerServiceImplTest.java",
             "io/paradaux/business/startup/BusinessStartupTest.java",
-            "io/paradaux/business/threading/BusinessMessagesTest.java",
-            "io/paradaux/business/threading/MainThreadAccessTest.java",
         )
     }
 }

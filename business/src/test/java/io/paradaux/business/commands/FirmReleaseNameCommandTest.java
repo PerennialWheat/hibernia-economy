@@ -7,31 +7,30 @@ import io.paradaux.business.internal.model.Firm;
 import io.paradaux.business.services.FirmService;
 import io.paradaux.business.threading.BusinessMessages;
 import io.paradaux.hibernia.framework.commander.annotations.Permission;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.file.YamlConfiguration;
+import io.paradaux.business.platform.BusinessPermissions;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
-class FirmReleaseNameCommandTest {
+class FirmReleaseNameCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Test
     void releaseRequiresDedicatedOpOnlyPermission() throws Exception {
-        var method = FirmCommands.class.getMethod("adminReleaseName", CommandSender.class, int.class);
+        var method = FirmCommands.class.getMethod("adminReleaseName", CommandSourceStack.class, int.class);
         assertThat(method.getAnnotation(Permission.class).value()).isEqualTo("business.admin.releasename");
-        try (var stream = getClass().getResourceAsStream("/plugin.yml");
-                var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-            var plugin = YamlConfiguration.loadConfiguration(reader);
-            assertThat(plugin.getString("permissions.business.admin.releasename.default"))
-                    .isEqualTo("op");
-        }
+        var source = mock(CommandSourceStack.class);
+        when(source.getPlayer()).thenReturn(mock(ServerPlayer.class));
+        assertThat(BusinessPermissions.has(source, "business.admin.releasename")).isFalse();
+        when(source.hasPermission(2)).thenReturn(true);
+        assertThat(BusinessPermissions.has(source, "business.admin.releasename")).isTrue();
+
     }
 
     @Test
     void releaseUsesExactFirmIdAndReportsPreservedName() {
         FirmService firms = mock(FirmService.class);
         BusinessMessages message = mock(BusinessMessages.class);
-        CommandSender sender = mock(CommandSender.class);
+        CommandSourceStack sender = mock(CommandSourceStack.class);
         Firm archived = new Firm();
         archived.setFirmId(42);
         archived.setDisplayName("Acme");

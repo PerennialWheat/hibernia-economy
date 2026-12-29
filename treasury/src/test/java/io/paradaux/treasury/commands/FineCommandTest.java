@@ -11,6 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.platform.PermissionChecker;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.commands.CommandSourceStack;
 import io.paradaux.hibernia.framework.i18n.Message;
 import io.paradaux.treasury.commands.resolvers.PlayerName;
 import io.paradaux.treasury.model.economy.Account;
@@ -24,9 +27,6 @@ import io.paradaux.treasury.services.PlayerDirectoryService;
 import io.paradaux.treasury.services.exceptions.FineDebtorNotAllowedException;
 import java.math.BigDecimal;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +40,10 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class FineCommandTest {
+class FineCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
+    @Mock
+    PermissionChecker permissions;
+
 
     private static final int GOV_ID = 50;
     private static final int FIRM_ACCOUNT_ID = 12;
@@ -65,28 +68,32 @@ class FineCommandTest {
     Message message;
 
     @Mock
-    Player sender;
+    ServerPlayer sender;
+
+    @Mock
+    CommandSourceStack source;
 
     private final UUID senderUuid = UUID.randomUUID();
     private FineCommand command;
-    private MockedStatic<Bukkit> bukkit;
+    private MockedStatic<PlayerLookup> lookup;
 
     @BeforeEach
     void setUp() {
-        command = new FineCommand(accountService, govService, membershipService, playerDirectory, fineWebhook, message);
-        bukkit = mockStatic(Bukkit.class);
+        org.mockito.Mockito.lenient().when(sender.createCommandSourceStack()).thenReturn(source);
+        command = new FineCommand(accountService, govService, membershipService, playerDirectory, fineWebhook, message, permissions);
+        lookup = mockStatic(PlayerLookup.class, org.mockito.Mockito.CALLS_REAL_METHODS);
 
         Account gov = Account.builder().accountId(GOV_ID).displayName("Police").build();
         lenient().when(accountService.getGovernmentAccountByName("Police")).thenReturn(gov);
         lenient().when(accountService.getAccountById(GOV_ID)).thenReturn(gov);
-        lenient().when(sender.hasPermission("treasury.gov.admin")).thenReturn(true);
-        lenient().when(sender.getUniqueId()).thenReturn(senderUuid);
+        lenient().when(permissions.has(source, "treasury.gov.admin")).thenReturn(true);
+        lenient().when(sender.getUUID()).thenReturn(senderUuid);
         lenient().when(accountService.formatAmount(any())).thenReturn("$5.00");
     }
 
     @AfterEach
     void tearDown() {
-        bukkit.close();
+        lookup.close();
     }
 
     private static Account firmAccount() {
@@ -124,7 +131,7 @@ class FineCommandTest {
     }
 
     @Test
-    void fineAccount_notifiesPersonalDebtorBeforeWebhook(@Mock Player online) {
+    void fineAccount_notifiesPersonalDebtorBeforeWebhook(@Mock ServerPlayer online) {
         UUID owner = UUID.randomUUID();
         when(accountService.getAccountById(FIRM_ACCOUNT_ID)).thenReturn(firmAccount());
         GovernmentFine fine = GovernmentFine.builder()
@@ -134,7 +141,7 @@ class FineCommandTest {
                 .build();
         when(govService.issueFine(FIRM_ACCOUNT_ID, GOV_ID, AMOUNT, "breach", senderUuid, true))
                 .thenReturn(fine);
-        bukkit.when(() -> Bukkit.getPlayer(owner)).thenReturn(online);
+        lookup.when(() -> PlayerLookup.online(owner)).thenReturn(online);
 
         command.fineAccount(sender, "Police", FIRM_ACCOUNT_ID, AMOUNT, "breach");
 
@@ -145,7 +152,7 @@ class FineCommandTest {
 
     @Test
     void fineAccount_requiresGovernmentAccess() {
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(false);
 
         command.fineAccount(sender, "Police", FIRM_ACCOUNT_ID, AMOUNT, "breach");
 
@@ -156,7 +163,7 @@ class FineCommandTest {
 
     @Test
     void fineAccount_departmentMemberCannotMintFromSystemAccount() {
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(false);
         when(membershipService.canSpend(GOV_ID, senderUuid)).thenReturn(true);
         Account debtor = firmAccount();
         debtor = debtor.withAccountType(AccountType.SYSTEM);
@@ -173,7 +180,7 @@ class FineCommandTest {
             value = AccountType.class,
             names = {"PERSONAL", "BUSINESS", "GOVERNMENT"})
     void fineAccount_departmentMemberCannotFineAnAccountWithNoBalanceFloor(AccountType type) {
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(false);
         when(membershipService.canSpend(GOV_ID, senderUuid)).thenReturn(true);
         Account debtor =
                 firmAccount().withAccountType(type).withAllowOverdraft(true).withCreditLimit(BigDecimal.valueOf(-1));
@@ -208,7 +215,7 @@ class FineCommandTest {
             value = AccountType.class,
             names = {"PERSONAL", "BUSINESS"})
     void fineAccount_departmentMemberFinesAnOrdinaryAccountWithoutAdminAuthority(AccountType type) {
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(false);
         when(membershipService.canSpend(GOV_ID, senderUuid)).thenReturn(true);
         when(accountService.getAccountById(FIRM_ACCOUNT_ID))
                 .thenReturn(firmAccount().withAccountType(type));
@@ -224,7 +231,7 @@ class FineCommandTest {
 
     @Test
     void fineAccount_limitedGovernmentDebtorNeedsTheAdminPermission() {
-        when(sender.hasPermission("treasury.gov.admin")).thenReturn(false);
+        when(permissions.has(source, "treasury.gov.admin")).thenReturn(false);
         when(membershipService.canSpend(GOV_ID, senderUuid)).thenReturn(true);
         Account debtor = firmAccount().withAccountType(AccountType.GOVERNMENT);
         when(accountService.getAccountById(FIRM_ACCOUNT_ID)).thenReturn(debtor);
@@ -333,12 +340,10 @@ class FineCommandTest {
     // ---- /fine issue ----
 
     @Test
-    void issue_notifiesTheFinedPlayerBeforePostingTheWebhook(@Mock OfflinePlayer target, @Mock Player online) {
+    void issue_notifiesTheFinedPlayerBeforePostingTheWebhook(@Mock ServerPlayer online) {
         UUID targetUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Offender")).thenReturn(target);
-        when(target.hasPlayedBefore()).thenReturn(true);
-        when(target.getUniqueId()).thenReturn(targetUuid);
-        when(target.getName()).thenReturn("Offender");
+        lookup.when(() -> PlayerLookup.resolve("Offender", playerDirectory))
+                .thenReturn(java.util.Optional.of(new PlayerLookup.Known(targetUuid, "Offender", null)));
         GovernmentFine fine = GovernmentFine.builder()
                 .fineId(4)
                 .playerUuid(targetUuid)
@@ -346,7 +351,7 @@ class FineCommandTest {
                 .build();
         when(govService.issueFine(targetUuid, GOV_ID, AMOUNT, "speeding", senderUuid))
                 .thenReturn(fine);
-        bukkit.when(() -> Bukkit.getPlayer(targetUuid)).thenReturn(online);
+        lookup.when(() -> PlayerLookup.online(targetUuid)).thenReturn(online);
 
         command.issue(sender, "Police", new PlayerName("Offender"), AMOUNT, "speeding");
 
@@ -359,7 +364,6 @@ class FineCommandTest {
     @Test
     void issue_findsAPlayerOutsideTheUsercacheThroughTheDirectory() {
         UUID targetUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Offender")).thenReturn(null);
         when(playerDirectory.resolveUuidByName("Offender")).thenReturn(java.util.Optional.of(targetUuid));
         when(playerDirectory.resolveNameByUuid(targetUuid)).thenReturn(java.util.Optional.of("Offender"));
         GovernmentFine fine = GovernmentFine.builder()
@@ -378,7 +382,6 @@ class FineCommandTest {
 
     @Test
     void issue_rejectsAPlayerNeitherTheUsercacheNorTheDirectoryKnows() {
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Ghost")).thenReturn(null);
         when(playerDirectory.resolveUuidByName("Ghost")).thenReturn(java.util.Optional.empty());
 
         command.issue(sender, "Police", new PlayerName("Ghost"), AMOUNT, "speeding");
@@ -388,12 +391,10 @@ class FineCommandTest {
     }
 
     @Test
-    void issue_reportsTheServiceRefusingTheDebtor(@Mock OfflinePlayer target) {
+    void issue_reportsTheServiceRefusingTheDebtor() {
         UUID targetUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayerIfCached("Offender")).thenReturn(target);
-        when(target.hasPlayedBefore()).thenReturn(true);
-        when(target.getUniqueId()).thenReturn(targetUuid);
-        when(target.getName()).thenReturn("Offender");
+        lookup.when(() -> PlayerLookup.resolve("Offender", playerDirectory))
+                .thenReturn(java.util.Optional.of(new PlayerLookup.Known(targetUuid, "Offender", null)));
         when(govService.issueFine(targetUuid, GOV_ID, AMOUNT, "speeding", senderUuid))
                 .thenThrow(new FineDebtorNotAllowedException(FIRM_ACCOUNT_ID));
 
@@ -434,13 +435,12 @@ class FineCommandTest {
                         "amount",
                         "$5.00");
         verify(fineWebhook).sendFineRevoked(fine);
-        bukkit.verify(() -> Bukkit.getPlayer((UUID) null), never());
+        lookup.verify(() -> PlayerLookup.online((UUID) null), never());
     }
 
     @Test
-    void revoke_playerFine_notifiesTheOnlinePlayer(@Mock Player online, @Mock OfflinePlayer offline) {
+    void revoke_playerFine_notifiesTheOnlinePlayer(@Mock ServerPlayer online) {
         UUID playerUuid = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getOfflinePlayer(playerUuid)).thenReturn(offline);
         GovernmentFine fine = GovernmentFine.builder()
                 .fineId(8)
                 .playerUuid(playerUuid)
@@ -450,7 +450,7 @@ class FineCommandTest {
                 .build();
         when(govService.getFine(8)).thenReturn(fine);
         when(govService.revokeFine(8, senderUuid)).thenReturn(fine);
-        bukkit.when(() -> Bukkit.getPlayer(playerUuid)).thenReturn(online);
+        lookup.when(() -> PlayerLookup.online(playerUuid)).thenReturn(online);
 
         command.revoke(sender, 8);
 

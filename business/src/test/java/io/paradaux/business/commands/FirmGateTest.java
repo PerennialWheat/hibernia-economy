@@ -9,16 +9,16 @@ import io.paradaux.business.services.FirmService;
 import io.paradaux.business.services.FirmStaffService;
 import io.paradaux.business.threading.BusinessMessages;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-class FirmGateTest {
+class FirmGateTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmStaffService staff = mock(FirmStaffService.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player player = mock(Player.class);
+    private final ServerPlayer player = mock(ServerPlayer.class);
     private final UUID actor = UUID.randomUUID();
     private final FirmGate gate = new FirmGate(firms, staff, message);
 
@@ -26,7 +26,7 @@ class FirmGateTest {
         Firm firm = new Firm();
         firm.setFirmId(12);
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
         return firm;
     }
 

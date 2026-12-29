@@ -12,17 +12,17 @@ import io.paradaux.business.threading.BusinessMessages;
 import io.paradaux.treasury.api.TreasuryApi;
 import java.math.BigDecimal;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class AccountTransferCommandTest {
+class AccountTransferCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmStaffService staff = mock(FirmStaffService.class);
     private final FirmTransactionService transfers = mock(FirmTransactionService.class);
     private final TreasuryApi treasury = mock(TreasuryApi.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player player = mock(Player.class);
+    private final ServerPlayer player = mock(ServerPlayer.class);
     private final UUID actor = UUID.randomUUID();
     private final FirmName name = new FirmName("Acme");
     private final AccountCommands commands = new AccountCommands(
@@ -34,7 +34,7 @@ class AccountTransferCommandTest {
         firm.setFirmId(12);
         firm.setDisplayName("Acme");
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
     }
 
     @Test

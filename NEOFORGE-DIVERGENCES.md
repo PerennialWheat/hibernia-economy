@@ -131,3 +131,10 @@ Path overlap is not a count of Git conflicts. Compare the two implementations di
    **already committed** reviewed fork SHA before the documentation commit. Keep the table
    layout and use unambiguous Git IDs. The follow-up documentation itself can appear in the
    next diff. Do not advance a baseline solely to clear review output.
+
+### 11L follow-up · Test-driven corrections
+
+- Treasury and Business skip dotted bracket floors during ordinary YAML loading, preserving Paper fallback rates instead of introducing a zero rate for an unresolved path. Use integer floors. Check both BalanceTaxConfigurationYamlTest suites after config merges.
+- Business MainThreadAccess cancels a still-queued read when its caller times out or is interrupted. Already running reads can finish. Preserve the server thread's interrupt state.
+- TasklieDeploymentListener checks the same three Hibernia mod versions as startup. Elements has its own release cycle. Keep reporting opt-in.
+- TreasuryAPI reconciliation uses the NeoForge scheduler. ReconciliationSchedulingTest covers its 200-tick initial delay and bounded interval. Paper's startup timing differs. No government credential rule changed.

@@ -161,6 +161,8 @@ public class BalanceTaxConfiguration {
         YamlConfig sec = cfg.getConfigurationSection("tax.balance.brackets");
         if (sec != null) {
             for (String key : sec.getKeys(false)) {
+                // A decimal floor is a dotted path in Paper. Never turn an unresolved rate into zero.
+                if (key.contains(".")) continue;
                 raw.put(key, sec.getString(key, "0"));
             }
         }

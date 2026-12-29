@@ -120,29 +120,14 @@ sourceSets {
     test {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
-            "io/paradaux/treasury/events/FirstPlayerJoinEventTest.java",
-            "io/paradaux/treasury/tasks/SalaryTaskTest.java",
             "io/paradaux/treasury/adapters/VaultEconomyAdapterTest.java",
             "io/paradaux/treasury/dialogs/WrappedDialogTest.java",
-            "io/paradaux/treasury/commands/FineCommandAuthorizationTest.java",
-            "io/paradaux/treasury/commands/FineCommandTest.java",
-            "io/paradaux/treasury/commands/GovCommandTest.java",
-            "io/paradaux/treasury/commands/PayCommandTest.java",
-            "io/paradaux/treasury/deployment/TasklieDeploymentListenerTest.java",
             "io/paradaux/treasury/flags/FeatureFlagProviderTest.java",
             "io/paradaux/treasury/integration/TreasuryPlaceholderExpansionTest.java",
             "io/paradaux/treasury/integration/TreasuryPlaceholderHookTest.java",
             "io/paradaux/treasury/integration/TreasuryWithoutPlaceholderApiTest.java",
-            "io/paradaux/treasury/internal/model/config/AtomicConfigurationReloadTest.java",
-            "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationBukkitCtorTest.java",
-            "io/paradaux/treasury/internal/model/config/BalanceTaxConfigurationYamlTest.java",
-            "io/paradaux/treasury/internal/model/config/SalaryConfigurationTest.java",
-            "io/paradaux/treasury/internal/model/config/SourceIncomeTaxConfigurationBukkitCtorTest.java",
-            "io/paradaux/treasury/services/impl/ConfigReloadServiceImplTest.java",
-            "io/paradaux/treasury/services/impl/SalaryServiceImplTest.java",
             "io/paradaux/treasury/startup/TreasuryStartupFailureTest.java",
             "io/paradaux/treasury/startup/TreasuryStartupTest.java",
-            "io/paradaux/treasury/tasks/AccountResolutionAuditTaskTest.java",
         )
     }
 }

@@ -4,13 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.PlayerList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import io.paradaux.business.internal.model.FirmPlayer;
 import io.paradaux.business.mappers.FirmPlayerMapper;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,24 +25,28 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class FirmPlayerServiceImplTest {
+class FirmPlayerServiceImplTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     FirmPlayerMapper mapper;
 
     private FirmPlayerServiceImpl svc;
-    private MockedStatic<Bukkit> bukkit;
+    @Mock
+    MockedStatic<ServerLifecycleHooks> hooks;
 
     @BeforeEach
     void setUp() {
-        svc = new FirmPlayerServiceImpl(mapper, new io.paradaux.business.threading.MainThreadAccess(null));
-        bukkit = Mockito.mockStatic(Bukkit.class);
-        bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        var scheduler = Mockito.mock(HiberniaScheduler.class);
+        Mockito.lenient().when(scheduler.isMainThread()).thenReturn(true);
+        svc = new FirmPlayerServiceImpl(mapper, new io.paradaux.business.threading.MainThreadAccess(scheduler));
     }
 
-    @AfterEach
-    void tearDown() {
-        bukkit.close();
+    private void online(UUID id, ServerPlayer player) {
+        var server = Mockito.mock(MinecraftServer.class);
+        var list = Mockito.mock(PlayerList.class);
+        hooks.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+        when(server.getPlayerList()).thenReturn(list);
+        when(list.getPlayer(id)).thenReturn(player);
     }
 
     @Test
@@ -121,17 +127,17 @@ class FirmPlayerServiceImplTest {
     }
 
     @Test
-    void isOnlineByUuid_truthyWhenBukkitReturnsPlayer() {
+    void isOnlineByUuid_truthyWhenServerReturnsPlayer() {
         UUID id = UUID.randomUUID();
-        Player p = Mockito.mock(Player.class);
-        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(p);
+        ServerPlayer p = Mockito.mock(ServerPlayer.class);
+        online(id, p);
         assertThat(svc.isOnline(id)).isTrue();
     }
 
     @Test
-    void isOnlineByUuid_falseWhenBukkitReturnsNull() {
+    void isOnlineByUuid_falseWhenServerReturnsNull() {
         UUID id = UUID.randomUUID();
-        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(null);
+        online(id, null);
         assertThat(svc.isOnline(id)).isFalse();
     }
 
@@ -140,17 +146,17 @@ class FirmPlayerServiceImplTest {
         UUID id = UUID.randomUUID();
         FirmPlayer fp = new FirmPlayer();
         fp.setPlayerUuid(id.toString());
-        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(Mockito.mock(Player.class));
+        online(id, Mockito.mock(ServerPlayer.class));
         assertThat(svc.isOnline(fp)).isTrue();
     }
 
     @Test
-    void getPlayer_delegatesToBukkit() {
+    void getPlayer_delegatesToServer() {
         UUID id = UUID.randomUUID();
         FirmPlayer fp = new FirmPlayer();
         fp.setPlayerUuid(id.toString());
-        Player p = Mockito.mock(Player.class);
-        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(p);
+        ServerPlayer p = Mockito.mock(ServerPlayer.class);
+        online(id, p);
         assertThat(svc.getPlayer(fp)).isSameAs(p);
     }
 }

@@ -196,6 +196,27 @@ The live categories describe the harness work required. Legacy ChestShop cases r
 REST market tests still need equivalent Elements data. Recheck the scanner if source sets or naming
 conventions change. It recognizes literal Java exclusions and conventional JUnit annotations.
 
+### Remaining Paper fixtures after 11L
+
+The exclusion ceilings are 8 Treasury, 10 Business and 2 TreasuryAPI files. Keep each
+upstream fixture in place. CI requires at least one executed case per active annotated
+Java test class in these three modules. Run `python -B ops/paper-inventory.py --filter CLASS` with
+the upstream class name to locate individual source paths. When restoring a fixture,
+remove its Gradle exclusion and inventory entry, lower its module ceiling and verify
+the JUnit XML includes executed cases.
+
+| Retained fixtures (omit Test suffix) | Native evidence and limits |
+| --- | --- |
+| Treasury VaultEconomyAdapter | ElementsAccountRouting checks redirects, collisions and seeding. Paper Vault uses a different provider contract and numeric representation. |
+| Treasury and Business WrappedDialog | Books and commands replace Paper dialogs. Check navigation and layout in a graphical client. |
+| Treasury FeatureFlagProvider | FeatureFlagRuntime covers shared flag state. Bukkit service registration and teardown have no direct equivalent. |
+| Both modules’ PlaceholderExpansion, PlaceholderHook and WithoutPlaceholderApi | TreasuryPlaceholders and BusinessPlaceholders cover native formatting. PlaceholderAPI metadata and plugin discovery are Paper-specific. |
+| TreasuryStartup, TreasuryStartupFailure and BusinessStartup | Server smoke tests cover boot. ReleaseCohort and SchemaMigrator cover individual guards. Failure cleanup across the full mod lifecycle still needs fault injection. |
+| Business FirmChatService and FirmChatWithoutCarbon | FirmChatPrivacy exercises NeoForge cancellation, membership expiry, selection and spy revocation. CarbonChat event routing differs. Verify recipient delivery on a live server. |
+| Business MenuCommands, FirmDashboard and FirmMenu | FirmMenuAdapter checks native navigation gates. Usher callbacks differ. Graphical interaction coverage is partial. |
+| TreasuryAPI TreasuryAPIModuleSoftDepend | Disposable server startup exercises mod loading. It cannot reproduce isolated Bukkit plugin class loaders. |
+| TreasuryAPI MembershipCandidates | NeoForgeMembershipCandidates covers inherited grants. Bukkit permission defaults and child propagation differ from LuckPerms. |
+
 ### Disposable NeoForge startup
 
 Use a clean pinned checkout, Java 21, Python 3.11+ and a local Docker daemon with Linux containers.

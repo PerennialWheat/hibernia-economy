@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -24,13 +25,16 @@ public final class TasklieDeploymentListener {
     private final String version;
     private final TasklieDeployment deployment;
     private final HiberniaScheduler scheduler;
+    private final Function<String, String> installedVersion;
     private final AtomicBoolean finished = new AtomicBoolean();
     private final AtomicBoolean sending = new AtomicBoolean();
     private volatile boolean started;
     private int attempts;
 
-    private TasklieDeploymentListener(
-            Logger logger, String version, TasklieDeployment deployment, HiberniaScheduler scheduler) {
+    TasklieDeploymentListener(
+            Logger logger, String version, TasklieDeployment deployment, HiberniaScheduler scheduler,
+            Function<String, String> installedVersion) {
+        this.installedVersion = installedVersion;
         this.logger = logger;
         this.version = version;
         this.deployment = deployment;
@@ -53,7 +57,8 @@ public final class TasklieDeploymentListener {
                     config.getString("tasklie.app", "democracycraft-plugins"),
                     version,
                     Instant.now());
-            var listener = new TasklieDeploymentListener(mod.logger(), version, deployment, scheduler);
+            var listener = new TasklieDeploymentListener(
+                    mod.logger(), version, deployment, scheduler, TasklieDeploymentListener::installedVersion);
             NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> listener.onServerStarted());
         } catch (IllegalArgumentException failure) {
             // Never print configuration values, tokens, request/response bodies or exception details.
@@ -62,7 +67,7 @@ public final class TasklieDeploymentListener {
         }
     }
 
-    private void onServerStarted() {
+    void onServerStarted() {
         if (started) return;
         started = true;
         scheduler.runTimer(1L, 1200L, this::tick);
@@ -71,7 +76,7 @@ public final class TasklieDeploymentListener {
     private void tick() {
         if (finished.get()) return;
         try {
-            ReleaseCohort.verify(version, name -> installedVersion(name));
+            ReleaseCohort.verifyNeoForge(version, installedVersion);
         } catch (IllegalStateException incomplete) {
             finished.set(true);
             logger.warning("Tasklie deployment not reported: economy plugins are disabled or versions differ.");
@@ -98,15 +103,7 @@ public final class TasklieDeploymentListener {
         });
     }
 
-    private static String installedVersion(String name) {
-        String modId = switch (name) {
-            case "Treasury" -> "treasury";
-            case "Business" -> "business";
-            case "TreasuryAPI" -> "treasuryapi";
-            // ChestShop is replaced on NeoForge by Elements: Economy.
-            case "ChestShop" -> "elements_economy";
-            default -> name.toLowerCase(java.util.Locale.ROOT);
-        };
+    private static String installedVersion(String modId) {
         try {
             ModList list = ModList.get();
             if (list == null) return null;

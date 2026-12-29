@@ -23,48 +23,24 @@ HEADLESS = "ops/integration/headless/players.mjs"
 # Class names omit the Test suffix. Explicitly review new Gradle exclusions.
 GROUPS = {
     "treasury": [
-        ("First login and seed idempotency", "FirstPlayerJoinEvent", "ElementsAccountRouting"),
-        ("Permission groups, scheduling and salary payouts", "SalaryTask SalaryConfiguration SalaryServiceImpl", ""),
         ("Elements redirects, collisions and authorization", "VaultEconomyAdapter", "ElementsAccountRouting"),
         ("Book navigation and visibility", "WrappedDialog", "WrappedBook WrappedCommand"),
-        ("Player and console command outcomes", "GovCommand", "TreasuryCommandGateTable"),
-        ("Department spend and rejection paths", "FineCommandAuthorization FineCommand", "FineAccess"),
-        ("Transfer receipts, funds and self-payment", "PayCommand", "PayTargetResolver"),
-        ("Deployment lifecycle event", "TasklieDeploymentListener", "TasklieDeployment"),
-        ("Provider lifetime and stale flags", "FeatureFlagProvider", "common/src/test/java/io/paradaux/common/flags/FeatureFlagRuntimeTest.java"),
+        ("Provider lifetime and stale flags",
+         "FeatureFlagProvider", "common/src/test/java/io/paradaux/common/flags/FeatureFlagRuntimeTest.java"),
         ("Native placeholders and missing-provider fallback",
          "TreasuryPlaceholderExpansion TreasuryPlaceholderHook TreasuryWithoutPlaceholderApi", "TreasuryPlaceholders"),
-        ("Atomic config swap and failure rollback", "AtomicConfigurationReload ConfigReloadServiceImpl", ""),
-        ("NeoForge tax YAML parsing", "BalanceTaxConfigurationBukkitCtor BalanceTaxConfigurationYaml",
-         "BalanceTaxConfiguration"),
-        ("Income tax YAML parsing", "SourceIncomeTaxConfigurationBukkitCtor", "SourceIncomeTaxConfiguration"),
         ("Lifecycle startup and failure cleanup", "TreasuryStartup TreasuryStartupFailure", "SchemaMigrator"),
-        ("Scheduled resolution audit", "AccountResolutionAuditTask", "AuditServiceImpl"),
     ],
     "business": [
-        ("Sender identity and permission boundaries", "CommandActor FinanceCommandGate FirmGate", "BusinessCommandGateTable"),
-        ("Firm reads, memo visibility and release", "FirmMemo FirmReleaseNameCommand", ""),
         ("Native firm chat privacy and revocation", "FirmChatService FirmChatWithoutCarbon", "FirmChatPrivacy"),
-        ("Command receipts, role checks and ledger", "AccountTransferCommand",
-         "FirmTransactionServiceImpl"),
-        ("Mandate commands and settlement", "DirectDebitCommands", "DirectDebitServiceImpl"),
         ("Command and inventory menu navigation", "MenuCommands FirmDashboard FirmMenu", "FirmMenuAdapter"),
         ("Wrapped display and visibility", "WrappedDialog", "WrappedCommands"),
         ("Native placeholders and missing-provider fallback",
          "BusinessPlaceholderExpansion BusinessPlaceholderHook BusinessWithoutPlaceholderApi", "BusinessPlaceholders"),
-        ("NeoForge config and tax brackets",
-         "BalanceTaxConfigurationBukkitCtor BalanceTaxConfiguration BalanceTaxConfigurationYaml FirmConfiguration",
-         "FirmBalanceTaxServiceImpl"),
-        ("Offline delivery and online handoff", "FirmNotificationServiceImpl", ""),
-        ("Player lookup and firm lifecycle", "FirmPlayerServiceImpl", "FirmMembershipRecovery"),
         ("Startup and failed dependency cleanup", "BusinessStartup", ""),
-        ("Server thread and message delivery", "BusinessMessages MainThreadAccess", "BusinessMessageKeyAudit"),
     ],
     "treasury-api-plugin": [
         ("Optional dependency startup", "TreasuryAPIModuleSoftDepend", ""),
-        ("Operator and player defaults", "TreasuryApiPermissionDefaults", ""),
-        ("Scheduling, cancellation and convergence", "GroupReconciliationTask ReconciliationScheduling",
-         "DerivedGroupReconciliation ReconciliationDiff"),
         ("LuckPerms candidates and implicit grants", "MembershipCandidates", "NeoForgeMembershipCandidates"),
     ],
 }
@@ -114,7 +90,7 @@ def inventory(root):
         base = root / module
         src = base / "src/test/java"
         exclusions = REPORT["exclusions"](base)
-        ceiling = {"treasury": 23, "business": 25, "treasury-api-plugin": 5}.get(module, 0)
+        ceiling = {"treasury": 8, "business": 10, "treasury-api-plugin": 2}.get(module, 0)
         if len(exclusions) > ceiling:
             problems.append(f"{module} exceeds its reviewed ceiling of {ceiling} excluded tests")
         plans = {}

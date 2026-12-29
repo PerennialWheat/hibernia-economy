@@ -65,10 +65,7 @@ sourceSets {
         // Preserve Paper fixtures upstream. New tests compile by default.
         java.exclude(
             "io/paradaux/treasuryapi/guice/TreasuryAPIModuleSoftDependTest.java",
-            "io/paradaux/treasuryapi/startup/TreasuryApiPermissionDefaultsTest.java",
-            "io/paradaux/treasuryapi/tasks/GroupReconciliationTaskTest.java",
             "io/paradaux/treasuryapi/tasks/MembershipCandidatesTest.java",
-            "io/paradaux/treasuryapi/tasks/ReconciliationSchedulingTest.java",
         )
     }
 }

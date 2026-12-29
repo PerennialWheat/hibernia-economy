@@ -3,13 +3,13 @@ package io.paradaux.business.internal.model.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 
-import io.paradaux.business.Business;
+import io.paradaux.hibernia.framework.configurator.YamlConfig;
+import io.paradaux.hibernia.framework.configurator.ConfigurationLoader;
+import io.paradaux.hibernia.framework.platform.HiberniaMod;
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.logging.Logger;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,7 +20,7 @@ import org.mockito.quality.Strictness;
 
 /**
  * Exercises the {@code @Inject Business plugin} constructor of
- * {@link BalanceTaxConfiguration} — the path that reads from {@code plugin.getConfig()}
+ * {@link BalanceTaxConfiguration} — the path that reads from {@code loader.config()}
  * and delegates bracket parsing to the shared {@code BalanceTaxBrackets} (ADT-186,
  * also closes the business-side gap noted in ADT-98).
  */
@@ -29,18 +29,21 @@ import org.mockito.quality.Strictness;
 class BalanceTaxConfigurationBukkitCtorTest {
 
     @Mock
-    Business plugin;
+    HiberniaMod plugin;
 
     @Mock
-    FileConfiguration fileConfig;
+    ConfigurationLoader loader;
 
     @Mock
-    ConfigurationSection bracketsSection;
+    YamlConfig fileConfig;
+
+    @Mock
+    YamlConfig bracketsSection;
 
     @BeforeEach
     void wireConfig() {
-        lenient().when(plugin.getConfig()).thenReturn(fileConfig);
-        lenient().when(plugin.getLogger()).thenReturn(Logger.getLogger("BalanceTaxConfigurationBukkitCtorTest"));
+        lenient().when(loader.config()).thenReturn(fileConfig);
+        lenient().when(plugin.logger()).thenReturn(Logger.getLogger("BalanceTaxConfigurationBukkitCtorTest"));
     }
 
     @Test
@@ -50,7 +53,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
                 .thenReturn("MyGov");
         when(fileConfig.getConfigurationSection("tax.balance.brackets")).thenReturn(null); // → defaults
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
 
         assertThat(cfg.isEnabled()).isTrue();
         assertThat(cfg.getGovernmentAccount()).isEqualTo("MyGov");
@@ -65,7 +68,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
                 .thenReturn("   ");
         when(fileConfig.getConfigurationSection("tax.balance.brackets")).thenReturn(null);
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
         assertThat(cfg.getGovernmentAccount()).isEqualTo("DCGovernment");
     }
 
@@ -85,7 +88,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
         when(bracketsSection.getString("50000", "0")).thenReturn("0.005");
         when(bracketsSection.getString("250000", "0")).thenReturn("0.02");
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
 
         assertThat(cfg.getWeeklyRate(BigDecimal.ZERO)).isEqualByComparingTo("0");
         assertThat(cfg.getWeeklyRate(new BigDecimal("100000"))).isEqualByComparingTo("0.005");
@@ -105,7 +108,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
         when(bracketsSection.getString("0", "0")).thenReturn("0");
         when(bracketsSection.getString("100", "0")).thenReturn("1.5");
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
         // Only the 0 bracket survived; rate is 0
         assertThat(cfg.getWeeklyRate(new BigDecimal("100"))).isEqualByComparingTo("0");
     }
@@ -122,7 +125,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
         when(bracketsSection.getString("0", "0")).thenReturn("0");
         when(bracketsSection.getString("not-a-number", "0")).thenReturn("0.05");
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
         assertThat(cfg.getWeeklyRate(BigDecimal.ZERO)).isEqualByComparingTo("0");
     }
 
@@ -133,7 +136,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
                 .thenReturn("Gov1");
         when(fileConfig.getConfigurationSection("tax.balance.brackets")).thenReturn(null);
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
         assertThat(cfg.getGovernmentAccount()).isEqualTo("Gov1");
 
         // Config changed under us; reload() must pick up the new value.
@@ -154,7 +157,7 @@ class BalanceTaxConfigurationBukkitCtorTest {
         when(bracketsSection.getKeys(false)).thenReturn(keys);
         when(bracketsSection.getString("bad", "0")).thenReturn("0.05");
 
-        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(plugin);
+        BalanceTaxConfiguration cfg = new BalanceTaxConfiguration(loader, plugin);
         // Defaults applied: 100k → 1 %
         assertThat(cfg.getWeeklyRate(new BigDecimal("100000"))).isEqualByComparingTo("0.01");
     }

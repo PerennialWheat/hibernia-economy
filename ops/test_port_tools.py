@@ -80,6 +80,16 @@ class PortTests(unittest.TestCase):
             '<testcase classname="org.Skipped"><skipped/></testcase></testsuite>')
         self.assertEqual(inventory(self.repo), (2, 1, 0, 1, ["org.Absent", "org.Skipped"]))
 
+    def test_ci_rejects_missing_suite_even_if_other_suites_ran(self):
+        from unittest.mock import patch
+        report = runpy.run_path(str(OPS / "ci-test-report.py"))
+        main = report["main"]
+        for module in ("treasury", "business", "treasury-api-plugin"):
+            with self.subTest(module=module), patch.dict(main.__globals__, {
+                "MODULES": (module,), "inventory": lambda _: (12, 0, 0, 0, ["org.Absent"])
+            }), patch("builtins.print"), self.assertRaisesRegex(SystemExit, "org.Absent"):
+                main()
+
     def test_paper_plans_reference_real_sources_and_classify_new_exclusions(self):
         from unittest.mock import patch
 

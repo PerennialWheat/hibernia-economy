@@ -31,8 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,11 +39,11 @@ import org.junit.jupiter.api.Test;
  * acting player: the proprietor-only rules in those services key on it (ADT-293). Service refusals
  * reach the caller and no roster or role line is sent first.
  */
-class CommandActorTest {
+class CommandActorTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final UUID actor = UUID.randomUUID();
     private final UUID target = UUID.randomUUID();
-    private final Player sender = mock(Player.class);
-    private final OfflinePlayer targetPlayer = mock(OfflinePlayer.class);
+    private final ServerPlayer sender = mock(ServerPlayer.class);
+    private final FirmPlayer targetPlayer = new FirmPlayer(target.toString(), "Target", "target", null, null);
     private final BusinessMessages message = mock(BusinessMessages.class);
     private final FirmRoleService roles = mock(FirmRoleService.class);
     private final FirmRequestService requests = mock(FirmRequestService.class);
@@ -59,14 +58,12 @@ class CommandActorTest {
     private final RoleCommands roleCommands =
             new RoleCommands(roles, message, mock(FirmConfiguration.class), firms, flags);
     private final RequestCommands requestCommands =
-            new RequestCommands(requests, staff, firms, notifications, message, mainThread);
+            new RequestCommands(requests, staff, firms, notifications, message, mainThread, players);
     private final StaffCommands staffCommands = new StaffCommands(players, staff, firms, notifications, message, flags);
 
     CommandActorTest() {
-        when(sender.getUniqueId()).thenReturn(actor);
-        when(sender.getName()).thenReturn("Sender");
-        when(targetPlayer.getUniqueId()).thenReturn(target);
-        when(targetPlayer.getName()).thenReturn("Target");
+        when(sender.getUUID()).thenReturn(actor);
+        when(sender.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(actor, "Sender"));
         when(mainThread.read(any())).thenAnswer(inv -> ((Supplier<?>) inv.getArgument(0)).get());
     }
 

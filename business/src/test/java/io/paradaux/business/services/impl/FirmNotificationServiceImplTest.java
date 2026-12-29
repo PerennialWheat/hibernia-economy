@@ -13,7 +13,7 @@ import io.paradaux.business.services.FirmStaffService;
 import io.paradaux.business.threading.BusinessMessages;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -21,7 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class FirmNotificationServiceImplTest {
+class FirmNotificationServiceImplTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     FirmStaffService staff;
@@ -33,22 +33,22 @@ class FirmNotificationServiceImplTest {
         return new FirmNotificationServiceImpl(staff, message);
     }
 
-    private static Player player(UUID id) {
-        Player p = org.mockito.Mockito.mock(Player.class);
-        lenient().when(p.getUniqueId()).thenReturn(id);
+    private static ServerPlayer player(UUID id) {
+        ServerPlayer p = org.mockito.Mockito.mock(ServerPlayer.class);
+        lenient().when(p.getUUID()).thenReturn(id);
         return p;
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void notifyFirm_sendsToAllOnlineMembers() {
-        Player a = player(UUID.randomUUID());
-        Player b = player(UUID.randomUUID());
+        ServerPlayer a = player(UUID.randomUUID());
+        ServerPlayer b = player(UUID.randomUUID());
         when(staff.getOnlineEmployees(1)).thenReturn(List.of(a, b));
 
         svc().notifyFirm(1, "business.notify.transfer.incoming", "amount", "$5");
 
-        ArgumentCaptor<List<Player>> recipients = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<ServerPlayer>> recipients = ArgumentCaptor.forClass(List.class);
         verify(message).send(recipients.capture(), eq("business.notify.transfer.incoming"), eq("amount"), eq("$5"));
         assertThat(recipients.getValue()).containsExactlyInAnyOrder(a, b);
     }
@@ -57,13 +57,13 @@ class FirmNotificationServiceImplTest {
     @SuppressWarnings("unchecked")
     void notifyFirmExcept_filtersOutTheActor() {
         UUID actor = UUID.randomUUID();
-        Player actorPlayer = player(actor);
-        Player other = player(UUID.randomUUID());
+        ServerPlayer actorPlayer = player(actor);
+        ServerPlayer other = player(UUID.randomUUID());
         when(staff.getOnlineEmployees(1)).thenReturn(List.of(actorPlayer, other));
 
         svc().notifyFirmExcept(1, actor, "business.notify.transfer.incoming");
 
-        ArgumentCaptor<List<Player>> recipients = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<ServerPlayer>> recipients = ArgumentCaptor.forClass(List.class);
         verify(message).send(recipients.capture(), eq("business.notify.transfer.incoming"));
         assertThat(recipients.getValue()).containsExactly(other);
     }
@@ -78,7 +78,7 @@ class FirmNotificationServiceImplTest {
     @Test
     void allRecipientsExcluded_doesNotSend() {
         UUID actor = UUID.randomUUID();
-        Player actorPlayer = player(actor);
+        ServerPlayer actorPlayer = player(actor);
         when(staff.getOnlineEmployees(1)).thenReturn(List.of(actorPlayer));
         svc().notifyFirmExcept(1, actor, "business.notify.transfer.incoming");
         verify(message, never()).send(any(List.class), any(), any());
@@ -97,15 +97,15 @@ class FirmNotificationServiceImplTest {
     void notifyFirmWithPermission_sendsOnlyToMembersHoldingIt() {
         UUID allowedId = UUID.randomUUID();
         UUID deniedId = UUID.randomUUID();
-        Player allowed = player(allowedId);
-        Player denied = player(deniedId);
+        ServerPlayer allowed = player(allowedId);
+        ServerPlayer denied = player(deniedId);
         when(staff.getOnlineEmployees(1)).thenReturn(List.of(allowed, denied));
         when(staff.hasPermission(1, allowedId, RolePermission.SALES_READ)).thenReturn(true);
         when(staff.hasPermission(1, deniedId, RolePermission.SALES_READ)).thenReturn(false);
 
         svc().notifyFirm(1, RolePermission.SALES_READ, "business.sales.notify.single.sold", "qty", 1);
 
-        ArgumentCaptor<List<Player>> recipients = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<ServerPlayer>> recipients = ArgumentCaptor.forClass(List.class);
         verify(message).send(recipients.capture(), eq("business.sales.notify.single.sold"), eq("qty"), eq(1));
         assertThat(recipients.getValue()).containsExactly(allowed);
     }
@@ -113,7 +113,7 @@ class FirmNotificationServiceImplTest {
     @Test
     void notifyFirmWithPermission_noOneHoldsIt_doesNotSend() {
         UUID id = UUID.randomUUID();
-        Player only = player(id);
+        ServerPlayer only = player(id);
         when(staff.getOnlineEmployees(1)).thenReturn(List.of(only));
         when(staff.hasPermission(1, id, RolePermission.FINANCE_READ)).thenReturn(false);
 

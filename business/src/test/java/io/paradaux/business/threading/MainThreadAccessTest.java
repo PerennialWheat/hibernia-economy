@@ -4,60 +4,57 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import io.paradaux.business.Business;
+import io.paradaux.hibernia.framework.platform.HiberniaScheduler;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.PlayerList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import io.paradaux.business.mappers.FirmPlayerMapper;
 import io.paradaux.business.services.impl.FirmPlayerServiceImpl;
 import java.util.UUID;
 import java.util.concurrent.*;
-import org.bukkit.Bukkit;
-import org.bukkit.entity.Player;
-import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.Test;
 
-class MainThreadAccessTest {
+class MainThreadAccessTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
+    private final HiberniaScheduler scheduler = mock(HiberniaScheduler.class);
+    private final BlockingQueue<Runnable> queue = new ArrayBlockingQueue<>(1);
+    private final MainThreadAccess access = new MainThreadAccess(scheduler);
+
+    @org.junit.jupiter.api.BeforeEach
+    void queueReads() {
+        doAnswer(call -> queue.add(call.getArgument(0))).when(scheduler).runSync(any());
+    }
+
+    private PlayerList server(org.mockito.MockedStatic<ServerLifecycleHooks> hooks) {
+        var server = mock(MinecraftServer.class);
+        var players = mock(PlayerList.class);
+        hooks.when(ServerLifecycleHooks::getCurrentServer).thenReturn(server);
+        when(server.getPlayerList()).thenReturn(players);
+        return players;
+    }
+
     @Test
     void workerLookupRunsOnServerThreadAndReturnsOnlineState() throws Exception {
-        Business plugin = mock(Business.class);
-        BukkitScheduler scheduler = mock(BukkitScheduler.class);
-        var queue = new ArrayBlockingQueue<FutureTask<?>>(1);
-        when(scheduler.callSyncMethod(eq(plugin), any())).thenAnswer(call -> {
-            FutureTask<Object> task = new FutureTask<>(call.getArgument(1));
-            queue.add(task);
-            return task;
-        });
         UUID uuid = UUID.randomUUID();
-        Player player = mock(Player.class);
-        var service = new FirmPlayerServiceImpl(mock(FirmPlayerMapper.class), new MainThreadAccess(plugin));
-        try (var bukkit = mockStatic(Bukkit.class);
+        ServerPlayer player = mock(ServerPlayer.class);
+        var service = new FirmPlayerServiceImpl(mock(FirmPlayerMapper.class), access);
+        try (var hooks = mockStatic(ServerLifecycleHooks.class);
                 var worker = Executors.newSingleThreadExecutor()) {
-            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
-            bukkit.when(() -> Bukkit.getPlayer(uuid)).thenReturn(player);
-            Future<Boolean> result = worker.submit(() -> {
-                try (var offThread = mockStatic(Bukkit.class)) {
-                    offThread.when(Bukkit::getScheduler).thenReturn(scheduler);
-                    offThread.when(() -> Bukkit.getPlayer(uuid)).thenThrow(new AssertionError("Off-thread lookup"));
-                    return service.isOnline(uuid);
-                }
-            });
+            var players = server(hooks);
+            when(players.getPlayer(uuid)).thenReturn(player);
+            var result = worker.submit(() -> service.isOnline(uuid));
+
             var scheduled = queue.poll(2, TimeUnit.SECONDS);
             assertThat(scheduled).isNotNull();
             assertThat(result.isDone()).isFalse();
             scheduled.run();
             assertThat(result.get(2, TimeUnit.SECONDS)).isTrue();
-            bukkit.verify(() -> Bukkit.getPlayer(uuid));
+            verify(players).getPlayer(uuid);
         }
     }
 
     @Test
     void rosterQueriesStayOnWorkerWhileOnlineFilteringIncludesProprietorOnServer() throws Exception {
-        Business plugin = mock(Business.class);
-        BukkitScheduler scheduler = mock(BukkitScheduler.class);
-        var queue = new ArrayBlockingQueue<FutureTask<?>>(1);
-        when(scheduler.callSyncMethod(eq(plugin), any())).thenAnswer(call -> {
-            FutureTask<Object> task = new FutureTask<>(call.getArgument(1));
-            queue.add(task);
-            return task;
-        });
         var firms = mock(io.paradaux.business.services.FirmService.class);
         var roles = mock(io.paradaux.business.mappers.FirmRoleMapper.class);
         var staff = mock(io.paradaux.business.mappers.FirmStaffMapper.class);
@@ -75,70 +72,53 @@ class MainThreadAccessTest {
             return new java.util.ArrayList<>(java.util.List.of(employee));
         });
         var service = new io.paradaux.business.services.impl.FirmStaffServiceImpl(
-                firms, roles, staff, null, () -> null, new MainThreadAccess(plugin));
-        Player ownerPlayer = mock(Player.class);
-        try (var bukkit = mockStatic(Bukkit.class);
+                firms, roles, staff, null, () -> null, access);
+        ServerPlayer ownerPlayer = mock(ServerPlayer.class);
+        try (var hooks = mockStatic(ServerLifecycleHooks.class);
                 var worker = Executors.newSingleThreadExecutor()) {
-            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
-            bukkit.when(() -> Bukkit.getPlayer(owner)).thenReturn(ownerPlayer);
-            var result = worker.submit(() -> {
-                try (var offThread = mockStatic(Bukkit.class)) {
-                    offThread.when(Bukkit::getScheduler).thenReturn(scheduler);
-                    offThread
-                            .when(() -> Bukkit.getPlayer(any(UUID.class)))
-                            .thenThrow(new AssertionError("Off-thread roster lookup"));
-                    return service.getOnlineEmployees(7);
-                }
-            });
+            var players = server(hooks);
+            when(players.getPlayer(owner)).thenReturn(ownerPlayer);
+            var result = worker.submit(() -> service.getOnlineEmployees(7));
+
             var scheduled = queue.poll(2, TimeUnit.SECONDS);
             assertThat(scheduled).isNotNull();
             scheduled.run();
             assertThat(result.get(2, TimeUnit.SECONDS)).containsExactly(ownerPlayer);
-            bukkit.verify(() -> Bukkit.getPlayer(owner));
-            bukkit.verify(() -> Bukkit.getPlayer(offline));
+            verify(players).getPlayer(owner);
+            verify(players).getPlayer(offline);
         }
     }
 
     @Test
     void serverThreadReadsInlineWithoutScheduling() {
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
-            assertThat(new MainThreadAccess(null).read(() -> "value")).isEqualTo("value");
-            bukkit.verify(Bukkit::getScheduler, never());
-        }
+        when(scheduler.isMainThread()).thenReturn(true);
+        assertThat(access.read(() -> "value")).isEqualTo("value");
+        verify(scheduler, never()).runSync(any());
     }
 
     @Test
-    void interruptedWaitRestoresInterruptAndCancelsRead() throws Exception {
-        Business plugin = mock(Business.class);
-        BukkitScheduler scheduler = mock(BukkitScheduler.class);
-        Future<Object> future = mock(Future.class);
-        when(scheduler.callSyncMethod(eq(plugin), any())).thenReturn(future);
-        when(future.get(5, TimeUnit.SECONDS)).thenThrow(new InterruptedException());
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
-            assertThatThrownBy(() -> new MainThreadAccess(plugin).read(() -> "unused"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasCauseInstanceOf(InterruptedException.class);
+    void interruptedWaitRestoresInterruptAndCancelsRead() {
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> access.read(() -> fail("late read")))
+                    .isInstanceOf(IllegalStateException.class).hasCauseInstanceOf(InterruptedException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
-            verify(future).cancel(false);
         } finally {
             Thread.interrupted();
         }
+        verifyAbandonedRead();
     }
 
     @Test
-    void stalledServerCancelsReadInsteadOfLeavingWorkerBlocked() throws Exception {
-        Business plugin = mock(Business.class);
-        BukkitScheduler scheduler = mock(BukkitScheduler.class);
-        Future<Object> future = mock(Future.class);
-        when(scheduler.callSyncMethod(eq(plugin), any())).thenReturn(future);
-        when(future.get(5, TimeUnit.SECONDS)).thenThrow(new TimeoutException());
-        try (var bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
-            assertThatThrownBy(() -> new MainThreadAccess(plugin).read(() -> "unused"))
-                    .hasCauseInstanceOf(TimeoutException.class);
-            verify(future).cancel(false);
-        }
+    void stalledServerCancelsReadInsteadOfLeavingWorkerBlocked() {
+        assertThatThrownBy(() -> access.read(() -> fail("late read")))
+                .isInstanceOf(IllegalStateException.class).hasCauseInstanceOf(TimeoutException.class);
+        verifyAbandonedRead();
+    }
+
+    private void verifyAbandonedRead() {
+        var task = queue.remove();
+        task.run();
+        assertThat(((Future<?>) task).isCancelled()).isTrue();
     }
 }
