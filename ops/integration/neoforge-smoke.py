@@ -277,6 +277,31 @@ def verify_console(text, first):
             raise RuntimeError("Unexpected server error: " + line[:300])
 
 
+def check_receipt_guard(sql):
+    """Same total tax, wrong amounts on two trades. The third trade is valid."""
+    query = (ROOT / "ops/check-shop-receipts.sql").read_text(encoding="utf8")
+    rows = sql("""
+        WITH chestshop_sale AS (
+            SELECT n sale_id, n txn_id, 10 total_price, n tax_amount,
+                   UNHEX(LPAD(HEX(n),32,'0')) elements_trade_id
+            FROM (SELECT 1 n UNION ALL SELECT 2 UNION ALL SELECT 3) cases_
+        ), ledger_txns AS (
+            SELECT txn_id, 'ChestShop' plugin_system, NULL tax_kind,
+                   UNHEX(SHA2(CONCAT('chestshop:settle:', LOWER(bin_to_uuid(elements_trade_id))),256)) client_dedup_key
+            FROM chestshop_sale
+            UNION ALL
+            SELECT txn_id+10, 'ChestShop', 'sales',
+                   UNHEX(SHA2(CONCAT('chestshop:tax:', LOWER(bin_to_uuid(elements_trade_id))),256))
+            FROM chestshop_sale
+        ), ledger_postings AS (
+            SELECT txn_id, 7 account_id, 10 amount FROM chestshop_sale
+            UNION ALL SELECT 11,7,-2 UNION ALL SELECT 12,7,-1 UNION ALL SELECT 13,7,-3
+        )
+    """ + query)
+    if sorted(rows.splitlines()) != [f"issue\tshop settlement evidence\t{i}" for i in (1, 2)]:
+        raise RuntimeError(f"Shop audit failed to isolate swapped taxes: {rows}")
+
+
 def check_market(sql):
     ada, bo, _ = [player["uuid"] for player in identities()]
     # Use the persisted position, owner and ledger reference, not an assumed account ID.
@@ -295,6 +320,9 @@ def check_market(sql):
     """)
     if sale != f"{ada}\t{bo}\tBUY\tDIAMOND\t1\t10.00\t0.00\t15\t1\tChestShop\t33\t201\t34":
         raise RuntimeError(f"Unexpected Elements sale or ledger link: {sale}")
+    issues = sql((ROOT / "ops/check-shop-receipts.sql").read_text(encoding="utf8"))
+    if issues:
+        raise RuntimeError(f"Invalid shop settlement evidence: {issues}")
     title = sql("""
         SELECT r.worldGuardRegionId, LOWER(p.playerUuid), a.display_name, f.price IS NULL,
                h.eventType, h.price, h.buyerPartyId=f.titleHolderPartyId, h.authorityPartyId=f.authorityPartyId
@@ -586,6 +614,7 @@ def boot(root, sql, first, player_port, container, db_port, password):
                 wait(f"{name} left the game", 15)
             postings = check_payments(sql)
             check_firms_and_keys(sql)
+            check_receipt_guard(sql)
             check_market(sql)
             check_lease(sql)
         if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):

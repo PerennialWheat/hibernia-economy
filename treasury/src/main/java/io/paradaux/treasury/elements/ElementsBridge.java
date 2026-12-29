@@ -55,6 +55,7 @@ public final class ElementsBridge {
     private final ElementsSaleHandler saleHandler;
     private final ElementsShopSync sync;
     private final MarketWriter writer;
+    private final javax.sql.DataSource dataSource;
     private final ShopQueryMapper shopQueryMapper;
     private final FindPresentation findPresentation;
 
@@ -63,7 +64,9 @@ public final class ElementsBridge {
                           MarketApi market, ShopQueryMapper shopQueryMapper,
                           ChestShopMarketMapper marketMapper, ShopPayments payments,
                           ElementsConfiguration config, EconomyConfiguration economyConfig,
-                          ServerShopAccounts serverShopAccounts, FindPresentation findPresentation) {
+                          ServerShopAccounts serverShopAccounts, FindPresentation findPresentation,
+                          javax.sql.DataSource dataSource) {
+        this.dataSource = dataSource;
         this.api = api;
         this.config = config;
         this.groups = groups;
@@ -148,6 +151,19 @@ public final class ElementsBridge {
 
     public void close() {
         writer.close();
+    }
+
+    public void marketStatus(net.minecraft.server.level.ServerPlayer player) {
+        if (!player.hasPermissions(4)) {
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Operator level 4 required."));
+            return;
+        }
+        var pool = dataSource instanceof com.zaxxer.hikari.HikariDataSource hikari
+                ? hikari.getHikariPoolMXBean() : null;
+        String connections = pool == null ? "unavailable" : pool.getActiveConnections() + " active, "
+                + pool.getIdleConnections() + " idle, " + pool.getThreadsAwaitingConnection() + " waiting";
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                writer.status() + "\nTreasury database: " + connections));
     }
 
     public void reviewDelivery(net.minecraft.server.level.ServerPlayer player, String page, String trade, String expected) {

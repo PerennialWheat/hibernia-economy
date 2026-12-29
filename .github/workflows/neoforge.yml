@@ -116,6 +116,7 @@ jobs:
         working-directory: hibernia-economy
         run: |
           mkdir -p build/reports
+          python3 -B ops/check-permissions.py --base "$(git merge-base HEAD origin/main)" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -B ops/paper-inventory.py --base "$(git merge-base HEAD origin/main)" \
             --json build/reports/paper-inventory.json | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash

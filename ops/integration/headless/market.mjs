@@ -118,6 +118,7 @@ export async function market(a, b, c, fresh) {
   // Fixed chat markers synchronize the console fixture with the two clients.
   if (fresh) {
     await a.command('SMOKE_SELECTION', /SMOKE_SELECT_READY/);
+    await a.command('/shop deliveries status', /Market payments \d+\/128, previews \d+\/128/);
     await a.command('//pos1 40,200,40', /First position set to/);
     await a.command('//pos2 45,206,45', /Second position set to/);
     await a.command('/realty create freehold testplot --authority gov:GovSecurity --titleholder SmokeAda --price 100',

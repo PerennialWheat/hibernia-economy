@@ -40,6 +40,12 @@ public final class ChestShopServerAccountCommand implements CommandHandler {
     }
 
     @Permission("treasury.admin.deliveries")
+    @Route("deliveries status")
+    public void marketStatus(@Sender ServerPlayer player) {
+        bridge.marketStatus(player);
+    }
+
+    @Permission("treasury.admin.deliveries")
     @Route("deliveries")
     public void deliveries(@Sender ServerPlayer player) {
         bridge.reviewDelivery(player, "1", null, null);

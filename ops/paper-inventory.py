@@ -81,6 +81,16 @@ def live_plan(path, body):
     return "server fixture", "Inspect inherited setup, permissions and database assertions", []
 
 
+def test_methods(body):
+    """Line references for manual review. Method names alone cannot prove parity."""
+    marks = list(ANNOTATION.finditer(body))
+    for i, mark in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(body)
+        method = re.search(r"\bvoid\s+(\w+)\s*\(", body[mark.end():end])
+        yield {"line": body.count("\n", 0, mark.start()) + 1,
+               "method": method[1] if method else None}
+
+
 def inventory(root):
     rows, problems = [], []
     for module in REPORT["MODULES"]:
@@ -129,7 +139,9 @@ def inventory(root):
                     links.append(active[key])
             if name in ("BusinessStartup", "TreasuryStartup"):
                 links.append(SMOKE)
-            rows.append(record(path, body, "excluded unit", task, links))
+            row = record(path, body, "excluded unit", task, links)
+            row["cases"] = list(test_methods(body))
+            rows.append(row)
         problems.extend(f"Retire stale plan: {module}/{name}" for name in sorted(plans))
 
     support = root / "test-support/src/main/java/io/paradaux/hibernia/testsupport"
@@ -189,10 +201,13 @@ def main():
         for row in rows:
             if args.filter.lower() in json.dumps(row).lower():
                 print(row["path"], "-", row["next_check"], *row["related"])
+                for case in row.get("cases", []):
+                    print(f"  L{case['line']} {case['method'] or '(inspect annotation)'}")
     print("### Paper test inventory\n")
     print("These are source files. Related tests do not establish behavioral parity.\n")
     for kind, count in sorted(Counter(r["category"] for r in rows).items()):
         print(f"- {kind} · {count}")
+    print(f"- Retained unit test annotations · {sum(len(r.get('cases', [])) for r in rows)}")
     for problem in problems:
         print("    " + problem)
     if problems:

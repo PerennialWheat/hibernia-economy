@@ -25,7 +25,11 @@ and a MariaDB client with read access. Use a client option file for credentials.
 python ops/audit-elements.py /backup/elements_economy -- mariadb --defaults-extra-file=/private/audit.cnf treasury
 ```
 
-Run against matching snapshots. The script exits nonzero for review or input errors.
+Run against matching snapshots with the V73 Elements trade ID column present.
+For linked trades the audit derives the payment and tax keys from each trade UUID
+and checks the payment ID, seller credit and seller tax debit. Equal totals can hide
+two incorrect charges. Older rows without UUIDs retain aggregate checks only.
+The script exits nonzero for review or input errors.
 It checks posting pairs and totals, materialized balances, sale amounts and links, aggregate
 shop tax, and Treasury credit auction receipts against the shared system account, active
 bids and collection boxes. Review any absent collections. Missing files can also indicate

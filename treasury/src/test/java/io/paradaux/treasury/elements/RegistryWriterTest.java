@@ -187,11 +187,13 @@ class RegistryWriterTest {
                 return Thread.currentThread().getName();
             }).toCompletableFuture();
             assertThat(previewRead.await(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(writer.status()).contains("payments 128/128", "previews 1/128", "admission refusals 1000");
             writer.submit(() -> { drained.countDown(); return true; }, (ignored, error) -> {});
             release.countDown();
             assertThat(drained.await(5, TimeUnit.SECONDS)).isTrue();
             writer.dispatch();
             assertThat(accepted).allSatisfy(f -> assertThat(f).isCompletedWithValue(1));
+            assertThat(writer.status()).contains("payments 0/128");
             for (int i = 0; i < 100 && !preview.isDone(); i++) {
                 Thread.sleep(5);
                 writer.dispatch();

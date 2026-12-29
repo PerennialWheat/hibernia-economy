@@ -165,11 +165,13 @@ class ServerSmokeTest(unittest.TestCase):
         sale = f"{ada}\t{bo}\tBUY\tDIAMOND\t1\t10.00\t0.00\t15\t1\tChestShop\t33\t201\t34"
         title = f"testplot\t{bo}\tGovSecurity\t1\tBUY\t100\t1\t1"
 
-        def verify(registry=shop, receipt=sale, deed=title):
-            replies = iter([registry, receipt, deed])
+        def verify(registry=shop, receipt=sale, deed=title, evidence=""):
+            replies = iter([registry, receipt, evidence, deed])
             SMOKE["check_market"](lambda _: next(replies))
 
         verify()
+        with self.assertRaisesRegex(RuntimeError, "settlement evidence"):
+            verify(evidence="issue\tshop settlement evidence\t1")
         for bad in (shop.replace("20\t", "16\t"), shop.replace(ada, bo), ""):
             with self.assertRaises(RuntimeError):
                 verify(registry=bad)

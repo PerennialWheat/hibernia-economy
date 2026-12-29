@@ -43,6 +43,7 @@ final class MarketWriter implements AutoCloseable {
     static final int REQUEST_LIMIT = 128;
     private final Semaphore interactiveSlots = new Semaphore(REQUEST_LIMIT);
     private final Semaphore previewSlots = new Semaphore(REQUEST_LIMIT);
+    private final java.util.concurrent.atomic.LongAdder rejected = new java.util.concurrent.atomic.LongAdder();
     private final ExecutorService previews = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("Treasury-preview").daemon().factory());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
@@ -307,6 +308,7 @@ final class MarketWriter implements AutoCloseable {
     private synchronized <T> CompletionStage<T> bounded(ExecutorService executor, Semaphore slots,
                                                         java.util.function.Consumer<Request<T>> start) {
         if (closing() || (slots != null && !slots.tryAcquire())) {
+            if (slots != null) rejected.increment();
             return CompletableFuture.failedFuture(new RejectedExecutionException("Market busy"));
         }
         var request = new Request<T>(slots);
@@ -342,7 +344,15 @@ final class MarketWriter implements AutoCloseable {
         while ((next = notifications.poll()) != null) MarketApiImpl.dispatchSaleEvent(next);
     }
 
-    private long retrySales, retryStock;
+    private volatile long retrySales, retryStock;
+
+    // Safe even while the database worker is blocked. Include results awaiting game-thread dispatch.
+    String status() {
+        return "Market payments " + (REQUEST_LIMIT - interactiveSlots.availablePermits()) + "/" + REQUEST_LIMIT
+                + ", previews " + (REQUEST_LIMIT - previewSlots.availablePermits()) + "/" + REQUEST_LIMIT
+                + ", admission refusals " + rejected.sum() + ", pending stock updates " + pending.size()
+                + ", stock retry " + (retryStock != 0) + ", sale retry " + (retrySales != 0);
+    }
 
     void flush() {
         if (ready(retryStock)) {

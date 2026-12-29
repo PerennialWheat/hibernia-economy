@@ -70,7 +70,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 - [x] Restore six Business suites covering firm services, API snapshots, info, deposits, sales bounds and aliases plus Treasury transaction commands. The seven suites executed 156 cases locally. Keep the Paper baseline and reject new exclusions above the reviewed per-module ceilings.
 - [x] Verify the Realty mod descriptor and release gate against missing, optional or client-only region dependencies. Install both WorldEdit and WorldGuard.
-- [ ] 20 JVM files remain excluded (8 Treasury, 10 Business, 2 TreasuryAPI). See `ops/paper-inventory.py` for each remaining assertion and related coverage. A linked scenario does not establish full parity.
+- [ ] 20 JVM files remain excluded (8 Treasury, 10 Business, 2 TreasuryAPI). See the 12A review and `ops/paper-inventory.py` for 138 annotated test methods and related coverage. A linked scenario does not establish full parity.
 
 ## 11I · Minecraft, REST and Explorer
 
@@ -132,6 +132,16 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Extend mutation testing to Treasury and Business, add boundary cases and retain all three reports in full CI.
 - [x] Flag overrides that remain unchanged after upstream edits and save the path report with CI results. Review the report manually before retiring an override.
 
+## 12A and 12B · Permissions and operations
+
+- [x] Compare 219 permission defaults and 338 annotated command aliases/routes against economy 776febfb and Realty 40f85cf1. Gate drift in CI. Check a same-file permission swap in the tool tests.
+- [x] Exercise both MCP players on a disposable world. Check Realty teleport grants and denials, Business spy permissions, government root and child permissions, TreasuryAPI issuance gating and the level-four delivery gate. No keys issued.
+- [x] Inventory the 20 excluded suites by method and line. See [remaining Paper cases](NEOFORGE.md#remaining-paper-fixtures-after-11l) for native tests and outstanding platform-specific behavior.
+- [x] Verify reciprocal payments of $1.23 and $0.01, eight balanced postings including starting balances, and balances of $9,998.78 and $10,001.22 after restart. Detect swapped tax amounts in a separate SQL fixture.
+- [x] Inspect market pressure without queueing work. Test saturation, independent previews, refusals and dispatch.
+- [x] Batch WorldGuard membership saves and commit tracking once per changed plot. Test failed revocation and failed commit. Verify two additions, two removals, a mixed change, unchanged reruns and persisted membership after restart.
+- [x] Reject an insert on the disposable tracking table during a membership swap. WorldGuard saved the removal and withheld the replacement. After removing the fault, the first sync granted only client2 and the next changed nothing. The changed count reflects completed plots, so inspect reported errors even when it is zero.
+
 ## Monitoring and compatibility
 
 - [ ] If a teardown lock timeout recurs, capture the failing statement and lock owner. Keep teardown separate from party creation.
@@ -141,7 +151,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Disable inherited automatic Paper CI and publishing in fork settings. Keep upstream workflows intact. Verify six mod jars from the pinned checkouts in NeoForge CI.
 - [ ] Monitor startup and forced chunk restoration on the intended modpack. One 100-tick window reached p99 84.3 ms. Investigate if stalls recur in normal play. Keep the recovery sweep for direct console inventory replacement.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
-- [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still record member additions and removals synchronously. Measure many-region bursts on the target database before moving those writes off-thread. Preserve WorldGuard ordering.
+- [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still commit synchronously between saved revocations and grants. Measure many-region bursts before considering asynchronous writes. Preserve the ordering and recheck stale ownership before granting.
 - [ ] Monitor repeated Realty search counts and cold shop sorting on production-sized data. Validate public reverse proxy limits with real traffic before tuning.
 
 ## Completed verification

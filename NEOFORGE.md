@@ -212,7 +212,9 @@ The JVM table reports actual execution, including the Realty modules. A related 
 only part of a scenario. Check its assertions before retiring an exclusion. For example, membership
 candidate tests retain inherited grants, while Bukkit defaults have different semantics.
 
-After an upstream merge inspect `next_check` and `related`, then compare individual permission,
+After an upstream merge inspect `next_check`, `related` and the excluded tests' `cases` (method
+and annotation line). Use `python -B ops/paper-inventory.py --filter VaultEconomyAdapter`
+to locate a fixture or search by method name. Compare individual permission,
 state and failure assertions. Update `GROUPS` in the inventory script when an explicit Gradle test
 exclusion is added or removed. CI rejects unmapped exclusions, stale mappings and missing references.
 The live categories describe the harness work required. Legacy ChestShop cases remain out of scope.
@@ -230,13 +232,13 @@ the JUnit XML includes executed cases.
 
 | Retained fixtures (omit Test suffix) | Native evidence and limits |
 | --- | --- |
-| Treasury VaultEconomyAdapter | ElementsAccountRouting checks redirects, collisions and seeding. Paper Vault uses a different provider contract and numeric representation. |
+| Treasury VaultEconomyAdapter | ElementsAccountRouting checks redirects, collisions and seeding. RegistryWriter checks late outcomes and shutdown. Check caller attribution, post-commit balance read failure and tax failure separately when changing providers. Paper Vault's response and bank APIs differ. |
 | Treasury and Business WrappedDialog | Books and commands replace Paper dialogs. Check navigation and layout in a graphical client. |
 | Treasury FeatureFlagProvider | FeatureFlagRuntime covers shared flag state. Bukkit service registration and teardown have no direct equivalent. |
-| Both modules’ PlaceholderExpansion, PlaceholderHook and WithoutPlaceholderApi | TreasuryPlaceholders and BusinessPlaceholders cover native formatting. PlaceholderAPI metadata and plugin discovery are Paper-specific. |
+| Both modules’ PlaceholderExpansion, PlaceholderHook and WithoutPlaceholderApi | TreasuryPlaceholders covers native formatting. BusinessPlaceholders covers cold and stale reads, executor rejection, load failure, cache bounds and archival. PlaceholderAPI metadata, duplicate registration and cleanup are Paper-specific. |
 | TreasuryStartup, TreasuryStartupFailure and BusinessStartup | Server smoke tests cover boot. ReleaseCohort and SchemaMigrator cover individual guards. Failure cleanup across the full mod lifecycle still needs fault injection. |
 | Business FirmChatService and FirmChatWithoutCarbon | FirmChatPrivacy exercises NeoForge cancellation, membership expiry, selection and spy revocation. CarbonChat event routing differs. The three-player smoke checks outsider denial, private delivery and dismissal. Use graphical clients for dashboard and spy checks. |
-| Business MenuCommands, FirmDashboard and FirmMenu | FirmMenuAdapter checks native navigation gates. Usher callbacks differ. Graphical interaction coverage is partial. |
+| Business MenuCommands, FirmDashboard and FirmMenu | FirmMenuAdapter checks selection, archived firms and permission changes during async reads. Usher callbacks differ. Keep manual checks for malformed input, repeated submissions and changed permissions between opening a menu and confirming. |
 | TreasuryAPI TreasuryAPIModuleSoftDepend | Disposable server startup exercises mod loading. It cannot reproduce isolated Bukkit plugin class loaders. |
 | TreasuryAPI MembershipCandidates | NeoForgeMembershipCandidates covers inherited grants. Bukkit permission defaults and child propagation differ from LuckPerms. |
 
@@ -395,7 +397,14 @@ Add `--docs` to check simple relative Markdown links in working files, including
 guides. This skips anchors, website routes and external links. Run the Explorer docs tests
 for navigation and visibility.
 
-The source checks compare committed HEAD with its upstream merge base. They flag missing
+For permission changes run `python -B ops/check-permissions.py --base "$(git merge-base HEAD origin/main)"`.
+CI checks the working sources against the merged descriptors, including the original
+`ChestShop.find` grant and Realty's checked-in Paper descriptor. It distinguishes public,
+operator and explicit-only defaults. It checks adjacent literal command and route annotations
+with their permissions in Treasury, Business and TreasuryAPI. Dynamic checks, argument
+permissions, GUI callbacks and Realty's Brigadier tree still need behavioral tests.
+
+The source checks in `port-check.py` compare committed HEAD with its upstream merge base. They flag missing
 literal command, route and permission annotations by Java file in Treasury, Business and
 TreasuryAPI, and edits to just one of two matching Elements Java paths. They cannot prove
 registration, permission binding, Brigadier behavior or version equivalence. A missing
@@ -645,6 +654,14 @@ These player commands require operator level 4 and `treasury.admin.deliveries`
 (default OP). Use `/shop deliveries` or `/shop deliveries list <page>` to see
 up to five IDs per page. Only files loaded on startup can be resolved. A new
 interruption in the current session requires a clean restart before review.
+
+Use `/shop deliveries status` during an incident. It reads in-memory counters without
+waiting for a worker or checking out a database connection. Payment and preview counts
+include queued work, running work and results awaiting dispatch. Admission refusals
+accumulate since startup. Pending stock counts distinct coalesced updates. Retry flags
+indicate a scheduled retry. The pool line shows active and idle Treasury connections
+and threads waiting to borrow one. Compare multiple samples and check the server log
+before drawing conclusions about a stuck payment.
 
 1. Back up the world, shop storage, database and journal. Keep affected shops
    closed during reconciliation. Inspect with `/shop deliveries inspect <uuid>`.

@@ -41,8 +41,7 @@ SELECT 'escrow',t.txn_id,HEX(t.client_dedup_key),p.amount FROM ledger_txns t
  JOIN ledger_postings p USING(txn_id) JOIN accounts a USING(account_id)
  WHERE t.plugin_system='Elements' AND (a.system_plugin_key='ChestShop System' OR HEX(a.owner_uuid_bin)='C5B0FFFFFFFFFFFEFFFFFFFFFFFFFFFE') AND a.account_type='SYSTEM'
  AND t.message LIKE 'Elements %AUCTION%';
-ROLLBACK;
-"""
+""" + Path(__file__).with_name('check-shop-receipts.sql').read_text(encoding='utf8') + "\nROLLBACK;\n"
 
 
 def check(root, rows):

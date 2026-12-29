@@ -10,6 +10,21 @@ import unittest
 
 OPS = Path(__file__).resolve().parent
 CHECK = runpy.run_path(str(OPS / "port-check.py"))
+PERMISSIONS = runpy.run_path(str(OPS / "check-permissions.py"))
+
+
+class PermissionTests(unittest.TestCase):
+    def test_swapped_permission_keeps_same_literals_but_changes_route(self):
+        scan = PERMISSIONS["bindings"]
+        before = '@Permission("admin")\n@Route("edit")\npublic void edit() {}\n@Route("list")\n'
+        after = '@Route("edit")\npublic void edit() {}\n@Permission("admin")\n@Route("list")\n'
+        self.assertEqual(sum((scan(before) - scan(after)).values()), 2)
+
+    def test_operator_and_explicit_only_are_distinct(self):
+        compare = PERMISSIONS["compare"]
+        baseline = {"manage": "op", "issue": "false", "view": "true"}
+        self.assertEqual(list(compare(baseline, {"view"}, {"issue"})), [])
+        self.assertEqual(len(list(compare(baseline, {"view", "manage"}, set()))), 2)
 
 
 class PortTests(unittest.TestCase):
@@ -99,6 +114,10 @@ class PortTests(unittest.TestCase):
         paper = runpy.run_path(str(OPS / "paper-inventory.py"))
         root = OPS.parent
         rows, problems = paper["inventory"](root)
+        for row in rows:
+            if row["category"] == "excluded unit":
+                self.assertEqual(row["test_annotations"], len(row["cases"]))
+                self.assertTrue(all(case["line"] > 0 and case["method"] for case in row["cases"]), row["path"])
         self.assertEqual([], problems)
         self.assertEqual(len(rows), len({row["path"] for row in rows}))
         by_path = {Path(row["path"]).name: row for row in rows}
