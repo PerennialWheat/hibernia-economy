@@ -145,8 +145,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 ## Passive automation audit
 
 - [x] Run 512 synchronized hoppers with both MCP clients, plain barrels, one and eight offers per shop, then repeat with signs off after restart. Verify physical totals, registry drain and ledger counts. See [measurements](NEOFORGE-READINESS.md#passive-automation).
-- [ ] High priority for registry accuracy. Give continuously dirty tokens fair service in MarketWriter. Test sustained churn, replacement during SQL, retry and deactivation. Check the oldest pending age and per-token progress while automation runs.
-- [ ] Profile a class-level controller lookup cache and staggered sign refresh separately. Preserve multiblock resolution, shop protection, availability and display timing. Repeat the same load before adopting either change.
+### 12C ? Shop synchronization and passive automation
+
+- [x] Reconcile Vault upstream 716e75e with the two-sided price API and restore defensive item access. Keep existing version declarations.
+- [x] Test FIFO stock coalescing, failed writes, deactivation, in-flight replacements and continuing progress across 1,024 tokens. Bound catch-up bursts and yield to queued sales.
+- [x] Share the notification budget across inventory changes and chunk loads. Stagger displays and indexed vault restocks. Cache controller method discovery and skip unnecessary sign-only quotes.
+- [x] Verify direct slot replacement in the other half of a double chest, two shops sharing a tagged vault, simultaneous MCP purchases and automation across a recovery interval. See [12C measurements](NEOFORGE-READINESS.md#12c-shop-synchronization).
+- [ ] Monitor directory lag when many multi-offer shops cross stack boundaries together. The status command reports pending count, not oldest age. Keep recovery for silent inventory mutations.
 
 ## Monitoring and compatibility
 
@@ -158,7 +163,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Limit CI explorer workers and use a 15-second CI test timeout. Keep local defaults and all test cases.
 - [x] Classify Elements server shop routing with copied staging data and run the classification guard in NeoForge CI.
 - [x] Disable inherited automatic Paper CI and publishing in fork settings. Keep upstream workflows intact. Verify six mod jars from the pinned checkouts in NeoForge CI.
-- [ ] Monitor startup and forced chunk restoration on the intended modpack. One 100-tick window reached p99 84.3 ms. Investigate if stalls recur in normal play. Keep the recovery sweep for direct console inventory replacement.
+- [ ] Monitor startup and forced chunk restoration on the intended modpack. One 100-tick window reached p99 84.3 ms. Investigate if stalls recur in normal play. Keep the recovery sweep for nested commands and inventory changes that bypass notifications.
 - [ ] Post-release compatibility backlog · Other storage tiers, Create multiblock changes, in-place mod upgrades and optional migration tooling for legacy positional records. Reopen before release if supported gameplay demonstrates item loss or duplication.
 - [ ] Revisit lease date indexes if settlement scans become material at production scale. Access changes still commit synchronously between saved revocations and grants. Measure many-region bursts before considering asynchronous writes. Preserve the ordering and recheck stale ownership before granting.
 - [ ] Monitor repeated Realty search counts and cold shop sorting on production-sized data. Validate public reverse proxy limits with real traffic before tuning.

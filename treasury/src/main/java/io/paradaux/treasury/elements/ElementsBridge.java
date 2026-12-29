@@ -267,7 +267,7 @@ public final class ElementsBridge {
 
     private void onShopUpdated(ShopUpdatedEvent event) {
         if (event.change() == ShopUpdatedEvent.Change.STOCK_CHANGED) {
-            sync.syncStockById(event.shop().source(), event.shop().id());
+            sync.syncStock(event.shop());
         } else {
             sync.syncShopById(event.shop().source(), event.shop().id());
         }

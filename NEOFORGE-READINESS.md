@@ -72,6 +72,55 @@ checks. `ShopDisplays.onTick` visits loaded shops once a second when players
 are in the dimension. Test spreading that work across ticks while keeping
 per-shop refresh frequency. Neither optimization was applied in this audit.
 
+## 12C shop synchronization
+
+The preceding audit is the baseline. The follow-up used both MCP clients,
+NeoForge 21.1.268, MariaDB 11.4.5 and isolated development jars built on
+`d0e186b9`. Vault `4e34dbf` incorporates upstream `716e75e` while preserving
+the fork's offer extensions and version declarations. The workflow pins
+Elements Economy `44b125d`. Only the 1.21.1 runtime was built and exercised.
+
+| Test | Mean MSPT | Peak ms | Physical and final registry totals |
+| --- | ---: | ---: | ---: |
+| 512 shops, one offer | 1.226 | 11.032 | 51,200 |
+| 512 shops, eight offers | 1.063 | 6.082 | 51,200 |
+| 1,024 shops, eight offers, sustained | 1.772 | 42.369 | 860,160 |
+| 1,024 after restart, concurrent purchases | 1.844 | 30.588 | 1,056,768 |
+
+The first two rows use the same six moving windows as the baseline.
+Idle means were 2.458 and 2.367 ms respectively. Neither tick time nor
+allocation results support a blanket speedup. Approximate JFR server-thread
+allocation weights over the same 28-second moving samples fell from 944 to
+587 MB and 1,857 to 1,019 MB. Controller reflection left the leading
+allocation sites. Capacity simulation and sign rendering remain significant.
+
+The sustained test ran 67 consecutive 100-tick windows during three fills
+of 280 diamonds per hopper, with zero ticks over 50 ms. These first three
+runs used fair queueing before the bounded catch-up and vault availability
+refinements. The final build repeated 15 moving windows after restart with
+192 additional diamonds per hopper, also with zero ticks over 50 ms.
+Totals come from physical sums, empty inputs and SQL. The second probe's
+minimum counter capped at 999, so per-shop confirmation above that uses
+the final SQL range of 1,032 to 1,032.
+
+FIFO prevented the prior end-of-run starvation in these samples. The
+512-shop eight-offer range reached 98?100 before converging. With 1,024
+shops each stack boundary can change 8,192 rows. In the final replay the
+sampled minimum stayed at 840 for seven one-second observations before
+advancing. Do not interpret these measurements as a freshness guarantee.
+The five-minute distributed recovery remains for silent edits.
+
+A direct command on the second half of a double chest moved the listing
+from 32 to 41. Two barrels shared a dispenser tagged as a vault. After
+relinking one barrel to a distant vault, its listing fell from 77 to 32
+when the vault became inaccessible and returned to 77 on reload. Automatic
+restocking moved 45 items into the emptied shop and left the vault empty.
+Both clients made simultaneous reciprocal $10 purchases before and after
+restart. Four distinct sale transaction IDs recorded $2 total tax, both
+balances ended at $9,999 and no ledger transaction was unbalanced.
+The tagged inventory tests cover linkage, not a real Create multiblock.
+No final modpack or auction tests were performed.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale

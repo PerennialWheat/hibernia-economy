@@ -542,16 +542,27 @@ A guarded insertion or menu close triggers one follow-up after 40 quiet ticks
 for network buffers that drain later. The registry shows local inventory and
 linked stock vaults, excluding items already exported to an ME cell. Storage
 upgrades with slot limits above 64 use simulated insertion to estimate room.
-Elements coalesces chunk-load notifications by shop ID and emits up to 32
-per tick with a soft 1 ms budget. Live inventory changes take priority.
+Elements coalesces chunk loads, guarded inserts, menu closes and direct vanilla
+`/item replace block` and `/item modify block` hints by shop ID. They share a
+FIFO queue with up to 32 notifications per tick and a soft 1 ms budget.
+Trade events remain synchronous. Linked shops check vault chunk availability
+over 40 ticks without reading slots or loading chunks. Vault restocks run
+across the configured interval and displays refresh across 20 ticks.
+Sign-only displays stop at the first tradable offer.
 Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
 with rebuilds. One slow read can exceed the budget. Rebuilds always get at
 least one entry when pending. Recovery scans keep their separate cadence.
 The default `elements.stock-recovery-seconds` is 300 (20 to 86400).
 A 60-second interval worked well for 400 loaded single-offer shops in the Batch 6C
 test. Measure tick time with your own inventories before shortening the interval.
-Commands that directly replace slots and mods bypassing the guarded inventory can take
-a sweep to appear. Unloaded shops retain the last observation until loaded.
+Nested commands, direct data edits and mods bypassing the guarded inventory
+can take a sweep to appear. Unloaded shops retain the last observation until
+loaded. A loaded shop counts only accessible vault stock. Registry updates
+are asynchronous. Replacing a queued value keeps its position. Changes
+arriving during a successful write go to the back. After the first batch
+of 64, the writer can start up to three more full batches if no sale is
+waiting and less than 8 ms have elapsed. A slow query may exceed this
+budget. Inspect the backlog with `/shop deliveries status`.
 
 If a loaded container position is vanilla air, Treasury suspends the listing
 at the next refresh. This includes either half of a double chest. The shop,

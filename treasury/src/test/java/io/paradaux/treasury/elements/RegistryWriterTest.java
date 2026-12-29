@@ -1,5 +1,6 @@
 package io.paradaux.treasury.elements;
 
+import io.paradaux.treasury.mappers.ChestShopMarketMapper.StockWrite;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -10,6 +11,50 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RegistryWriterTest {
+    @Test
+    void aFlushBoundsBurstWorkAndStopsAtTheFirstFailure(@TempDir Path dir) {
+        var mapper = org.mockito.Mockito.mock(io.paradaux.treasury.mappers.ChestShopMarketMapper.class);
+        var writer = new MarketWriter(mapper, dir);
+        try {
+            for (int i = 0; i < 512; i++) writer.queue(new StockWrite(new java.util.UUID(0, i), i, null));
+            writer.flush();
+            org.mockito.Mockito.verify(mapper, org.mockito.Mockito.atLeastOnce()).writeStock(org.mockito.ArgumentMatchers.anyList());
+            org.mockito.Mockito.verify(mapper, org.mockito.Mockito.atMost(4)).writeStock(org.mockito.ArgumentMatchers.anyList());
+            org.mockito.Mockito.reset(mapper);
+            org.mockito.Mockito.when(mapper.writeStock(org.mockito.ArgumentMatchers.anyList()))
+                    .thenThrow(new IllegalStateException("offline"));
+            writer.flush();
+            writer.flush();
+            org.mockito.Mockito.verify(mapper).writeStock(org.mockito.ArgumentMatchers.anyList());
+            assertThat(writer.status()).contains("stock retry true");
+        } finally {
+            writer.close(0, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void continuousReplacementsWaitBehindOlderTokensAndFailedWritesRemainPending() {
+        var queue = new MarketWriter.StockQueue();
+        var tokens = java.util.stream.IntStream.range(0, 1024).mapToObj(i -> new java.util.UUID(0, i)).toList();
+        for (var token : tokens) queue.put(new StockWrite(token, 0, 1));
+        var seen = new ArrayList<java.util.UUID>();
+        for (int i = 1; i <= 16; i++) {
+            var batch = queue.batch();
+            assertThat(queue.batch()).isEqualTo(batch); // failure before acknowledgement
+            assertThat(batch).hasSize(64);
+            batch.forEach(row -> seen.add(row.token()));
+            for (var token : tokens) queue.put(new StockWrite(token, i, 1));
+            queue.written(batch);
+        }
+        assertThat(seen).isEqualTo(tokens);
+        var batch = queue.batch();
+        assertThat(batch).allMatch(row -> row.stock() == 16);
+        queue.put(new StockWrite(tokens.getFirst(), 17, 1));
+        queue.remove(tokens.getFirst());
+        queue.written(batch);
+        assertThat(queue.size()).isEqualTo(960);
+    }
+
     @Test
     void deadlineDistinguishesUnstartedWorkFromLateCommitAndDrainsExactlyOnce(@TempDir Path dir)
             throws Exception {

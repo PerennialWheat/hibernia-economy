@@ -36,7 +36,7 @@ final class MarketWriter implements AutoCloseable {
     private static final int BATCH = 64;
     private final ChestShopMarketMapper mapper;
     private final Path directory;
-    private final ConcurrentHashMap<UUID, StockWrite> pending = new ConcurrentHashMap<>();
+    private final StockQueue pending = new StockQueue();
     private final java.util.Set<UUID> restoredPayments = new java.util.HashSet<>();
     private final ConcurrentLinkedQueue<Sale> sales = new ConcurrentLinkedQueue<>();
     private final ConcurrentLinkedQueue<ChestShopSaleRecord> notifications = new ConcurrentLinkedQueue<>();
@@ -178,7 +178,7 @@ final class MarketWriter implements AutoCloseable {
     }
 
     void queue(StockWrite write) {
-        pending.put(write.token(), write);
+        pending.put(write);
     }
 
     void forget(UUID token) {
@@ -357,7 +357,14 @@ final class MarketWriter implements AutoCloseable {
     void flush() {
         if (ready(retryStock)) {
             try {
+                // Crossing a stack boundary changes capacity for every offer. Drain a
+                // bounded burst without competing with sales or extending slow queries.
+                long start = System.nanoTime();
                 flushStock();
+                for (int i = 1; i < 4 && pending.size() >= BATCH && sales.isEmpty()
+                        && System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(8); i++) {
+                    flushStock();
+                }
                 retryStock = 0;
             } catch (RuntimeException failure) {
                 retryStock = failed(failure);
@@ -414,17 +421,39 @@ final class MarketWriter implements AutoCloseable {
         return System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     }
 
-    void flushStock() {
-        if (pending.isEmpty()) return;
-        List<StockWrite> batch = new ArrayList<>(BATCH);
-        for (StockWrite write : pending.values()) {
-            batch.add(write);
-            if (batch.size() == BATCH) break;
+    // One consumer. Coalesce in place until a successful write. Producers never wait for SQL.
+    static final class StockQueue {
+        private final java.util.LinkedHashMap<UUID, StockWrite> rows = new java.util.LinkedHashMap<>();
+
+        synchronized void put(StockWrite write) { rows.put(write.token(), write); }
+        synchronized void remove(UUID token) { rows.remove(token); }
+        synchronized int size() { return rows.size(); }
+        synchronized boolean isEmpty() { return rows.isEmpty(); }
+
+        synchronized List<StockWrite> batch() {
+            if (rows.isEmpty()) return List.of();
+            var batch = new ArrayList<StockWrite>(BATCH);
+            for (StockWrite write : rows.values()) {
+                batch.add(write);
+                if (batch.size() == BATCH) break;
+            }
+            return batch;
         }
+
+        synchronized void written(List<StockWrite> batch) {
+            for (StockWrite write : batch) {
+                StockWrite latest = rows.remove(write.token());
+                // Requeue in-flight changes behind tokens still waiting for their first turn.
+                if (latest != null && !latest.equals(write)) put(latest);
+            }
+        }
+    }
+
+    void flushStock() {
+        List<StockWrite> batch = pending.batch();
         if (batch.isEmpty()) return;
         mapper.writeStock(batch);
-        // Preserve a newer snapshot that arrived during the SQL call.
-        for (StockWrite write : batch) pending.remove(write.token(), write);
+        pending.written(batch);
     }
 
     @Override

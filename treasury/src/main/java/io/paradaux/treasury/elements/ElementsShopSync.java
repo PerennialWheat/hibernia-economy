@@ -39,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Mirrors Elements shops into the chestshop_shop registry and keeps multi-offer rows in step.
  * Structural changes are event-driven ({@link #syncShopById}); live stock changes use
- * {@link #syncStockById} and a lightweight stock-only fallback sweep ({@link #tickStock})
+ * {@link #syncStock(ShopInfo)} and a lightweight stock-only fallback sweep ({@link #tickStock})
  * for container edits that Elements cannot observe (hoppers, direct chest edits).
  */
 public final class ElementsShopSync {
@@ -54,6 +54,8 @@ public final class ElementsShopSync {
     private final ElementsConfiguration config;
     private final Map<ShopKey, Map<String, StockWrite>> snapshots = new HashMap<>();
     private final Map<ShopKey, UUID> owners = new HashMap<>();
+    // Only reuse metadata for the next dirty read. Inventory is always read live.
+    private final Map<ShopKey, ShopInfo> changedShops = new HashMap<>();
     private final StockSchedule<ShopKey> schedule = new StockSchedule<>();
     private long redirectRevision;
     private int retryTicks;
@@ -90,6 +92,7 @@ public final class ElementsShopSync {
         // Clear stale position hints before processing moves or swaps. A failed
         // load cannot prove absence, even for shops remembered from this session.
         schedule.clear();
+        changedShops.clear();
         // A reload invalidates position-based retries. Only a complete snapshot
         // can authorize retiring an absent listing from a previous registry.
         publishing.clear();
@@ -154,8 +157,11 @@ public final class ElementsShopSync {
     }
 
     /** Stock-only update for one shop after an Elements trade/refill/vault move. */
-    public void syncStockById(ShopSource source, String id) {
-        schedule.changed(new ShopKey(source, id));
+    public void syncStock(ShopInfo shop) {
+        var key = key(shop);
+        if (publishing.containsKey(key)) return;
+        changedShops.put(key, shop);
+        schedule.changed(key);
     }
 
     private record ShopKey(ShopSource source, String id) {}
@@ -182,10 +188,13 @@ public final class ElementsShopSync {
         if (publishing.containsKey(key)) return; // Completion always schedules a fresh inventory read.
         var registry = EconomyAPI.get().flatMap(EconomyService::shopRegistry).orElse(null);
         if (registry == null) return;
-        var current = key.source() == ShopSource.SERVER
-                ? registry.serverShop(key.id()) : registry.playerShop(key.id());
-        if (current.isEmpty()) return;
-        var shop = current.get();
+        var shop = changedShops.remove(key);
+        if (shop == null) {
+            var current = key.source() == ShopSource.SERVER
+                    ? registry.serverShop(key.id()) : registry.playerShop(key.id());
+            if (current.isEmpty()) return;
+            shop = current.get();
+        }
         try {
             if (!lastRedirects.containsKey(key) || lastRedirects.get(key) != redirectFor(shop)) syncShop(shop, registry);
             else {
@@ -206,6 +215,7 @@ public final class ElementsShopSync {
 
     private void invalidate(ShopKey key) {
         publishing.remove(key);
+        changedShops.remove(key);
         retries.remove(key);
         owners.remove(key);
         lastRedirects.remove(key);

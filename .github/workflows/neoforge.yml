@@ -69,14 +69,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Vault
-          ref: 850a7c910e156bc034bc7a0898ebecc0f0f9e96b
+          ref: 4e34dbfd8b6f4e58ed525d1552868f73ea9bb0d0
           path: Elements-Vault
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: PerennialWheat/Elements-Economy
-          ref: 70c7d11671add34fdf12fd3335ab0107b89267e9
+          ref: 44b125d8ecfa2ce95ac132c4111252e0c84b8e7d
           path: Elements-Economy
           token: ${{ secrets.HIBERNIA_READ_TOKEN || github.token }}
           persist-credentials: false
