@@ -80,6 +80,9 @@ def live_plan(path, body):
         return "diagnostic fixture", "Replace Bukkit diagnostics with server-side observations", []
     if group == "lifecycle":
         return "lifecycle", "Recreate stop, recovery and persistence assertions", [SMOKE]
+    if group == "restapi" and Path(path).stem in ("DeveloperAppConfirmTest", "DeveloperAppGateTest"):
+        return "protocol client", "Compare preview changes and grant lifecycle across web and game", [
+            HEADLESS, "ops/integration/extended.py"]
     if group == "restapi" and Path(path).stem == "TreasuryApiCommandTest":
         return "protocol client", "Compare remaining key scopes and permissions", [HEADLESS, SMOKE]
     if group == "restapi" and Path(path).stem in (

@@ -44,6 +44,12 @@ function player({ name, uuid }) {
   }
   // NeoForge waits for this response before completing configuration.
   client.on('ping', ({ id }) => client.write('pong', { id }));
+  let appsVisible;
+  client.on('declare_commands', ({ nodes, rootIndex }) => {
+    const api = nodes[rootIndex].children.map(index => nodes[index])
+      .find(node => node.extraNodeData?.name === 'treasuryapi');
+    if (api) appsVisible = api.children.some(index => nodes[index].extraNodeData?.name === 'apps');
+  });
   client.on('position', data => {
     client.write('teleport_confirm', { teleportId: data.teleportId });
     client.write('position_look', { ...data, onGround: true });
@@ -81,6 +87,7 @@ function player({ name, uuid }) {
       client.end('Interrupted purchase');
       await ended;
     },
+    appsVisible: () => appsVisible,
     client, name, uuid, expect, messages, send: message => client.chat(message),
     ready: once(client, 'position').then(() => assert.equal(client.uuid, uuid)),
     async command(command, pattern) {
@@ -195,6 +202,17 @@ async function government(a, b) {
   await api(token, path, 403);
   await a.command('/treasuryapi government revoke ' + id, /has been revoked/);
   await api(token, path, 401);
+  assert.equal(a.appsVisible(), true, 'Preview holder did not receive the apps branch');
+  assert.equal(b.appsVisible(), false, 'Ordinary player was offered developer apps');
+  const base = '/treasuryapi apps';
+  await a.command(base, /Smoke Bot.*Confirm.*Decline/s);
+  const suffix = ' 00000000-0000-4000-8000-00000000000';
+  await a.command(base + ' decline' + suffix + '1', /Declined the request from Smoke Bot/);
+  await a.command(base + ' confirm' + suffix + '1', /already declined/);
+  await a.command(base + ' confirm' + suffix + '2', /Confirmed.*Smoke Bot/);
+  await a.command(base + ' confirm' + suffix + '2', /already confirmed/);
+  await a.command(base, /No app requests are waiting/);
+  console.log('Developer app visibility, decline, approval and replay verified');
   console.log('Government permission, group sync, REST isolation, membership loss and revocation verified');
 }
 

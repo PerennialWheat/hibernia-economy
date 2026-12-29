@@ -54,6 +54,12 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Stop the disposable JVM after stock reservation before commit, then independently after commit before delivery. Check the physical intent, review hold, receipt, postings, balances and saved stock on recovery. See [extended checks](NEOFORGE.md#extended-storage-and-crash-verification).
 - [ ] Client rendering, full modpack interactions and power loss during a world save remain outside the automated scenarios. Retain manual review for ambiguous deliveries.
 
+## Upstream through 776febfb · Developer apps
+
+- [x] Apply Paper V79 as NeoForge V82 without changing deployed migrations. Keep developer apps and API activity logging off by default. See [rollout and command access](NEOFORGE.md#flyway-migration-numbering).
+- [x] Adapt session visibility, asynchronous checks, grant suggestions, clickable decisions and API activity notices. Preserve shared grant logic and REST address parsing on Java 21.
+- [ ] The inherited live Explorer browser journey launches the Paper stack. The NeoForge runner covers in-game decisions separately from the Playwright fixtures.
+
 ## 11H · Paper test coverage and dependency checks
 
 - [x] Restore six Business suites covering firm services, API snapshots, info, deposits, sales bounds and aliases plus Treasury transaction commands. The seven suites executed 156 cases locally. Keep the Paper baseline and reject new exclusions above the reviewed per-module ceilings.

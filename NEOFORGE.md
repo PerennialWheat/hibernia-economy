@@ -284,7 +284,8 @@ Explorer dependencies first with `npm ci --prefix economy-explorer --ignore-scri
 No additional mods go into the release.
 
 Explorer reads both sides of the in-game payment through its production account history query.
-A separate copy of the stopped world checks government issuance and current-access flags,
+A separate copy of the stopped world checks developer app command visibility, grant approval,
+decline and replay with a preview holder and a regular player. It also checks government issuance and current-access flags,
 LuckPerms group changes, the Explorer membership tables and REST access loss. These flags
 change only in the disposable database. The Playwright suite uses its own signed-session fixtures.
 
@@ -652,6 +653,16 @@ table) are V74 and V75 on NeoForge. Both flags start disabled.
 | V76 | V79 | Explorer firm role management permission |
 | V77 | V80 | Key owner relationship check (off by default) |
 | V78 | V81 | Business Wrapped and feature flag (off by default) |
+| V79 | V82 | Developer apps, grants and API activity (off by default) |
+
+For [developer apps](wiki/developer-apps.md), apply V82 before granting preview access.
+The `treasury.developer_apps` and `treasury.api_activity_log` flags start disabled.
+The first flag opens the feature to all players. While it is off, Explorer's
+`apps.preview` permission controls access. The NeoForge server refreshes the
+`/treasuryapi apps` command tree shortly after login and every 20 seconds.
+List pending requests there, then use `/treasuryapi apps confirm <grantId>` or
+`/treasuryapi apps decline <grantId>`. Check the requested account and limits before confirming.
+The service rechecks access during the decision.
 
 Upgrade the database and Explorer together. Explorer checks the V79 Flyway
 entry when deciding whether firm role management has been provisioned.

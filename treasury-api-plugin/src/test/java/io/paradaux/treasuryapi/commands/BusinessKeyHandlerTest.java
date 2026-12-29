@@ -48,7 +48,8 @@ class BusinessKeyHandlerTest implements io.paradaux.hibernia.testsupport.Minecra
         firms = mock(FirmApi.class);
         when(businessApi.firms()).thenReturn(firms);
         message = mock(Message.class);
-        handler = new BusinessKeyHandler(apiKeyService, businessApi, message);
+        handler = new BusinessKeyHandler(
+                apiKeyService, businessApi, message, io.paradaux.treasury.api.FeatureFlagApi.DISABLED);
 
         proprietor = mock(ServerPlayer.class);
         when(proprietor.getUUID()).thenReturn(proprietorId);

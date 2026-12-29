@@ -1,5 +1,10 @@
 package io.paradaux.treasuryapi;
 
+import io.paradaux.treasuryapi.commands.DeveloperAppCommand;
+import io.paradaux.treasuryapi.commands.resolvers.GrantRefResolver;
+import io.paradaux.treasuryapi.listeners.DeveloperAppSessions;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.minecraft.server.level.ServerPlayer;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.zaxxer.hikari.HikariDataSource;
@@ -54,6 +59,7 @@ public final class TreasuryAPI {
     private Injector injector;
     private DataSource dataSource;
     private boolean enabled;
+    private DeveloperAppSessions sessions;
 
     public TreasuryAPI(IEventBus modEventBus) {
         instance = this;
@@ -102,8 +108,9 @@ public final class TreasuryAPI {
                         ApiConfiguration.class,
                         KeycloakConfiguration.class,
                         ReconciliationConfiguration.class)
-                .handlers(TreasuryAPICommand.class)
-                .permissions(TreasuryApiPermissions.create())
+                .handlers(TreasuryAPICommand.class, DeveloperAppCommand.class)
+                .resolvers(GrantRefResolver.class)
+                .permissions(TreasuryApiPermissions.create(id -> sessions != null && sessions.visible(id)))
                 .build();
 
         DatabaseConfiguration dbCfg = hibernia.configuration(DatabaseConfiguration.class);
@@ -138,7 +145,15 @@ public final class TreasuryAPI {
                 hibernia, new TreasuryAPIModule(this, treasuryApi, businessApi, featureFlags), new DatabaseModule(dbCfg));
         this.dataSource = injector.getInstance(DataSource.class);
 
+        sessions = injector.getInstance(DeveloperAppSessions.class);
         injector.getInstance(CommandManager.class).registerAll();
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) sessions.join(player);
+        });
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) sessions.quit(player.getUUID());
+        });
+        sessions.schedule();
 
         ReconciliationConfiguration reconCfg = hibernia.configuration(ReconciliationConfiguration.class);
         if (reconCfg != null && reconCfg.isEnabled()) {

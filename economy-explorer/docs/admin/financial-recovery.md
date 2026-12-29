@@ -1,6 +1,6 @@
 ---
 title: Investigate a missing payment
-order: 27
+order: 28
 description: Trace shop deliveries, item auction receipts and outstanding credits on NeoForge.
 ---
 

@@ -38,7 +38,8 @@ const ADMIN_GROUP: DocsNavGroup = {
     { title: 'Account redirects', href: '/docs/admin/account-redirects', order: 25 },
     { title: 'Release feature flags', href: '/docs/admin/feature-flags', order: 24 },
     { title: 'Treasury Wrapped recaps', href: '/docs/admin/treasury-wrapped', order: 26 },
-    { title: 'Investigate a missing payment', href: '/docs/admin/financial-recovery', order: 27 },
+    { title: 'Developer apps', href: '/docs/admin/developer-apps', order: 27 },
+    { title: 'Investigate a missing payment', href: '/docs/admin/financial-recovery', order: 28 },
   ],
 };
 

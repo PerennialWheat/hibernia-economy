@@ -3,7 +3,7 @@ plugins {
     jacoco
     id("org.springframework.boot")
     id("io.spring.dependency-management")
-    id("io.paradaux.jvm-conventions") // Java 25 toolchain + UTF-8 / release=25 JavaCompile
+    id("io.paradaux.jvm-conventions") // Java 21 toolchain + UTF-8 / release=21 JavaCompile
 }
 
 // group + version are set centrally by the root allprojects block (single
@@ -55,6 +55,7 @@ dependencies {
     // eval/del/get, ScriptOutputType, RedisException, RedisFuture) is unchanged
     // in lettuce 7 — verified by bytecode linkage — so the BOM version is safe.
     implementation("io.lettuce:lettuce-core")
+    implementation("io.netty:netty-common") // Literal IP parsing on Java 21, already used by Lettuce.
     implementation("com.github.ben-manes.caffeine:caffeine")
 
     // JWT

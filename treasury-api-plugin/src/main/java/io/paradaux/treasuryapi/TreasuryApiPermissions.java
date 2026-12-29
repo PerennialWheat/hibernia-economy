@@ -1,5 +1,7 @@
 package io.paradaux.treasuryapi;
 
+import io.paradaux.treasuryapi.listeners.DeveloperAppSessions;
+import java.util.function.Predicate;
 import io.paradaux.hibernia.framework.platform.PermissionChecker;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
@@ -33,10 +35,13 @@ final class TreasuryApiPermissions {
 
     private TreasuryApiPermissions() {}
 
-    static PermissionChecker create() {
+    static PermissionChecker create(Predicate<UUID> appsVisible) {
         return (source, permission) -> {
             boolean fallback = DEFAULTS.has(source, permission);
             ServerPlayer player = source.getPlayer();
+            if (DeveloperAppSessions.PERMISSION.equals(permission)) {
+                return player != null && appsVisible.test(player.getUUID());
+            }
             return player == null ? fallback : luckPermsHas(player.getUUID(), permission,
                     fallback && !"treasuryapi.government.issue".equals(permission));
         };

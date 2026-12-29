@@ -214,9 +214,31 @@ def verify_crash(root, env, running_server, verify_console, sql, port, players, 
         print(f"{stage} crash verified: correct ledger, no replay, hold retained", flush=True)
 
 
+def seed_app_requests(sql, ada):
+    """Keep the release flag closed. Only Ada has the Explorer preview role."""
+    sql(f"""
+        SET @ada=uuid_to_bin('{ada}');
+        SET @account=(SELECT account_id FROM accounts WHERE account_type='PERSONAL' AND owner_uuid_bin=@ada);
+        INSERT INTO explorer_role(player_uuid_bin, role) VALUES (@ada, 'admin');
+        INSERT INTO explorer_identity(keycloak_sub, player_uuid_bin) VALUES ('smoke-ada', @ada);
+        INSERT INTO developer_app(public_id, responsible_uuid_bin) VALUES (UUID(), @ada);
+        SET @app=LAST_INSERT_ID();
+        INSERT INTO developer_app_version(app_id, state, name, description, permissions, permission_reason,
+            support_contact, discord_handle, backup_contact, hosting_provider)
+            VALUES (@app,'APPROVED','Smoke Bot','test','payments.create','test','s','h','b','p');
+        SET @version=LAST_INSERT_ID();
+        UPDATE developer_app SET live_version_id=@version WHERE app_id=@app;
+        INSERT INTO developer_app_grant(public_id, app_id, account_id, approver_uuid_bin, permissions,
+            payment_limit, daily_limit, status, customer_ref) VALUES
+            ('00000000-0000-4000-8000-000000000001',@app,@account,@ada,'payments.create',100,2500,'PENDING','one'),
+            ('00000000-0000-4000-8000-000000000002',@app,@account,@ada,'payments.create',100,2500,'PENDING','two');
+    """)
+
+
 def verify_permissions(root, env, running_server, rest_api, sql, player_port, db_port, password, players):
     """Exercise actual LuckPerms membership changes and REST access on a separate world copy."""
     ada, bo = (player["uuid"] for player in players[:2])
+    seed_app_requests(sql, ada)
     gov = sql("SELECT account_id FROM accounts WHERE display_name='GovSecurity'")
     other = sql("SELECT account_id FROM accounts WHERE display_name='MapleWorks Corporate Account'")
     sql("UPDATE feature_flags SET enabled=1 WHERE name IN "
@@ -270,7 +292,7 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                         else:
                             raise RuntimeError("LuckPerms did not reconcile " + action)
                         send(f'tellraw SmokeAda "SMOKE_{marker}_OK"')
-                    if client.wait(timeout=30):
+                    if client.wait(timeout=60):
                         raise RuntimeError("Government driver failed")
                 except Exception:
                     for line in (work / "console.log").read_text(encoding="utf8", errors="replace").splitlines():
@@ -282,3 +304,7 @@ def verify_permissions(root, env, running_server, rest_api, sql, player_port, db
                         client.kill()
     if sql("SELECT revoked AND token IS NULL FROM api_keys WHERE key_type='GOVERNMENT'") != "1":
         raise RuntimeError("Expected exactly one revoked government credential")
+    states = sql("SELECT status FROM developer_app_grant ORDER BY public_id; "
+                 "SELECT event_type FROM developer_app_event ORDER BY event_type;")
+    if states.splitlines() != ["DECLINED", "ACTIVE", "grant.approved", "grant.declined"]:
+        raise RuntimeError("Unexpected app grant states or duplicate decision events")
