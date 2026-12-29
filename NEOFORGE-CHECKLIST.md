@@ -144,6 +144,9 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 ## Monitoring and compatibility
 
+- [x] Compare Explorer Knip findings by file, category and symbol with the merged main revision in CI. At 5b07b8f6 all 141 findings matched 776febfb. Review new entries in the job summary. Analysis failures still fail the step.
+- [x] Retain upstream Gradle wrappers. Both Elements builds fail configuration on 9.9.4 at `Problems.forNamespace`. Realty's 9.9.4 dry run configured successfully. Keep 8.10 and 9.4.0 respectively until upstream updates the build tooling.
+
 - [ ] If a teardown lock timeout recurs, capture the failing statement and lock owner. Keep teardown separate from party creation.
 - [x] Reproduced MariaDB 11.7 ER_CHECKREAD on both PersonalParty and AccountParty. The original single retry later failed in CI (see 11F), although it passed 1,000 rounds per kind with eight callers each. Repeat with `JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000` and `:realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun`.
 - [x] Limit CI explorer workers and use a 15-second CI test timeout. Keep local defaults and all test cases.
