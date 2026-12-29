@@ -67,6 +67,11 @@ def validate(metadata, mod, revision):
     targets = [d["versionRange"] for d in metadata["dependencies"][mod] if d["modId"] == "minecraft"]
     if entry["modId"] != mod or targets not in (["[1.21.1]"], ["[1.21.1,1.21.2)"]):
         raise ValueError(f"Wrong mod or game target for {mod}")
+    if mod == "realty":
+        required = {dep["modId"] for dep in metadata["dependencies"][mod]
+                    if dep["type"] == "required" and dep["side"] in ("BOTH", "SERVER")}
+        if not {"worldguard", "worldedit"} <= required:
+            raise ValueError("Realty requires WorldGuard and WorldEdit at server startup")
     if mod in ECONOMY and not version.endswith("-g" + revision[:12]):
         raise ValueError(f"Stale {mod} version {version}")
     return version
@@ -105,8 +110,11 @@ def assemble(refs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT.parent)
-    parser.add_argument("--verify-built", action="store_true",
-                        help="Check existing CI outputs without rebuilding or writing a release")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--package-built", action="store_true",
+                      help="Package artifacts from the current clean CI build without a second Gradle run")
+    mode.add_argument("--verify-built", action="store_true",
+                      help="Check existing CI outputs without rebuilding or writing a release")
     args = parser.parse_args()
     refs = revisions()
     if args.verify_built:
@@ -120,7 +128,8 @@ def main():
     checksum = target.with_suffix(".zip.sha256")
     if target.exists() or checksum.exists():
         parser.error("Candidate exists. Choose another --output directory.")
-    build()
+    if not args.package_built:
+        build()
     files = assemble(refs)
     if revisions() != refs:
         raise ValueError("Revision changed during build")

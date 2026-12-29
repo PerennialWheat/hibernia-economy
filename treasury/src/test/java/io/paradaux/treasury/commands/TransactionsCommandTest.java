@@ -17,8 +17,9 @@ import io.paradaux.treasury.services.LedgerService;
 import io.paradaux.treasury.testsupport.TestConfigs;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.entity.Player;
+import io.paradaux.treasury.commands.resolvers.PlayerName;
+import io.paradaux.treasury.services.PlayerDirectoryService;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * {@code canAccessAccount} membership check ever runs.
  */
 @ExtendWith(MockitoExtension.class)
-class TransactionsCommandTest {
+class TransactionsCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     private static final int ACCOUNT_ID = 5;
 
@@ -53,14 +54,17 @@ class TransactionsCommandTest {
     Message message;
 
     @Mock
-    Player viewer;
+    ServerPlayer viewer;
+
+    @Mock
+    PlayerDirectoryService directory;
 
     private TransactionsCommand cmd;
 
     @BeforeEach
     void setUp() {
         cmd = new TransactionsCommand(
-                accountService, ledgerService, dataExportService, auditService, message, TestConfigs.commandLimits());
+                accountService, ledgerService, dataExportService, auditService, directory, message, TestConfigs.commandLimits());
     }
 
     private static Page<TransactionEntry> emptyPage() {
@@ -72,7 +76,7 @@ class TransactionsCommandTest {
     @Test
     void export_secondExportInsideTheCooldownIsRefused_andAllowedAfterIt() {
         UUID id = UUID.randomUUID();
-        when(viewer.getUniqueId()).thenReturn(id);
+        when(viewer.getUUID()).thenReturn(id);
         when(accountService.getOrCreatePersonalAccountId(id)).thenReturn(ACCOUNT_ID);
         when(dataExportService.exportTransactionsFor(ACCOUNT_ID)).thenReturn("https://x/1");
         long[] now = {1_000_000L};
@@ -81,6 +85,7 @@ class TransactionsCommandTest {
                 ledgerService,
                 dataExportService,
                 auditService,
+                directory,
                 message,
                 TestConfigs.commandLimits(),
                 () -> now[0]);
@@ -100,7 +105,7 @@ class TransactionsCommandTest {
     @Test
     void export_withTheCooldownTurnedOffBackToBackExportsAreAllowed() {
         UUID id = UUID.randomUUID();
-        when(viewer.getUniqueId()).thenReturn(id);
+        when(viewer.getUUID()).thenReturn(id);
         when(accountService.getOrCreatePersonalAccountId(id)).thenReturn(ACCOUNT_ID);
         when(dataExportService.exportTransactionsFor(ACCOUNT_ID)).thenReturn("https://x/1");
         TransactionsCommand unlimited = new TransactionsCommand(
@@ -108,6 +113,7 @@ class TransactionsCommandTest {
                 ledgerService,
                 dataExportService,
                 auditService,
+                directory,
                 message,
                 TestConfigs.commandLimits(30, 0),
                 () -> 1_000_000L);
@@ -121,13 +127,14 @@ class TransactionsCommandTest {
     @Test
     void export_aPlayerWithAnExportRunningIsRefused() {
         UUID id = UUID.randomUUID();
-        when(viewer.getUniqueId()).thenReturn(id);
+        when(viewer.getUUID()).thenReturn(id);
         when(accountService.getOrCreatePersonalAccountId(id)).thenReturn(ACCOUNT_ID);
         TransactionsCommand limited = new TransactionsCommand(
                 accountService,
                 ledgerService,
                 dataExportService,
                 auditService,
+                directory,
                 message,
                 TestConfigs.commandLimits(),
                 () -> 5_000_000L);
@@ -152,8 +159,8 @@ class TransactionsCommandTest {
         when(accountService.hasAccountByAccountId(ACCOUNT_ID)).thenReturn(true);
         when(accountService.getAccountById(ACCOUNT_ID)).thenReturn(account);
         when(ledgerService.getTransactionHistory(ACCOUNT_ID, 0, 10)).thenReturn(emptyPage());
-        when(viewer.getName()).thenReturn("Auditor");
-        when(viewer.getUniqueId()).thenReturn(viewerUuid);
+        when(viewer.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(viewerUuid, "Auditor"));
+        when(viewer.getUUID()).thenReturn(viewerUuid);
 
         cmd.auditAccount(viewer, ACCOUNT_ID);
 
@@ -184,14 +191,13 @@ class TransactionsCommandTest {
     void auditPlayer_readsTargetLedgerWithoutMembershipCheck_andRecordsAudit() {
         UUID viewerUuid = UUID.randomUUID();
         UUID targetUuid = UUID.randomUUID();
-        OfflinePlayer target = org.mockito.Mockito.mock(OfflinePlayer.class);
-        when(target.hasPlayedBefore()).thenReturn(true);
-        when(target.getUniqueId()).thenReturn(targetUuid);
-        when(target.getName()).thenReturn("Bob");
+        var target = new PlayerName("Bob");
+        when(directory.resolveUuidByName("Bob")).thenReturn(java.util.Optional.of(targetUuid));
+        when(directory.resolveNameByUuid(targetUuid)).thenReturn(java.util.Optional.of("Bob"));
         when(accountService.findPersonalAccountId(targetUuid)).thenReturn(7);
         when(ledgerService.getTransactionHistory(7, 0, 10)).thenReturn(emptyPage());
-        when(viewer.getName()).thenReturn("Auditor");
-        when(viewer.getUniqueId()).thenReturn(viewerUuid);
+        when(viewer.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(viewerUuid, "Auditor"));
+        when(viewer.getUUID()).thenReturn(viewerUuid);
 
         cmd.auditPlayer(viewer, target);
 
@@ -203,9 +209,7 @@ class TransactionsCommandTest {
 
     @Test
     void auditPlayer_unknownPlayer_isRejectedBeforeAnyLookupOrAudit() {
-        OfflinePlayer target = org.mockito.Mockito.mock(OfflinePlayer.class);
-        when(target.hasPlayedBefore()).thenReturn(false);
-        when(target.isOnline()).thenReturn(false);
+        var target = new PlayerName("Unknown");
 
         cmd.auditPlayer(viewer, target);
 
@@ -218,10 +222,9 @@ class TransactionsCommandTest {
     @Test
     void auditPlayer_targetHasNoAccount_reportsNoAccount_noAudit() {
         UUID targetUuid = UUID.randomUUID();
-        OfflinePlayer target = org.mockito.Mockito.mock(OfflinePlayer.class);
-        when(target.hasPlayedBefore()).thenReturn(true);
-        when(target.getUniqueId()).thenReturn(targetUuid);
-        when(target.getName()).thenReturn("Bob");
+        var target = new PlayerName("Bob");
+        when(directory.resolveUuidByName("Bob")).thenReturn(java.util.Optional.of(targetUuid));
+        when(directory.resolveNameByUuid(targetUuid)).thenReturn(java.util.Optional.of("Bob"));
         when(accountService.findPersonalAccountId(targetUuid)).thenReturn(null);
 
         cmd.auditPlayer(viewer, target);

@@ -128,7 +128,6 @@ sourceSets {
             "io/paradaux/treasury/commands/FineCommandTest.java",
             "io/paradaux/treasury/commands/GovCommandTest.java",
             "io/paradaux/treasury/commands/PayCommandTest.java",
-            "io/paradaux/treasury/commands/TransactionsCommandTest.java",
             "io/paradaux/treasury/deployment/TasklieDeploymentListenerTest.java",
             "io/paradaux/treasury/flags/FeatureFlagProviderTest.java",
             "io/paradaux/treasury/integration/TreasuryPlaceholderExpansionTest.java",

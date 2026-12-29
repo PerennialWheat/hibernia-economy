@@ -30,7 +30,6 @@ GROUPS = {
         ("Player and console command outcomes", "GovCommand", "TreasuryCommandGateTable"),
         ("Department spend and rejection paths", "FineCommandAuthorization FineCommand", "FineAccess"),
         ("Transfer receipts, funds and self-payment", "PayCommand", "PayTargetResolver"),
-        ("History permissions and paging", "TransactionsCommand", "TransactionEntryRenderer"),
         ("Deployment lifecycle event", "TasklieDeploymentListener", "TasklieDeployment"),
         ("Provider lifetime and stale flags", "FeatureFlagProvider", "common/src/test/java/io/paradaux/common/flags/FeatureFlagRuntimeTest.java"),
         ("Native placeholders and missing-provider fallback",
@@ -44,23 +43,20 @@ GROUPS = {
     ],
     "business": [
         ("Sender identity and permission boundaries", "CommandActor FinanceCommandGate FirmGate", "BusinessCommandGateTable"),
-        ("Export bounds and date parsing", "SalesCommandsBounds", "SalesExportCommand"),
-        ("Firm reads, memo visibility and release", "FirmInfoCommand FirmMemo FirmReleaseNameCommand", ""),
+        ("Firm reads, memo visibility and release", "FirmMemo FirmReleaseNameCommand", ""),
         ("Native firm chat privacy and revocation", "FirmChatService FirmChatWithoutCarbon", "FirmChatPrivacy"),
-        ("Command receipts, role checks and ledger", "AccountTransferCommand PublicDepositCommand",
+        ("Command receipts, role checks and ledger", "AccountTransferCommand",
          "FirmTransactionServiceImpl"),
         ("Mandate commands and settlement", "DirectDebitCommands", "DirectDebitServiceImpl"),
         ("Command and inventory menu navigation", "MenuCommands FirmDashboard FirmMenu", "FirmMenuAdapter"),
         ("Wrapped display and visibility", "WrappedDialog", "WrappedCommands"),
-        ("Elements shop command routing", "ShopAliasCommand", ""),
         ("Native placeholders and missing-provider fallback",
          "BusinessPlaceholderExpansion BusinessPlaceholderHook BusinessWithoutPlaceholderApi", "BusinessPlaceholders"),
-        ("Business API lifecycle", "BusinessApiImpl", ""),
         ("NeoForge config and tax brackets",
          "BalanceTaxConfigurationBukkitCtor BalanceTaxConfiguration BalanceTaxConfigurationYaml FirmConfiguration",
          "FirmBalanceTaxServiceImpl"),
         ("Offline delivery and online handoff", "FirmNotificationServiceImpl", ""),
-        ("Player lookup and firm lifecycle", "FirmPlayerServiceImpl FirmServiceImpl", "FirmMembershipRecovery"),
+        ("Player lookup and firm lifecycle", "FirmPlayerServiceImpl", "FirmMembershipRecovery"),
         ("Startup and failed dependency cleanup", "BusinessStartup", ""),
         ("Server thread and message delivery", "BusinessMessages MainThreadAccess", "BusinessMessageKeyAudit"),
     ],
@@ -86,6 +82,10 @@ def live_plan(path, body):
         return "lifecycle", "Recreate stop, recovery and persistence assertions", [SMOKE]
     if group == "restapi" and Path(path).stem == "TreasuryApiCommandTest":
         return "protocol client", "Compare remaining key scopes and permissions", [HEADLESS, SMOKE]
+    if group == "restapi" and Path(path).stem in (
+            "BusinessKeyLifecycleTest", "BusinessAccountScopeTest", "PersonalOwnershipKeyTest", "TransactionsTest"):
+        return "REST fixture", "Compare remaining account and key lifecycle assertions", [
+            HEADLESS, SMOKE, "ops/integration/extended.py", "ops/integration/explorer-history.ts"]
     if group == "restapi":
         if Path(path).name.startswith(("Market", "ShopDirectory")):
             return "Elements market", "Seed Elements registry then assert REST responses", []
@@ -111,6 +111,9 @@ def inventory(root):
         base = root / module
         src = base / "src/test/java"
         exclusions = REPORT["exclusions"](base)
+        ceiling = {"treasury": 23, "business": 25, "treasury-api-plugin": 5}.get(module, 0)
+        if len(exclusions) > ceiling:
+            problems.append(f"{module} exceeds its reviewed ceiling of {ceiling} excluded tests")
         plans = {}
         for task, names, related in groups:
             for name in names.split():

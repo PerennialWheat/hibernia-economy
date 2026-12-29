@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +37,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-class BusinessApiImplTest {
+class BusinessApiImplTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
 
     @Mock
     FirmService firmService;
@@ -563,7 +563,9 @@ class BusinessApiImplTest {
     @Test
     void accountAndOnlinePlayerListsCannotMutateServiceCollections() {
         var ids = new ArrayList<>(List.of(41, 42));
-        Player player = org.mockito.Mockito.mock(Player.class);
+        ServerPlayer player = org.mockito.Mockito.mock(ServerPlayer.class);
+        var onlineId = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(onlineId);
         var online = new ArrayList<>(List.of(player));
         when(accountService.listAccountIds(7)).thenReturn(ids);
         when(staffService.getOnlineEmployees(7)).thenReturn(online);
@@ -572,7 +574,7 @@ class BusinessApiImplTest {
         ids.clear();
         online.clear();
         assertThat(accountSnapshot).containsExactly(41, 42);
-        assertThat(onlineSnapshot).containsExactly(player);
+        assertThat(onlineSnapshot).containsExactly(onlineId);
         assertThatThrownBy(accountSnapshot::clear).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(onlineSnapshot::clear).isInstanceOf(UnsupportedOperationException.class);
     }

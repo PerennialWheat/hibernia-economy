@@ -152,6 +152,20 @@ class PortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(meta, "treasury", "abcdef1234567")
 
+    def test_realty_region_dependencies(self):
+        validate = runpy.run_path(str(OPS / "package-release.py"))["validate"]
+        deps = [{"modId": name, "type": "required", "side": "BOTH", "versionRange": "[1.21.1]"}
+                for name in ("minecraft", "worldguard", "worldedit")]
+        meta = {"mods": [{"modId": "realty", "version": "dev"}], "dependencies": {"realty": deps}}
+        self.assertEqual(validate(meta, "realty", ""), "dev")
+        for dep in deps[1:]:
+            for field, invalid in (("type", "optional"), ("side", "CLIENT")):
+                original = dep[field]
+                dep[field] = invalid
+                with self.assertRaisesRegex(ValueError, "WorldGuard"):
+                    validate(meta, "realty", "")
+                dep[field] = original
+
     def test_contracts(self):
         scan = CHECK["contracts"]
         old = scan(['base:A.java:@Command({"pay", "p"})', 'base:A.java: @Route("")',

@@ -12,15 +12,15 @@ import io.paradaux.hibernia.framework.commander.annotations.Route;
 import io.paradaux.treasury.api.TreasuryApi;
 import java.math.BigDecimal;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
-class PublicDepositCommandTest {
+class PublicDepositCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     @Test
     void bothSpellingsUseThePublicPermissionWithAndWithoutMemo() throws Exception {
         for (Class<?>[] params : new Class<?>[][] {
-            {Player.class, FirmName.class, BigDecimal.class},
-            {Player.class, FirmName.class, BigDecimal.class, String.class}
+            {ServerPlayer.class, FirmName.class, BigDecimal.class},
+            {ServerPlayer.class, FirmName.class, BigDecimal.class, String.class}
         }) {
             var handler = MiscCommands.class.getMethod("payInto", params);
             String suffix = params.length == 4 ? " <memo>" : "";
@@ -39,14 +39,14 @@ class PublicDepositCommandTest {
         FirmNotificationService notifications = mock(FirmNotificationService.class);
         TreasuryApi treasury = mock(TreasuryApi.class);
         BusinessMessages messages = mock(BusinessMessages.class);
-        Player player = mock(Player.class);
+        ServerPlayer player = mock(ServerPlayer.class);
         UUID payer = UUID.randomUUID();
         Firm firm = new Firm();
         firm.setFirmId(12);
         firm.setDisplayName("Globex");
         when(firms.getFirmByNameOrId("Globex")).thenReturn(firm);
-        when(player.getUniqueId()).thenReturn(payer);
-        when(player.getName()).thenReturn("Customer");
+        when(player.getUUID()).thenReturn(payer);
+        when(player.getGameProfile()).thenReturn(new com.mojang.authlib.GameProfile(payer, "Customer"));
         when(treasury.formatAmount(BigDecimal.TEN)).thenReturn("$10.00");
 
         new MiscCommands(firms, new FirmGate(firms, staff, messages), transfers, treasury, messages, notifications)

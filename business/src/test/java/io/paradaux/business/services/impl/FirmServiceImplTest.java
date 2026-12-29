@@ -35,16 +35,12 @@ import io.paradaux.treasury.model.economy.AccountType;
 import io.paradaux.treasury.model.economy.TransferRequest;
 import java.util.List;
 import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -90,20 +86,13 @@ class FirmServiceImplTest {
     FirmChatService chat;
 
     private FirmServiceImpl svc;
-    private MockedStatic<Bukkit> bukkit;
 
     @BeforeEach
     void setUp() {
         svc = serviceWith(io.paradaux.treasury.api.FeatureFlagApi.DISABLED);
-        bukkit = org.mockito.Mockito.mockStatic(Bukkit.class);
         // Default to the production limit of 3 (lenient — not every test reaches the check).
         org.mockito.Mockito.lenient().when(firmConfig.hasOwnedFirmLimit()).thenReturn(true);
         org.mockito.Mockito.lenient().when(firmConfig.getOwnedFirmLimit()).thenReturn(3);
-    }
-
-    @AfterEach
-    void tearDown() {
-        bukkit.close();
     }
 
     private FirmServiceImpl serviceWith(io.paradaux.treasury.api.FeatureFlagApi flags) {
@@ -120,12 +109,6 @@ class FirmServiceImplTest {
                 () -> chat,
                 flags,
                 messages);
-    }
-
-    private void stubOfflinePlayer(UUID id, String name) {
-        OfflinePlayer op = org.mockito.Mockito.mock(OfflinePlayer.class);
-        org.mockito.Mockito.lenient().when(op.getName()).thenReturn(name);
-        bukkit.when(() -> Bukkit.getOfflinePlayer(id)).thenReturn(op);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -189,7 +172,6 @@ class FirmServiceImplTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void createFirm_assignsTreasuryAccount_andPersistsDefaultRoles(boolean generatedNameReserved) {
         UUID actor = UUID.randomUUID();
-        stubOfflinePlayer(actor, "Alice");
 
         when(firms.getFirmsByNameCount("Acme")).thenReturn(0);
         when(firms.getFirmsOwnedByCount(actor.toString())).thenReturn(0);
@@ -338,7 +320,6 @@ class FirmServiceImplTest {
     @Test
     void createFirm_firstFirmEver_passesCooldownGate() {
         UUID actor = UUID.randomUUID();
-        stubOfflinePlayer(actor, "Alice");
         when(firms.getFirmsByNameCount("Acme")).thenReturn(0);
         when(firmConfig.hasCreateCooldown()).thenReturn(true);
         // Never created a firm → null elapsed → not blocked.
@@ -385,7 +366,6 @@ class FirmServiceImplTest {
     @Test
     void createFirm_rejectsDuplicateName() {
         UUID actor = UUID.randomUUID();
-        stubOfflinePlayer(actor, "Alice");
 
         when(firms.getFirmsByNameCount("Acme")).thenReturn(1);
         assertThatThrownBy(() -> svc.createFirm("Acme", actor)).isInstanceOf(ExceedsLimitException.class);
@@ -395,7 +375,6 @@ class FirmServiceImplTest {
     @Test
     void createFirm_rejectsWhenOwnerAtLimit() {
         UUID actor = UUID.randomUUID();
-        stubOfflinePlayer(actor, "Alice");
 
         when(firms.getFirmsByNameCount("Acme")).thenReturn(0);
         when(firms.getFirmsOwnedByCount(actor.toString())).thenReturn(3);

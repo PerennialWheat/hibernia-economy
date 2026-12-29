@@ -14,15 +14,15 @@ import io.paradaux.business.threading.BusinessMessages;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.Test;
 
-class FirmInfoCommandTest {
+class FirmInfoCommandTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmPlayerService players = mock(FirmPlayerService.class);
     private final FirmService firms = mock(FirmService.class);
     private final FirmTransactionService transactions = mock(FirmTransactionService.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player sender = mock(Player.class);
+    private final ServerPlayer sender = mock(ServerPlayer.class);
     private final FirmCommands command =
             new FirmCommands(players, null, firms, transactions, null, null, message, null);
 

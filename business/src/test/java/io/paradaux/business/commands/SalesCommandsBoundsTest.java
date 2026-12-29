@@ -15,17 +15,17 @@ import io.paradaux.business.threading.BusinessMessages;
 import io.paradaux.treasury.api.SalesQueryApi;
 import io.paradaux.treasury.api.TreasuryApi;
 import java.util.UUID;
-import org.bukkit.entity.Player;
+import net.minecraft.server.level.ServerPlayer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-class SalesCommandsBoundsTest {
+class SalesCommandsBoundsTest implements io.paradaux.hibernia.testsupport.MinecraftTest {
     private final FirmService firms = mock(FirmService.class);
     private final FirmStaffService staff = mock(FirmStaffService.class);
     private final SalesQueryApi sales = mock(SalesQueryApi.class);
     private final BusinessMessages message = mock(BusinessMessages.class);
-    private final Player player = mock(Player.class);
+    private final ServerPlayer player = mock(ServerPlayer.class);
     private final SalesCommands commands = new SalesCommands(
             sales,
             null,
@@ -42,7 +42,7 @@ class SalesCommandsBoundsTest {
         Firm firm = new Firm();
         firm.setFirmId(12);
         firm.setDisplayName("Acme");
-        when(player.getUniqueId()).thenReturn(actor);
+        when(player.getUUID()).thenReturn(actor);
         when(firms.getFirmByNameOrId("Acme")).thenReturn(firm);
         when(staff.hasPermission(12, actor, RolePermission.SALES_READ)).thenReturn(true);
         when(staff.hasPermission(12, actor, RolePermission.SALES_SUMMARY)).thenReturn(true);
