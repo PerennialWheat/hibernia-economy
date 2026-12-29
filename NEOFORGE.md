@@ -105,7 +105,7 @@ The three economy mods use one release identity. NeoForge CI follows the
 upstream development format `YYYY.M.RUN.ATTEMPT-dev-gSHA12`, using the UTC
 build month and the checked-out commit. For pull requests this identifies
 the tested merge commit. The manifest records its full SHA and jar checksums.
-CI runs `python3 -B ops/package-release.py --verify-built` after building all six mods.
+CI runs `python3 -B ops/package-release.py --package-built` after building all six mods on a clean runner.
 It checks the pinned revisions, mod IDs, game versions and release metadata without publishing or deploying.
 
 On PerennialWheat/hibernia-economy, keep NeoForge CI active. The fork disables
@@ -126,11 +126,14 @@ and remove superseded jars. Realty and both Elements mods version independently.
 [NeoForge Actions](https://github.com/PerennialWheat/hibernia-economy/actions/workflows/neoforge.yml)
 runs on pushes and pull requests targeting `neoforge`. Use **Run workflow** on that branch or
 `gh workflow run neoforge.yml --ref neoforge -R PerennialWheat/hibernia-economy` for the full
-nightly suite. The schedule is 08:37 UTC. Leave the default branch on `neoforge` for scheduling.
+nightly suite. Include `[full-ci]` in the tip commit message to run the same checks on push
+without starting a second workflow. The schedule is 08:37 UTC. Leave the default branch on `neoforge` for scheduling.
 
 | Check | When | Evidence |
 |---|---|---|
 | Pinned Java 21 builds, database tests, REST coverage, staging and deployment fixtures, six mod jars | Every run | Build log and seven-day `neoforge-reports` artifact |
+| Downloadable candidate | Push, nightly and manual | Seven-day `neoforge-candidate-<sha>` with the six-mod ZIP, REST application, Treasury and Business API jars and SHA-256 checksums. Keep the three standalone jars out of the server mods folder. |
+| Explorer and REST Docker images | Nightly and manual | Local runner builds from the inherited Dockerfiles. No registry login, image push or deployment. |
 | Economy Explorer reusable workflow | Every run | Typecheck, lint, identity rollback, unit and SQL coverage. Knip is informational. |
 | REST contract | When the committed spec changes | Breaking-change comparison with the PR base or previous push |
 | Flyway and accounting | Every run | Clean and dirty upgrades, validation, money invariants, rejection canary, generated Explorer types and Wrapped SQL |
@@ -204,8 +207,14 @@ npm ci --prefix ops/integration/headless --ignore-scripts
 python -B ops/integration/neoforge-smoke.py --build --runtime ../server --players
 ```
 
-The multiplayer check uses Node 22 or newer. Install the locked dependencies once and again when
-the lockfile changes. The uuid override keeps the offline driver's transitive dependencies on a
+The multiplayer check uses Node 22 or newer and the REST application built by
+`:treasury-rest-api:bootJar` (included with `--build`). Keep just one boot jar in
+`treasury-rest-api/build/libs` when running locally. The runner starts REST on a random
+loopback port after migrations with the disposable signing key and webhook dispatcher disabled.
+It tests balances, private history, cross-firm denials, webhook URL rejection and authentication
+before and after key rotation and revocation. It never sends a webhook.
+
+Install the locked dependencies once and again when the lockfile changes. The uuid override keeps the offline driver's transitive dependencies on a
 patched CommonJS release. For server startup alone, omit both the npm install and `--players`.
 
 The runner reads the existing EULA file and copies only the libraries directory. With no
@@ -270,7 +279,14 @@ Run the same startup command with `--extended` in place of `--players` for sched
 manual CI coverage. CI also selects this mode when the integration harness or Treasury’s
 Elements adapter changes. It includes the normal three-player test and needs a Java 21
 JDK with the Java Debug Interface, a temporary filesystem supporting hard links and access to
-the pinned Create 6.0.10 download on Modrinth. No additional mods go into the release.
+the pinned Create 6.0.10 and LuckPerms 5.4.150 downloads on Modrinth. Install the locked
+Explorer dependencies first with `npm ci --prefix economy-explorer --ignore-scripts`.
+No additional mods go into the release.
+
+Explorer reads both sides of the in-game payment through its production account history query.
+A separate copy of the stopped world checks government issuance and current-access flags,
+LuckPerms group changes, the Explorer membership tables and REST access loss. These flags
+change only in the disposable database. The Playwright suite uses its own signed-session fixtures.
 
 The runner copies the clean stopped fixture for each scenario. Create requires a modded client
 handshake, so the Create copy uses a server-only test mod to register an actual item vault and

@@ -119,6 +119,12 @@ if any outcome is uncertain. Never edit historical ledger postings.
 
 ## Acceptance checks
 
+When using government API keys, verify both LuckPerms synchronization and REST
+revocation. If the last synchronized member disappears, REST treats the empty
+table as stale. Under the upstream policy a group-backed government key can
+still work even with the owner access check enabled. Explicitly revoke the key
+when removing an official. See [government key policy](wiki/government-api-keys.md).
+
 Use disposable accounts and a private region on staging. Check `/treasuryapi`,
 `/bal`, a two-way payment and an insufficient-funds refusal. Buy one item
 while a payment is in progress, sell it back and retry with a full inventory.

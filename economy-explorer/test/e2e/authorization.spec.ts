@@ -262,6 +262,14 @@ test('government account members can open related transactions from My data; rev
     await policy.conn.query('INSERT INTO explorer_lp_group_member (lp_group, player_uuid_bin, synced_at) VALUES (?, ?, NOW())', [policy.key, bin(policy.player)]);
     await visit(page, `/transactions/${txnId}`);
     await expect(page.getByRole('heading', { name: `Transaction #${txnId}` })).toBeVisible();
+    // A sync can delete a current membership long before its freshness window expires.
+    await policy.conn.query('DELETE FROM explorer_lp_group_member WHERE lp_group = ? AND player_uuid_bin = ?', [policy.key, bin(policy.player)]);
+    await page.reload();
+    await expect(page.locator(GATE)).toBeVisible();
+    await expect(page.getByRole('heading', { name: `Transaction #${txnId}` })).toHaveCount(0);
+    await policy.conn.query('INSERT INTO explorer_lp_group_member (lp_group, player_uuid_bin, synced_at) VALUES (?, ?, NOW())', [policy.key, bin(policy.player)]);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: `Transaction #${txnId}` })).toBeVisible();
     await policy.conn.query('UPDATE explorer_lp_group_member SET synced_at = NOW() - INTERVAL 2 HOUR WHERE player_uuid_bin = ?', [bin(policy.player)]);
     await visit(page, `/transactions/${txnId}`);
     await expect(page.locator(GATE)).toBeVisible();

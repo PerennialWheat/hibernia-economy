@@ -9,7 +9,7 @@ import protocol from 'minecraft-protocol';
 const port = Number(process.argv[2]);
 const phase = process.argv[3];
 assert(Number.isInteger(port) && port > 1023 && port <= 65535);
-assert(['fresh', 'restart', 'crash', 'recover'].includes(phase));
+assert(['fresh', 'restart', 'crash', 'recover', 'government'].includes(phase));
 const whitelist = JSON.parse(readFileSync('whitelist.json', 'utf8'));
 assert.deepEqual(whitelist.map(p => p.name), ['SmokeAda', 'SmokeBo', 'SmokeCy']);
 
@@ -94,7 +94,20 @@ function player({ name, uuid }) {
   };
 }
 
-async function keys(a, b, business) {
+async function api(token, path, status, body) {
+  const port = Number(process.env.REST_PORT);
+  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+  const response = await fetch('http://127.0.0.1:' + port + '/api/v1/' + path, {
+    method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  assert.equal(response.status, status, path + ' returned ' + response.status + ', expected ' + status);
+  if (status === 200) return response.json();
+  await response.body?.cancel();
+}
+
+async function keys(a, b, business, firmAccount, unrelated) {
   const kind = business ? 'Business' : 'Personal';
   const base = '/treasuryapi ' + kind.toLowerCase();
   const issue = base + ' issue' + (business ? ' MapleWorks' : '');
@@ -107,13 +120,28 @@ async function keys(a, b, business) {
   const id = issued.match(/#(\d+)/)[1];
   const token = line => line.match(/(?:^|\s)([\w-]+\.[\w-]+\.[\w-]+)(?:\s|$)/)?.[1];
   assert.ok(token(issued), 'Missing issued credential');
+  const account = firmAccount ?? issued.match(/account (\d+)/)[1];
+  const path = 'accounts/' + account;
+  const balance = await api(token(issued), path + '/balance', 200);
+  assert.equal(String(balance.accountId), account);
+  assert.equal(Number(balance.balance), business ? 50 : 9987.66);
+  const history = await api(token(issued), path + '/transactions', 200);
+  assert.equal(String(history.accountId), account);
+  assert.ok(history.items.some(row => row.message?.includes(business ? 'Invoice 42' : 'Test11C')),
+    'Missing gameplay posting in REST history');
+  if (unrelated) await api(token(issued), 'accounts/' + unrelated + '/transactions', 403);
+  await api(token(issued), 'webhooks', 200);
+  await api(token(issued), 'webhooks', 400, { url: 'http://127.0.0.1/' });
   await a.command(base + ' list', new RegExp('#' + id + (business ? ' Firm #.*all accounts' : ' Account .*') + '.*Active'));
   await b.command(base + (business ? ' revoke ' : ' reissue ') + id,
     business ? /not a proprietor/ : /do not own that API key/);
   const rotate = base + ' reissue ' + id;
   const rotated = await a.command(rotate, new RegExp(kind + ' key #' + id + ' reissued'));
   assert.ok(token(rotated) && token(rotated) !== token(issued), 'Expected credential rotation');
+  await api(token(issued), path + '/transactions', 401);
+  await api(token(rotated), path + '/transactions', 200);
   await a.command(base + ' revoke ' + id, new RegExp(kind + ' API key #' + id + ' has been revoked'));
+  await api(token(rotated), path + '/transactions', 401);
   await a.command(rotate, /has been revoked and cannot be reissued/);
   console.log(kind, 'key ownership, rotation and revocation verified');
 }
@@ -140,14 +168,38 @@ async function business(a, b) {
   await b.command('/business offer accept MapleWorks', /You have accepted a job offer to join MapleWorks/);
   await a.command('/business staff list MapleWorks', /SmokeBo .* Employee joined/);
   await b.command('/business withdraw MapleWorks 1', /do not have permission/);
-  await keys(a, b, true);
+  await keys(a, b, true, account, other);
   await a.command('/business staff promote MapleWorks SmokeBo', /SmokeBo has been promoted to Supervisor/);
   await a.command('/business staff demote MapleWorks SmokeBo', /SmokeBo has been demoted to Employee/);
   await a.command('/business fire MapleWorks SmokeBo', /SmokeBo has been fired from MapleWorks/);
   console.log('Firm account isolation, staff transitions and employee permissions verified');
 }
 
+async function government(a, b) {
+  await Promise.all([a.ready, b.ready]);
+  await b.command('SMOKE_WITNESS', /SMOKE_WITNESS_OK/);
+  const account = process.env.GOV_ACCOUNT;
+  const issue = '/treasuryapi government issue ' + account;
+  await a.command(issue, /permission|access|command\.unknown/);
+  await a.command('SMOKE_PERMISSION', /SMOKE_GRANTED/);
+  await a.command(issue, /must be a member or authorizer/);
+  await a.command('SMOKE_JOIN', /SMOKE_JOIN_OK/);
+  const line = await a.command(issue, /Government API key #\d+ issued/);
+  const id = line.match(/#(\d+)/)[1];
+  const token = line.match(/(?:^|\s)([\w-]+\.[\w-]+\.[\w-]+)(?:\s|$)/)?.[1];
+  assert.ok(token);
+  const path = 'accounts/' + account + '/transactions';
+  await api(token, path, 200);
+  await api(token, 'accounts/' + process.env.OTHER_ACCOUNT + '/transactions', 403);
+  await a.command('SMOKE_LEAVE', /SMOKE_LEAVE_OK/);
+  await api(token, path, 403);
+  await a.command('/treasuryapi government revoke ' + id, /has been revoked/);
+  await api(token, path, 401);
+  console.log('Government permission, group sync, REST isolation, membership loss and revocation verified');
+}
+
 async function exercise() {
+  if (phase === 'government') return government(player(whitelist[0]), player(whitelist[1]));
   if (phase === 'crash' || phase === 'recover') {
     const buyer = player(whitelist[1]);
     await buyer.ready;

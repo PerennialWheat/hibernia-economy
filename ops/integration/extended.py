@@ -212,3 +212,73 @@ def verify_crash(root, env, running_server, verify_console, sql, port, players, 
             raise RuntimeError("Retry was not rejected by the pending-delivery hold")
         verify_console("\n".join(line for line in lines if line not in (expected[0], refused[0])), False)
         print(f"{stage} crash verified: correct ledger, no replay, hold retained", flush=True)
+
+
+def verify_permissions(root, env, running_server, rest_api, sql, player_port, db_port, password, players):
+    """Exercise actual LuckPerms membership changes and REST access on a separate world copy."""
+    ada, bo = (player["uuid"] for player in players[:2])
+    gov = sql("SELECT account_id FROM accounts WHERE display_name='GovSecurity'")
+    other = sql("SELECT account_id FROM accounts WHERE display_name='MapleWorks Corporate Account'")
+    sql("UPDATE feature_flags SET enabled=1 WHERE name IN "
+        "('treasury.government_api_keys','treasury.government_key_access_check');"
+        "INSERT INTO explorer_group(name,luckperms_node) VALUES ('SmokeStaff','group.smokestaff');")
+    with snapshot(root) as work:
+        url = "https://cdn.modrinth.com/data/Vebnzrzj/versions/dKAPoPGd/LuckPerms-NeoForge-5.4.150.jar"
+        with urlopen(url, timeout=60) as response:
+            data = response.read()
+        if sha256(data).hexdigest() != "f161a939c7320e8a30569c37aae2c0f5bbb3cfbd77bebb233bd0f0787a2d0ef9":
+            raise ValueError("Unexpected LuckPerms checksum")
+        (work / "mods/luckperms.jar").write_bytes(data)
+        cfg = work / "config/treasuryapi/config.yml"
+        cfg.write_text(cfg.read_text(encoding="utf8").replace("interval-seconds: 1800", "interval-seconds: 2"),
+                       encoding="utf8")
+        with running_server(work) as (_, send, wait), rest_api(work, db_port, password) as api:
+            wait("Group reconciliation cron scheduled", 10)
+            send("lp creategroup smokestaff")
+            wait("smokestaff was successfully created", 15)
+            send("gov account member addgroup GovSecurity smokestaff")
+            wait("Added group smokestaff", 15)
+            driver = HERE / "headless/players.mjs"
+            with sp.Popen(["node", str(driver), str(player_port), "government"], cwd=work,
+                          env=dict(env, REST_PORT=api, GOV_ACCOUNT=gov, OTHER_ACCOUNT=other)) as client:
+                try:
+                    # REST treats an entirely empty group table as a stale sync and fails open.
+                    # Keep a second real member so removing Ada tests a known-fresh snapshot.
+                    wait("<SmokeBo> SMOKE_WITNESS", 45, client)
+                    send("lp user SmokeBo parent add smokestaff")
+                    wait("smokebo now inherits permissions from smokestaff", 10, client)
+                    send('tellraw SmokeBo "SMOKE_WITNESS_OK"')
+                    wait("<SmokeAda> SMOKE_PERMISSION", 30, client)
+                    send("lp user SmokeAda permission set treasuryapi.government.issue true")
+                    wait("treasuryapi.government.issue", 10, client)
+                    send('tellraw SmokeAda "SMOKE_GRANTED"')
+                    for action, marker, expected in (("add", "JOIN", "1"), ("remove", "LEAVE", "0")):
+                        wait("<SmokeAda> SMOKE_" + marker, 25, client)
+                        send("lp user SmokeAda parent " + action + " smokestaff")
+                        for _ in range(24):
+                            membership = sql(f"""
+                                SELECT COUNT(*) FROM explorer_lp_group_member WHERE lp_group='smokestaff'
+                                  AND player_uuid_bin=uuid_to_bin('{ada}');
+                                SELECT COUNT(*) FROM explorer_lp_group_member WHERE lp_group='smokestaff'
+                                  AND player_uuid_bin=uuid_to_bin('{bo}');
+                                SELECT COUNT(*) FROM explorer_group_member JOIN explorer_group USING(group_id)
+                                  WHERE name='SmokeStaff' AND source='luckperms' AND player_uuid_bin=uuid_to_bin('{ada}');
+                            """)
+                            if membership.splitlines() == [expected, "1", expected]:
+                                break
+                            time.sleep(.35)
+                        else:
+                            raise RuntimeError("LuckPerms did not reconcile " + action)
+                        send(f'tellraw SmokeAda "SMOKE_{marker}_OK"')
+                    if client.wait(timeout=30):
+                        raise RuntimeError("Government driver failed")
+                except Exception:
+                    for line in (work / "console.log").read_text(encoding="utf8", errors="replace").splitlines():
+                        if re.search(r"^\S+(?:Exception|Error):|smokestaff|/ERROR", line):
+                            print(re.sub(r"[\w-]{12,}\.[\w-]+\.[\w-]+", "[redacted]", line.replace(password, "***"))[:200])
+                    raise
+                finally:
+                    if client.poll() is None:
+                        client.kill()
+    if sql("SELECT revoked AND token IS NULL FROM api_keys WHERE key_type='GOVERNMENT'") != "1":
+        raise RuntimeError("Expected exactly one revoked government credential")

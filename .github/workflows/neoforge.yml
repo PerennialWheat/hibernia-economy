@@ -15,7 +15,18 @@ jobs:
   explorer:
     uses: ./.github/workflows/explorer-check.yml
     with:
-      e2e: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      e2e: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]') }}
+
+  explorer-image:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Explorer image locally without registry credentials
+        run: docker build -t "hibernia-explorer:$GITHUB_SHA" economy-explorer
 
   build:
     runs-on: ubuntu-latest
@@ -171,7 +182,7 @@ jobs:
         run: sh gradlew build --max-workers=2
       - name: Verify all six NeoForge mod jars against the pinned checkouts
         working-directory: hibernia-economy
-        run: python3 -B ops/package-release.py --verify-built
+        run: python3 -B ops/package-release.py --package-built --output "$RUNNER_TEMP/candidate"
 
       - name: Verify three players on a fresh NeoForge server and after restart
         if: vars.MINECRAFT_EULA == 'true'
@@ -180,25 +191,52 @@ jobs:
         env:
           MINECRAFT_EULA: ${{ vars.MINECRAFT_EULA }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL_CI: ${{ contains(github.event.head_commit.message, '[full-ci]') }}
         run: |
           (cd ops/integration/headless && npm_config_ignore_scripts=true bash ../../ci-npm-install.sh)
           mode=--players
           # Also exercise the extended suite whenever its harness or the settlement boundary changes.
-          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
+          if [[ "$FULL_CI" == true || "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              ! git diff --quiet "$BASE" HEAD -- ops/integration treasury/src/main/java/io/paradaux/treasury/elements; then
             mode=--extended
           fi
           python3 -B ops/integration/neoforge-smoke.py "$mode"
+      - name: Stage rolling API and REST artifacts
+        working-directory: hibernia-economy
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          dest="$RUNNER_TEMP/candidate"
+          cp "business/business-api/build/libs/business-api-4.0.0-$VERSION.jar" "$dest/"
+          cp "treasury/treasury-api/build/libs/treasury-api-$VERSION.jar" "$dest/"
+          cp "treasury-rest-api/build/libs/treasury-rest-api-$VERSION.jar" "$dest/"
+          (cd "$dest" && sha256sum *.jar > jars.sha256 && sha256sum -c *.sha256)
+      - name: Build REST image locally without registry credentials
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
+        working-directory: hibernia-economy
+        run: |
+          mkdir "$RUNNER_TEMP/rest"
+          cp "$RUNNER_TEMP"/candidate/treasury-rest-api-*.jar "$RUNNER_TEMP/rest/app.jar"
+          docker build -f treasury-rest-api/Dockerfile -t "hibernia-rest:$GITHUB_SHA" "$RUNNER_TEMP/rest"
       - name: Check executed tests before focused reruns replace the full reports
         working-directory: hibernia-economy
         run: python3 -B ops/ci-test-report.py >>"$GITHUB_STEP_SUMMARY"
       - name: Mutate shared financial logic and stress concurrent party creation
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[full-ci]')
         working-directory: hibernia-economy
         run: |
           sh gradlew :common:pitest --rerun
           cd realty
           JAVA_TOOL_OPTIONS=-Drealty.partyTestRounds=1000 sh gradlew :realty-backend:test --tests '*ConcurrencyTest$NewParty*' --rerun
+      - name: Retain candidate and API jars for review
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: neoforge-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Save coverage and failing test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

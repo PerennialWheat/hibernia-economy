@@ -1,7 +1,7 @@
 """Disposable NeoForge server smoke test. Python 3.11+, Docker and Java 21."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from hashlib import md5, sha256
 import json
 import os
@@ -392,7 +392,45 @@ def interrupt_purchase(container, sql, send, wait, client):
     send('tellraw SmokeAda "SMOKE_ROLLBACK_OK"')
 
 
-def run_players(root, port, first, send, wait, sql, container):
+@contextmanager
+def rest_api(root, db_port, password):
+    """Use the actual server key and migrated disposable schema. Never publish the log."""
+    jars = [p for p in (ROOT / "treasury-rest-api/build/libs").glob("*.jar")
+            if not p.name.endswith(("-plain.jar", "-sources.jar", "-javadoc.jar"))]
+    if len(jars) != 1:
+        raise RuntimeError("Expected one REST application jar. Run :treasury-rest-api:clean :treasury-rest-api:bootJar")
+    jar = jars[0]
+    config = (root / "config/treasuryapi/config.yml").read_text(encoding="utf8")
+    secret = re.search(r"^  jwt-secret: (base64:\S+)", config, re.M)
+    if not secret:
+        raise RuntimeError("Missing generated TreasuryAPI secret")
+    env = dict(java_env(), SERVER_ADDRESS="127.0.0.1", SERVER_PORT="0",
+               DB_URL=f"jdbc:mariadb://127.0.0.1:{db_port}/{DATABASE}", DB_USERNAME="smoke",
+               DB_PASSWORD=password, JWT_SECRET=secret[1], WEBHOOK_ENABLED="false")
+    log = root / "rest.log"
+    with log.open("wb") as out, sp.Popen(["java", "-Xmx384m", "-jar", str(jar)], cwd=root,
+                                         env=env, stdout=out, stderr=sp.STDOUT) as proc:
+        try:
+            for _ in range(180):
+                output = log.read_text(encoding="utf8", errors="replace")
+                bound = re.search(r"Tomcat started on port (\d+)", output)
+                if proc.poll() is not None:
+                    raise RuntimeError("REST startup failed")
+                if bound:
+                    yield bound[1]
+                    return
+                time.sleep(.5)
+            raise TimeoutError("REST startup")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except sp.TimeoutExpired:
+                    proc.kill()
+
+
+def run_players(root, port, first, send, wait, sql, container, rest_port):
     phase = "fresh" if first else "restart"
     if first:
         send("forceload add 32 32")
@@ -409,7 +447,8 @@ def run_players(root, port, first, send, wait, sql, container):
         wait("Replaced a slot at 33, 201, 34", 15)
 
     driver = ROOT / "ops/integration/headless/players.mjs"
-    with sp.Popen(["node", str(driver), str(port), phase], cwd=root, env=java_env()) as client:
+    with sp.Popen(["node", str(driver), str(port), phase], cwd=root,
+                  env=dict(java_env(), REST_PORT=rest_port or "")) as client:
         try:
             if first:
                 wait("<SmokeAda> SMOKE_SELECTION", 135, client)
@@ -500,7 +539,7 @@ def running_server(root, options=()):
                     server.wait()
 
 
-def boot(root, sql, first, player_port, container):
+def boot(root, sql, first, player_port, container, db_port, password):
     postings = None
     with running_server(root) as (_, send, wait):
         def console():
@@ -534,7 +573,8 @@ def boot(root, sql, first, player_port, container):
         sql("SELECT COUNT(*) FROM Party; SELECT COUNT(*) FROM elements_server_shop_account;")
         if player_port:
             wait(f"Starting Minecraft server on 127.0.0.1:{player_port}", 5)
-            run_players(root, player_port, first, send, wait, sql, container)
+            with rest_api(root, db_port, password) if first else nullcontext() as rest_port:
+                run_players(root, player_port, first, send, wait, sql, container, rest_port)
             for name in PLAYERS:
                 wait(f"{name} left the game", 15)
             postings = check_payments(sql)
@@ -548,13 +588,29 @@ def boot(root, sql, first, player_port, container):
     return postings
 
 
+def explorer_history(sql, port, password):
+    rows = sql("""SELECT p.account_id, t.txn_id, p.amount FROM ledger_txns t
+                  JOIN ledger_postings p USING(txn_id) WHERE t.message LIKE '%Test11C' ORDER BY p.amount""")
+    expected = [[int(account), int(txn), float(amount)] for account, txn, amount in
+                (line.split("\t") for line in rows.splitlines())]
+    if ([row[2] for row in expected] != [-12.34, 12.34] or expected[0][0] == expected[1][0]
+            or expected[0][1] != expected[1][1]):
+        raise RuntimeError("Expected both sides of the in-game payment")
+    sp.run(["node", "--conditions=react-server", "--import", "tsx", "../ops/integration/explorer-history.ts",
+            json.dumps(expected)], cwd=ROOT / "economy-explorer", check=True, timeout=45,
+           # Resolve Next's bundled server-only marker exactly as a server component does.
+           env=dict(java_env(), NODE_PATH=str(ROOT / "economy-explorer/node_modules/next/dist/compiled"),
+                    DB_HOST="127.0.0.1", DB_PORT=port, DB_USERNAME="smoke",
+                    DB_PASSWORD=password, DB_NAME=DATABASE))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, help="Copy only libraries from a local server installation")
     parser.add_argument("--build", action="store_true", help="Rebuild the pinned mods before local verification")
     parser.add_argument("--players", action="store_true", help="Exercise three loopback-only protocol players")
     parser.add_argument("--extended", action="store_true",
-                        help="Also run Create hopper tests and two process-loss scenarios in disposable copies")
+                        help="Also check Explorer history, Create, crash recovery and LuckPerms in disposable fixtures")
     args = parser.parse_args()
     if args.extended:
         args.players = True
@@ -571,6 +627,9 @@ def main():
     refs = package["revisions"]()
     if args.build:
         package["build"]()
+        if args.players:
+            wrapper = [str(ROOT / "gradlew.bat")] if os.name == "nt" else ["sh", "gradlew"]
+            sp.run([*wrapper, ":treasury-rest-api:bootJar"], cwd=ROOT, check=True)
         if refs != package["revisions"]():
             raise RuntimeError("Checkout changed during the build")
     files = package["assemble"](refs)
@@ -584,7 +643,7 @@ def main():
             original = None
             for first in (True, False):
                 try:
-                    postings = boot(root, sql, first, player_port, container)
+                    postings = boot(root, sql, first, player_port, container, port, password)
                     if first:
                         original = postings
                     elif postings != original:
@@ -600,12 +659,15 @@ def main():
                 print("Clean boot passed" if first else "Restart passed", flush=True)
             if args.extended:
                 extra = runpy.run_path(str(ROOT / "ops/integration/extended.py"))
+                explorer_history(sql, port, password)
                 extra["verify_create"](root, java_env(), running_server, verify_console, check_market, sql)
                 # Both copies start at the same clean inventory snapshot. Only the last
                 # scenario changes committed money in this disposable database.
                 for stage in ("unpaid", "paid"):
                     extra["verify_crash"](root, java_env(), running_server, verify_console, sql,
                                           player_port, identities(), stage)
+                extra["verify_permissions"](root, java_env(), running_server, rest_api, sql, player_port,
+                                            port, password, identities())
                 if not sql((ROOT / "ops/money-invariants.sql").read_text(encoding="utf8")).startswith("OK\t"):
                     raise RuntimeError("Money invariants failed after crash recovery")
 

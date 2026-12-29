@@ -17,7 +17,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Classify 66 excluded unit files (556 annotations). Identify related tests or startup checks for 52 and record remaining assertions for all 66. The mappings do not certify equivalence.
 - [x] Inventory 142 live candidates outside the ChestShop package. Track the separate mock-client test, the 65 ChestShop tests and the legacy hopper benchmark independently. See [inventory usage](NEOFORGE.md#paper-test-inventory).
 - [x] Rehearse a clean boot and restart with the six pinned mods, WorldEdit and WorldGuard, a disposable world and a fresh database. Check all Flyway versions, accounting, government fixture, save and shutdown. See [server runner](NEOFORGE.md#disposable-neoforge-startup).
-- [ ] Resolve Realty's optional WorldEdit and WorldGuard metadata versus actual class loading. Missing classes caused startup failure with exit code zero. Install both for now.
+- [x] Declare WorldEdit and WorldGuard as required by Realty and check their server dependency metadata in the packaged jar (11H).
 
 ## 11C · Headless multiplayer
 
@@ -30,7 +30,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Enable six upstream unit suites for directory balance lookup, Business reload errors, personal, firm and government key handlers and Explorer UI access. Share registry bootstrap across the three mods.
 - [x] Exercise rejected payments, history, cross-firm account isolation, staff permissions and transitions, and personal and business key lifecycles with two non-operators.
 - [x] Check five transactions, ten postings, firm balances, employment history and revoked key scopes on fresh startup and restart. See [runner instructions](NEOFORGE.md#disposable-neoforge-startup).
-- [ ] 60 unit files remain excluded. The linked protocol scenarios cover selected assertions. Government key issuance with elevated permissions and REST authentication still need separate end-to-end coverage in this runner.
+- [x] Follow up on the 60 exclusions and government credentials in 11H and 11I.
 
 ## 11E · Elements shops and Realty
 
@@ -53,6 +53,19 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Bind a Create 6.0.10 item vault using a disposable server-side fixture. Exercise real hopper insertions and restocking before and after restart. Vanilla protocol clients cannot perform Create's modded handshake.
 - [x] Stop the disposable JVM after stock reservation before commit, then independently after commit before delivery. Check the physical intent, review hold, receipt, postings, balances and saved stock on recovery. See [extended checks](NEOFORGE.md#extended-storage-and-crash-verification).
 - [ ] Client rendering, full modpack interactions and power loss during a world save remain outside the automated scenarios. Retain manual review for ambiguous deliveries.
+
+## 11H · Paper test coverage and dependency checks
+
+- [x] Restore six Business suites covering firm services, API snapshots, info, deposits, sales bounds and aliases plus Treasury transaction commands. The seven suites executed 156 cases locally. Keep the Paper baseline and reject new exclusions above the reviewed per-module ceilings.
+- [x] Verify the Realty mod descriptor and release gate against missing, optional or client-only region dependencies. Install both WorldEdit and WorldGuard.
+- [ ] 53 JVM files remain excluded (23 Treasury, 25 Business, 5 TreasuryAPI). See `ops/paper-inventory.py` for each remaining assertion and related coverage. A linked scenario does not establish full parity.
+
+## 11I · Minecraft, REST and Explorer
+
+- [x] Verify personal and firm credentials from live Minecraft against the real REST application. Check gameplay payments, balances, firm isolation, rotation, revocation, webhook listing and invalid target rejection. Check both sides of the same payment with Explorer's production history query.
+- [x] Exercise group-backed government credentials with the deployment LuckPerms jar, an explicit permission grant, two players and membership removal. Add browser coverage for losing and regaining a synchronized grant. Keep browser fixtures separate from the disposable Minecraft database.
+- [ ] Preserve the [upstream stale-sync rule](wiki/government-api-keys.md) pending an upstream decision. An empty group snapshot can leave a valid government key usable after its last member is removed. Revoke affected credentials explicitly. External webhook transport and retry delivery remain outside the Minecraft runner.
+- [x] Stage the candidate and API jars and build both container images without publishing. Keep inherited Paper, publisher and deploy workflows disabled. See [CI modes](NEOFORGE.md#continuous-verification).
 
 ## 10F · Automated verification
 

@@ -13,6 +13,20 @@ EXTENDED = runpy.run_path(str(Path(__file__).with_name("extended.py")))
 
 
 class ServerSmokeTest(unittest.TestCase):
+    def test_explorer_history_requires_both_legs(self):
+        with patch("subprocess.run") as launch:
+            for invalid in ("", "1\t8\t-12.34", "1\t8\t-12.34\n2\t9\t12.34",
+                            "1\t8\t-12.34\n1\t8\t12.34", "1\t8\t-12.34\n2\t8\t12.35"):
+                with self.assertRaises(RuntimeError):
+                    SMOKE["explorer_history"](lambda _: invalid, "54000", "scratch-only")
+            launch.assert_not_called()
+            SMOKE["explorer_history"](lambda _: "1\t8\t-12.34\n2\t8\t12.34", "54000", "scratch-only")
+            launch.assert_called_once()
+            args, kwargs = launch.call_args
+            self.assertEqual(kwargs["env"]["DB_HOST"], "127.0.0.1")
+            self.assertEqual(kwargs["env"]["DB_PORT"], "54000")
+            self.assertNotIn("scratch-only", str(args))
+
     def test_template_isolation(self):
         for mod in ("business", "treasury", "treasury-api-plugin", "realty/realty-neoforge"):
             path = SMOKE["ROOT"] / mod / "src/main/resources/config.yml"
