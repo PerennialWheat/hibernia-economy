@@ -33,6 +33,26 @@ class PortTests(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         self.base = self.commit("base", shared="old", custom="old", identical="old")
 
+    def test_divergence_scan_before_and_after_merge(self):
+        reviewed = self.commit("override", shared="port", custom="fork")
+        row = f"| repo | `{self.base}` | `{reviewed}` |"
+        refs = CHECK["audit_refs"](row, "repo")
+        self.assertEqual(refs, (self.base, reviewed))
+        with self.assertRaises(ValueError):
+            CHECK["audit_refs"](row + "\n" + row, "repo")
+        self.git("checkout", "--quiet", "--detach", self.base)
+        tip = self.commit("upstream", shared="replacement", identical="new")
+        self.git("checkout", "-q", "fork")
+        scan = CHECK["divergence_review"]
+        self.assertEqual(list(scan(self.repo, *refs, self.base, tip).values()),
+                         [set(), set(), set(), {"shared"}])
+        self.git("merge", "--quiet", "-s", "ours", tip, "-m", "retain overrides")
+        self.commit("follow up", custom="old", new="adapter", identical="new")
+        self.assertEqual(list(scan(self.repo, *refs, tip, tip).values()),
+                         [{"shared"}, {"new"}, {"custom"}, set()])
+        with self.assertRaises(ValueError):
+            scan(self.repo, tip, reviewed, tip, tip)
+
     def test_summary_includes_clean_test_workflow_and_migration_changes(self):
         for folder in ("treasury/src/test/java", ".github/workflows", "db/migration"):
             (self.repo / folder).mkdir(parents=True, exist_ok=True)

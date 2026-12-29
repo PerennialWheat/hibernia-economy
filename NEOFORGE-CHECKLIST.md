@@ -79,6 +79,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [ ] Preserve the [upstream stale-sync rule](wiki/government-api-keys.md) pending an upstream decision. An empty group snapshot can leave a valid government key usable after its last member is removed. Revoke affected credentials explicitly. The disposable test now checks this behavior and explicit revocation (11J).
 - [x] Stage the candidate and API jars and build both container images without publishing. Keep inherited Paper, publisher and deploy workflows disabled. See [CI modes](NEOFORGE.md#continuous-verification).
 
+## Divergence review
+
+- [x] Record the [five-fork behavior audit](NEOFORGE-DIVERGENCES.md) and add `ops/port-check.py --divergences` for future merges.
+- [ ] Before integrating Elements: Vault 1.1 (`716e75e`), reconcile overlapping registry APIs. Verify defensive item copies, two-way and free offers, capacity semantics and snapshot completeness in both source trees and test downstream compatibility.
+- [ ] If using AFK salary exclusions, verify the target LuckPerms context provider reports the configured AFK value. The port reads this value and cannot infer it from player inactivity.
+- [ ] Review the seven additional Business debit default grants against any external consumers before removal or reuse. Existing command annotations use `business.finance` and `business.pay`.
+
 ## 11J · Developer apps on the NeoForge stack
 
 - [x] Confirm government key denial with a fresh group snapshot, stale-sync warning and continued scoped access when the last member leaves, then HTTP 401 after revocation. Keep the policy issue in 11I open.

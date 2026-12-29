@@ -330,7 +330,8 @@ Keep manual reconciliation for ambiguous inventory state.
 
 ## Reviewing an upstream merge
 
-Start with `python -B ops/port-check.py` in the economy root. It reads local Git refs
+Read the [behavior audit](NEOFORGE-DIVERGENCES.md) and start with
+`python -B ops/port-check.py --divergences` in the economy root. It reads local Git refs
 without fetching. Check for stale mirrors, unexpected branches, dirty files and mismatched
 submodule or CI pins before choosing a baseline. Pending counts use `upstream/main`.
 Add `--docs` to check simple relative Markdown links in working files, including untracked
@@ -435,8 +436,8 @@ for selection requirements, offer disambiguation and the NeoForge event contract
 
 ## Shop stock and sale delivery
 
-Deploy Treasury with the paired Elements Vault 155e9fc and Elements Economy 76c21c0
-builds pinned in CI. Rebuild all three together even if the jar filenames are unchanged.
+Deploy Treasury with the paired Elements Vault and Elements Economy revisions
+pinned in [NeoForge CI](.github/workflows/neoforge.yml). Rebuild all three together even if the jar filenames are unchanged.
 When an external provider such as Treasury is primary, Elements skips the
 operator setup prompt. No currency preference is written by this check.
 

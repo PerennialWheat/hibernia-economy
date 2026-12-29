@@ -153,11 +153,41 @@ def parity(repo, base):
             print(f"    review additional default grant {key}")
 
 
+def audit_refs(document, name):
+    rows = re.findall(r"^\| " + re.escape(name) + r" \| `([0-9a-f]{7,40})` \| `([0-9a-f]{7,40})` \|", document, re.M)
+    if len(rows) != 1:
+        raise ValueError(f"expected one divergence baseline for {name}")
+    return rows[0]
+
+
+def divergence_review(repo, original, reviewed, base, incoming="upstream/main"):
+    """Compare committed paths, including newly merged upstream edits to old fork overrides."""
+    def paths(start, end):
+        output = git(repo, "diff", "--name-only", "--no-renames", "-z", start, end)
+        return set(output.rstrip("\0").split("\0")) if output else set()
+
+    for old, tip in ((original, reviewed), (original, base), (reviewed, "HEAD")):
+        if git(repo, "merge-base", old, tip) != git(repo, "rev-parse", old):
+            raise ValueError(f"divergence baseline {old} is not an ancestor of {tip}")
+    previous = paths(original, reviewed)
+    current = paths(base, "HEAD")
+    changed = paths(reviewed, "HEAD")
+    merged = paths(original, base)
+    pending = paths(base, incoming)
+    return {
+        "previous overrides touched by integrated upstream": merged & previous,
+        "fork differences touched since review": changed & current,
+        "no longer different from integrated upstream": previous - current,
+        "pending upstream touching fork differences": pending & current,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docs", action="store_true", help="also check simple local Markdown links in working files")
     parser.add_argument("--impact", action="store_true", help="summarize pending upstream changes in every checkout")
     parser.add_argument("--parity", action="store_true", help="compare config paths and literal permission defaults")
+    parser.add_argument("--divergences", action="store_true", help="show paths to revisit since the recorded audit")
     args = parser.parse_args()
     expected = pins(ROOT)
     failed = False
@@ -187,6 +217,14 @@ def main():
                     parity(repo, base)
             elif name in ELEMENTS:
                 mirror_check(repo, base)
+            if args.divergences:
+                document = (ROOT / "NEOFORGE-DIVERGENCES.md").read_text(encoding="utf8")
+                refs = audit_refs(document, "hibernia-economy" if name == "." else name)
+                print(f"  divergence review since {refs[1]} against {refs[0]}")
+                for label, paths in divergence_review(repo, *refs, base).items():
+                    print(f"    {label}: {len(paths)}")
+                    for path in sorted(paths):
+                        print(f"      {path}")
             if args.impact and pending != "0":
                 sys.stdout.flush()
                 subprocess.run([sys.executable, ROOT / "ops/review-upstream.py", repo,
