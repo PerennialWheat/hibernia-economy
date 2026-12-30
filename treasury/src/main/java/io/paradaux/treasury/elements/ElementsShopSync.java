@@ -60,7 +60,7 @@ public final class ElementsShopSync {
     private long redirectRevision;
     private int retryTicks;
     private final Map<ShopPosition, Object> removals = new HashMap<>();
-    private final Map<ShopKey, Object> publishing = new ConcurrentHashMap<>();
+    private final Map<ShopKey, Publication> publishing = new ConcurrentHashMap<>();
     private final Set<ShopPosition> pendingRemovals = new HashSet<>();
     // Suspended listings stay scheduled. Never remove the Elements shop or disturb its till.
     private final Set<ShopKey> suspended = new HashSet<>();
@@ -175,6 +175,22 @@ public final class ElementsShopSync {
     }
 
     private record ShopKey(ShopSource source, String id) {}
+
+    // Identity matters. A superseded completion must never clear its successor.
+    private static final class Publication {
+        final long started = System.nanoTime();
+    }
+
+    /** Server-thread operator diagnostic. Count current revisions, not superseded worker tasks. */
+    String listingStatus() {
+        long now = System.nanoTime();
+        long oldest = 0;
+        for (Publication revision : publishing.values()) oldest = Math.max(oldest, now - revision.started);
+        return "Registry: pending listings " + publishing.size() + ", oldest pending listing "
+                + oldest / 1_000_000L + " ms, awaiting rebuild " + schedule.awaitingRebuild()
+                + ", refresh retries " + retries.size() + ", pending removals " + removals.size()
+                + ", removal retries " + pendingRemovals.size();
+    }
 
     public void tickStock() {
         long revision = redirects.revision();
@@ -323,7 +339,7 @@ public final class ElementsShopSync {
         boolean complete = shop.offers().stream().noneMatch(offer -> offer.item().isEmpty());
         var listing = new ShopListing(shopKey, world, worldUuid, x, y, z, shop.server(), shop.owner(),
                 shop.visible(), shop.hologram(), complete, state, List.copyOf(offers));
-        var revision = new Object();
+        var revision = new Publication();
         publishing.put(shopKey, revision);
         record Published(int redirect, Map<String, StockWrite> rows) {}
         writer.submit(() -> {

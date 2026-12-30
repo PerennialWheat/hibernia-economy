@@ -404,6 +404,74 @@ first 200 ticks. The remaining 3,800 averaged 2.00 ms (maximum 32.31 ms).
 On game upgrades verify the Display and TextDisplay invokers against
 the mapped setters and repeat the two-viewer sign check.
 
+## 12H transitions and shared vaults
+
+Replayed the saved 12G world with two modded MCP clients and a disposable
+database per run. The baseline used Hibernia `1021d4c3` and Elements
+Economy `089f544`. Each run began with 1,024 automated barrel shops
+(256 per chunk) plus seven preview shops. Each player moved 400 blocks
+away and back every 200 ticks for six cycles. After the first six cycles,
+link all 1,024 to one Create item vault, add a second offer to each, run
+the two hopper tests below, then repeat six cycles. Each return inserts
+four matching items per shop. The control repeated the initial six cycles
+with the same blocks and inventories and an empty Elements store.
+
+### Server tick event timings
+
+Each cell is mean / p99 / maximum milliseconds between Pre and Post,
+including the disposable probe. One run per build with JFR sampling.
+The first transition starts within seconds of both players joining.
+
+| Phase | Baseline | Updated |
+| --- | ---: | ---: |
+| First 200 ticks | 13.83 / 50.96 / 72.72 | 38.97 / 62.14 / 69.14 |
+| Next 1,000 ticks | 2.36 / 19.15 / 31.81 | 7.05 / 50.01 / 51.02 |
+| Register links and offers, 400 ticks | 3.26 / 11.62 / 17.25 | 3.17 / 9.03 / 14.05 |
+| 1,024 hoppers, 360 ticks | 2.88 / 6.47 / 21.05 | 2.86 / 7.24 / 20.94 |
+| Shared vault feed, 360 ticks | 2.84 / 6.04 / 10.08 | 2.88 / 6.45 / 7.60 |
+| Six linked round trips, 1,200 ticks | 2.50 / 18.05 / 27.99 | 2.42 / 17.47 / 22.53 |
+
+The first 1,200 ticks had 9 intervals above 50 ms before and 45 after.
+For first-cycle intervals above 15 ms, 78/86 baseline and 403/429 updated
+server-thread samples included Minecraft's `ChunkMap.processUnloads`.
+The control peaked at 91.41 ms and had 20 intervals above 50 ms.
+Its first-cycle samples included the same path 197 out of 209 times.
+This confirms the stalls can occur without shops. It does not isolate
+the build's contribution to the larger early count.
+No interval exceeded 50 ms during either run's later 2,320 ticks. Leave
+Minecraft chunk saving and unload ordering intact. The data supports
+bounding shop work, without establishing a general TPS improvement.
+
+### Registry and inventory checks
+
+The collection pass now rotates through groups of up to 32 members at
+a time, visiting at most 128 group members per tick and yielding against
+the existing soft deadline. Individual locations still have their own
+limits. The separate notification cap remains 32 per tick. Check chunk
+residency once per distinct linked vault per 40-tick cycle. A hot group
+keeps its place and a new hint covers members already visited. No change
+to trade events, financial concurrency or silent-change recovery.
+
+Both runs passed all 34 inventory checkpoints with no duplicate live
+display IDs. Both clients ended with 1,031 signs and 1,031 previews.
+Querying active rows about every 0.56 seconds gave these approximate
+times from the start of each input to the first matching sample.
+
+| Work | Baseline | Updated |
+| --- | ---: | ---: |
+| Add 1,024 second offers over 64 ticks | 7.4 s | 7.5 s |
+| Feed four diamonds per shop from 63 to 67 | 3.0 s | 2.7 s |
+| Feed 24 diamonds into the shared vault | 11.2 s | 11.2 s |
+
+The last row includes roughly nine seconds of hopper movement. Each
+diamond offer then reported 91 available (67 local plus the same 24
+shared) and 2,597 capacity. Never sum shared stock as physical inventory.
+Both original materials finished with 512 active rows each, 281 per row.
+The latest status command reported 524 pending listings with zero pending
+stock updates during initial publication. During the two feed tests the
+sampled stock writer ages reached 28 and 91 ms respectively. Both queues
+drained with zero retries. Writer age alone cannot measure end-to-end lag.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale

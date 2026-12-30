@@ -163,7 +163,7 @@ public final class ElementsBridge {
         String connections = pool == null ? "unavailable" : pool.getActiveConnections() + " active, "
                 + pool.getIdleConnections() + " idle, " + pool.getThreadsAwaitingConnection() + " waiting";
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                writer.status() + "\nTreasury database: " + connections));
+                writer.status() + "\n" + sync.listingStatus() + "\nTreasury database: " + connections));
     }
 
     public void reviewDelivery(net.minecraft.server.level.ServerPlayer player, String page, String trade, String expected) {

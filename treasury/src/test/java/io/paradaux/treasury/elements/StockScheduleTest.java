@@ -9,6 +9,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StockScheduleTest {
     @Test
+    void rebuildCountExcludesRepeatedHintsDirtyReadsAndRetiredShops() {
+        var schedule = new StockSchedule<Integer>(() -> 0);
+        schedule.rebuild(1);
+        schedule.rebuild(1);
+        schedule.rebuild(2);
+        schedule.rebuild(3);
+        schedule.changed(4);
+        assertThat(schedule.awaitingRebuild()).isEqualTo(3);
+        schedule.track(1);
+        schedule.forget(2);
+        assertThat(schedule.awaitingRebuild()).isOne();
+        schedule.tick(60, ignored -> {});
+        assertThat(schedule.awaitingRebuild()).isZero();
+    }
+
+    @Test
     void chunkBurstYieldsWithoutDroppingOrStarvingWork() {
         var clock = new java.util.concurrent.atomic.AtomicLong();
         var schedule = new StockSchedule<Integer>(clock::get);

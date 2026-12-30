@@ -586,6 +586,14 @@ age measures time waiting in the writer, including retries. Replacing a
 pending value retains its age until its turn completes. This excludes time
 in the inventory notification queue and downstream caches.
 
+The Registry line counts distinct shops with a current listing write awaiting
+completion, including completion callbacks waiting for the server thread.
+Its age starts at submission. Superseded revisions do not count. Shops still
+awaiting a rebuild, refresh retries, pending removals and removal retries
+are separate. Zero pending stock updates alone does not mean new shops are
+searchable. During sustained automation compare these counters with physical
+stock and the directory, since changes can still be waiting for a refresh.
+
 If a loaded container position is vanilla air, Treasury suspends the listing
 at the next refresh. This includes either half of a double chest. The shop,
 offers and till stay in Elements. The listing can return once all recorded

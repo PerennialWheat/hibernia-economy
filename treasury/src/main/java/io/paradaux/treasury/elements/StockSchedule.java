@@ -24,6 +24,10 @@ final class StockSchedule<K> {
     private int interval;
     private int size;
 
+    int awaitingRebuild() {
+        return rebuild.size();
+    }
+
     void rebuild(K key) {
         rebuild.add(key);
     }

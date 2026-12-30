@@ -151,7 +151,6 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Test FIFO stock coalescing, failed writes, deactivation, in-flight replacements and continuing progress across 1,024 tokens. Bound catch-up bursts and yield to queued sales.
 - [x] Share the notification budget across inventory changes and chunk loads. Stagger displays and indexed vault restocks. Cache controller method discovery and skip unnecessary sign-only quotes.
 - [x] Verify direct slot replacement in the other half of a double chest, two shops sharing a tagged vault, simultaneous MCP purchases and automation across a recovery interval. See [12C measurements](NEOFORGE-READINESS.md#12c-shop-synchronization).
-- [ ] Monitor directory lag when many multi-offer shops cross stack boundaries together. Compare oldest pending writer age with actual stock observations. Keep recovery for silent inventory mutations.
 
 ### 12D - Unattended shops and registry lifecycle
 
@@ -161,7 +160,6 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Verify eight offers survive conversion to admin stock and back. Check independent preview settings and sign height after restart with both MCP clients.
 - [x] Compare 1,024 force-loaded eight-offer shops with two MCP players nearby and 400 blocks away. See [12D measurements](NEOFORGE-READINESS.md#12d-unattended-shops).
 - [x] [Profile departures and returns](NEOFORGE-READINESS.md#12d-transition-profile) with two MCP clients, cold terrain, loaded endpoints and an idle hopper removal and restoration control.
-- [ ] A single chunk or shared vault can still exceed the soft collection budget. Profile high fan-out separately if it causes stalls.
 
 ### 12E and 12F - Display and registry profiling
 
@@ -169,7 +167,6 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Skip empty display cycles when both features are off. Compare item components directly across both Elements source sets.
 - [x] [Measure 10,000 physical shops](NEOFORGE-READINESS.md#12f-registry-at-10000-shops), compare active offers and stock across builds, exercise both clients' finder results and profile directory SQL.
 - [x] Combine the Elements visibility and hologram updates. Verify mixed flag values and neighboring offers against MariaDB.
-- [ ] Distinguish pending listing publications from stock updates in delivery diagnostics. Zero pending stock updates can coexist with a backlog of new listings.
 - [x] [Packet-only displays](NEOFORGE-READINESS.md#packet-only-shop-displays) on 1.21.1. Verify per-client visibility, tracking, unload, reconnect, respawn, dimension changes, removal and cold-start preference loading. Add headless spawn and world-entity checks.
 - [ ] Watch transition traffic in crowded markets. Check compatibility if a server mod depends on native display entities or rewrites entity packets.
 
@@ -178,7 +175,14 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] [Verify modded previews and held-item search](NEOFORGE-READINESS.md#12g-modded-displays-and-stability) with two NeoForge clients. Check unloads, reconnects, heap counts and stock recovery during a MariaDB interruption.
 - [x] [Recheck the 12G findings](NEOFORGE-READINESS.md#12g-follow-up). Use synced sign fields, keep hashes out of modded held-item titles and evict preview preferences at logout. Verify a hidden viewer can reconnect without a preview flash.
 - [x] Trace the remaining player to LuckPerms' expiring context cache. No independent strong path appeared in the captured heap.
-- [ ] Recheck display invoker targets on Minecraft upgrades. Investigate first-cycle stalls if they recur on a warmed server.
+- [ ] Recheck display invoker targets on Minecraft upgrades.
+
+### 12H - Transitions and shared vaults
+
+- [x] [Profile cold and warmed transitions](NEOFORGE-READINESS.md#12h-transitions-and-shared-vaults) with both clients, shared storage and a control with no shops. Keep save ordering unchanged.
+- [x] Time-slice chunk and vault membership, exercise relinks and hot groups and check residency per vault. Verify 1,024 multi-offer shops across stack boundaries and compare stock writer ages with directory lag.
+- [x] Separate listing publications, rebuilds, removals and retries from stock updates in `/shop deliveries status`. Observe pending publications with zero stock updates.
+- [ ] Monitor early unload stalls. The updated build had more intervals above 50 ms during the initial six round trips. The empty registry also reproduced stalls. Repeat paired trials before attributing the difference to shop code.
 
 ## Monitoring and compatibility
 
