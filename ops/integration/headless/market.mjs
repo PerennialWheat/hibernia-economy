@@ -39,6 +39,24 @@ async function menu(client, action, icons) {
   };
 }
 
+// Listen before creation. The sign can arrive while the owner is still pricing the offer.
+async function createDisplayedShop(owner) {
+  const entities = minecraftData('1.21.1').entitiesByName;
+  const missing = new Set([entities.item_display.id, entities.text_display.id]);
+  const spawns = on(owner.client, 'spawn_entity', { signal: AbortSignal.timeout(15000) });
+  try {
+    await priceShop(owner);
+    for await (const [packet] of spawns) {
+      if (packet.x === 33.5 && packet.z === 34.5 && packet.y >= 202 && packet.y < 204) {
+        missing.delete(packet.type);
+        if (missing.size === 0) return;
+      }
+    }
+  } finally {
+    await spawns.return();
+  }
+}
+
 async function priceShop(owner) {
   await owner.command('/shop create buy', /Buy shop created/);
   const client = owner.client;
@@ -131,7 +149,7 @@ export async function market(a, b, c, fresh) {
   await a.command('SMOKE_MARKET', /SMOKE_MARKET_READY/);
   await a.command('/realty delete testplot', /do not have permission to delete regions/);
   if (fresh) {
-    await priceShop(a);
+    await createDisplayedShop(a);
     await a.command('SMOKE_VAULT', /SMOKE_VAULT_READY/);
     await a.command('/shop vault link', /Stock vault ready/);
     await a.command('SMOKE_BARREL', /SMOKE_BARREL_READY/);

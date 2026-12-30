@@ -165,12 +165,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 ### 12E and 12F - Display and registry profiling
 
-- [x] [Compare signs and previews independently](NEOFORGE-READINESS.md#12e-display-and-hopper-costs) with 1,024 hoppers, two clients, synchronized inserts and server network counters. Keep native tracking for now.
+- [x] [Compare signs and previews independently](NEOFORGE-READINESS.md#12e-display-and-hopper-costs) with 1,024 hoppers, two clients, synchronized inserts and server network counters. Native tracking is the baseline for the follow-up below.
 - [x] Skip empty display cycles when both features are off. Compare item components directly across both Elements source sets.
 - [x] [Measure 10,000 physical shops](NEOFORGE-READINESS.md#12f-registry-at-10000-shops), compare active offers and stock across builds, exercise both clients' finder results and profile directory SQL.
 - [x] Combine the Elements visibility and hologram updates. Verify mixed flag values and neighboring offers against MariaDB.
 - [ ] Distinguish pending listing publications from stock updates in delivery diagnostics. Zero pending stock updates can coexist with a backlog of new listings.
-- [ ] Evaluate packet-only displays only with coverage for chunk tracking, visibility settings, entity IDs, reconnects and mod compatibility. The measured bottleneck is entity searches by hoppers.
+- [x] [Packet-only displays](NEOFORGE-READINESS.md#packet-only-shop-displays) on 1.21.1. Verify per-client visibility, tracking, unload, reconnect, respawn, dimension changes, removal and cold-start preference loading. Add headless spawn and world-entity checks.
+- [ ] Watch transition traffic in crowded markets. Check compatibility if a server mod depends on native display entities or rewrites entity packets.
 
 ## Monitoring and compatibility
 

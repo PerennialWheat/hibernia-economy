@@ -102,6 +102,11 @@ public final class ShopToggleService {
         }
 
         @Override
+        public boolean previewPending(UUID player) {
+            return loading.contains(player);
+        }
+
+        @Override
         public void set(UUID player, boolean visible) {
             if (player.equals(applying)) return;
             loading.remove(player);

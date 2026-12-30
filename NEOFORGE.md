@@ -561,8 +561,12 @@ its item display. The shop sign remains visible.
 For dense hopper markets, profile with the server-wide `[player_shops]` switches
 `item_display` and `sign` in `config/elements_economy/features.toml`. Restart
 after changing them. Turning off item previews globally keeps signs available.
-A player's preview preference only changes what that client sees. Hoppers
-still search the server's display entities. See the [controlled measurements](NEOFORGE-READINESS.md#12e-display-and-hopper-costs).
+The fork sends [vanilla display packets](NEOFORGE-READINESS.md#packet-only-shop-displays)
+without adding entities to the world. Hoppers no longer search them. Mods
+that use entity selectors or tracking events should use the Elements shop
+registry instead. Update Elements Economy and Vault together with Treasury
+so the initial preference lookup can finish before previews appear.
+No client mod is required for these displays.
 
 Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
 with rebuilds. One slow read can exceed the budget. Rebuilds always get at

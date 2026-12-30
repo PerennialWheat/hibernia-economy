@@ -51,6 +51,8 @@ function player({ name, uuid }) {
       .find(node => node.extraNodeData?.name === 'treasuryapi');
     if (api) appsVisible = api.children.some(index => nodes[index].extraNodeData?.name === 'apps');
   });
+  // Entity tracking starts only after the client has received the shop chunk.
+  client.on('chunk_batch_finished', () => client.write('chunk_batch_received', { chunksPerTick: 10 }));
   client.on('position', data => {
     client.write('teleport_confirm', { teleportId: data.teleportId });
     client.write('position_look', { ...data, onGround: true });

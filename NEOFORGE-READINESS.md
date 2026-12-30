@@ -200,6 +200,44 @@ A follow-up can hold hopper count fixed and vary sign visibility to isolate
 the cost of display entities in the hopper search. Avoid changing hopper
 behavior or forcing additional chunks in production based on this profile.
 
+## Packet-only shop displays
+
+The fork now sends vanilla item and text display packets directly to tracking
+players. The detached models reserve Minecraft entity IDs without joining
+the world. Late viewers receive full metadata. Existing viewers receive
+dirty fields, including resets. Moving a display re-pairs its viewers.
+The render cycle still spans 20 ticks. Server entity selectors, tracking
+events and mods that depend on world entities no longer see these displays.
+
+Using the [12E setup](#12e-display-and-hopper-costs), the two clients received
+the expected counts in each phase while the server had zero display entities.
+Both builds moved 61,440 diamonds. Times below are mean server event
+milliseconds per tick. The baseline is the previous 12E after column.
+Each row compares one run per implementation, not a production guarantee.
+
+| Mode | Native idle | Packet idle | Native inserts | Packet inserts |
+| --- | ---: | ---: | ---: | ---: |
+| Neither | 0.97 | 0.94 | 1.89 | 1.64 |
+| Signs | 7.01 | 1.09 | 2.91 | 1.44 |
+| Both | 16.41 | 2.08 | 6.17 | 2.54 |
+| Items | 9.26 | 1.95 | 4.32 | 2.96 |
+
+With both enabled, idle p95 was 2.91 ms. Combined idle traffic dropped
+from 165 to 52 KiB per 100 ticks. Switching all 1,024 shops from signs
+to both raised transition traffic from 347 to 832 KiB over 40 ticks
+because sign heights changed. Normal item rotation sends metadata only.
+
+Both MCP clients verified separate preview preferences, rotating items,
+signs, range changes and cleanup. Also checked dimension transfer, death,
+reconnect, actual chunk unload and return, shop removal and a server
+restart. A temporary packet counter initially failed on a closed channel.
+After fixing the probe, the reconnect test passed with no duplicate
+display IDs. A separate cold-start retest after adding the pending
+preference check sent zero item spawns to the hidden player and 1,023
+to the other after one shop was removed. The timing run preceded that
+small preference fix. The headless market check verifies both spawn
+types and checks for leaked tagged server entities.
+
 ## 12E display and hopper costs
 
 Two Fabric MCP clients stayed 123 blocks below the market, inside tracking
@@ -231,8 +269,7 @@ item. There was no consistent speedup across these single runs. Hopper
 searches dominated the both-on sample (261 of 311 execution samples).
 Packet-only displays could eliminate those entities but would require us
 to own per-player spawning, movement, metadata, removal and tracking across
-chunk changes and reconnects. Keep the native path and existing defaults.
-For a crowded market, test signs alone first.
+chunk changes and reconnects. The [packet-only follow-up](#packet-only-shop-displays) now handles this tracking.
 
 ## 12F registry at 10000 shops
 

@@ -499,6 +499,9 @@ def run_players(root, port, first, send, wait, sql, container, rest_port):
             send("tp SmokeCy 32.5 201 32.5 -26.565 28")
             if first:
                 wait("<SmokeAda> SMOKE_VAULT", 20, client)
+                # The owner saw both spawn packets. Neither display belongs to the world.
+                send("execute unless entity @e[tag=elements_economy_shop_display] run say SMOKE_PACKET_DISPLAYS")
+                wait("[Server] SMOKE_PACKET_DISPLAYS", 5, client)
                 send("tp SmokeAda 33.5 201 32.5 -45 22")
                 send('tellraw SmokeAda "SMOKE_VAULT_READY"')
                 wait("<SmokeAda> SMOKE_BARREL", 20, client)
