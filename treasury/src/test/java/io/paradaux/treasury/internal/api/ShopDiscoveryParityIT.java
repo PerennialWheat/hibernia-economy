@@ -6,6 +6,7 @@ import io.paradaux.treasury.api.market.ChestShopShopRecord;
 import io.paradaux.treasury.api.market.ShopLocation;
 import io.paradaux.treasury.api.market.ShopResult;
 import io.paradaux.treasury.api.market.ShopSearchQuery;
+import io.paradaux.treasury.mappers.ChestShopMarketMapper;
 import io.paradaux.treasury.testsupport.IntegrationTestBase;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
@@ -43,6 +44,23 @@ class ShopDiscoveryParityIT extends IntegrationTestBase {
     }
 
     // ---- archived owners -------------------------------------------------------
+
+    @Test
+    void elementsFlagsCoverEveryOfferOnlyAtThePublishedPosition() throws Exception {
+        insertShop("world", 1, 64, 1, "DIAMOND", false, null, null, null, null, 1, 1);
+        insertShop("world", 1, 64, 1, "EMERALD", false, null, null, null, null, 1, 1);
+        insertShop("world", 2, 64, 1, "DIAMOND", false, null, null, null, null, 1, 1);
+        var mapper = injector.getInstance(ChestShopMarketMapper.class);
+        for (boolean visible : List.of(false, true)) {
+            for (boolean hologram : List.of(false, true)) {
+                mapper.setElementsShopFlags("world", 1, 64, 1, visible, hologram);
+                assertThat(shopQuery.shopsInChunk("world", 0, 0)).hasSize(3).allSatisfy(row -> {
+                    assertThat(row.visible()).isEqualTo(row.signX() == 2 || visible);
+                    assertThat(row.hologram()).isEqualTo(row.signX() == 2 || hologram);
+                });
+            }
+        }
+    }
 
     @Test
     void archivedBusinessAccountShopIsExcludedFromSearchAndSuggestions() throws Exception {

@@ -557,6 +557,13 @@ chunks on each axis. Leaving that area removes display entities on their
 next turn. Hoppers and stock synchronization continue in force-loaded
 chunks. A hidden preview is suppressed when the client starts tracking
 its item display. The shop sign remains visible.
+
+For dense hopper markets, profile with the server-wide `[player_shops]` switches
+`item_display` and `sign` in `config/elements_economy/features.toml`. Restart
+after changing them. Turning off item previews globally keeps signs available.
+A player's preview preference only changes what that client sees. Hoppers
+still search the server's display entities. See the [controlled measurements](NEOFORGE-READINESS.md#12e-display-and-hopper-costs).
+
 Treasury reads up to 32 dirty shops per tick with a soft 2 ms budget shared
 with rebuilds. One slow read can exceed the budget. Rebuilds always get at
 least one entry when pending. Recovery scans keep their separate cadence.

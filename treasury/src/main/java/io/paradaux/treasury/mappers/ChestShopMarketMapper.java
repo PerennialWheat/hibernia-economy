@@ -234,6 +234,20 @@ public interface ChestShopMarketMapper {
             @Param("stock") Integer stock,
             @Param("capacity") Integer capacity);
 
+    // Elements publishes both flags together for every offer at the physical position.
+    @Update("""
+            UPDATE chestshop_shop SET visible = #{visible}, hologram = #{hologram}
+             WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}
+               AND (visible <> #{visible} OR hologram <> #{hologram})
+            """)
+    void setElementsShopFlags(
+            @Param("world") String world,
+            @Param("x") int x,
+            @Param("y") int y,
+            @Param("z") int z,
+            @Param("visible") boolean visible,
+            @Param("hologram") boolean hologram);
+
     @Update("""
             UPDATE chestshop_shop SET visible = #{visible}
              WHERE world = #{world} AND sign_x = #{x} AND sign_y = #{y} AND sign_z = #{z}

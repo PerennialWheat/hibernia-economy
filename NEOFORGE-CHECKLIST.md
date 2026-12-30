@@ -161,7 +161,16 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] Verify eight offers survive conversion to admin stock and back. Check independent preview settings and sign height after restart with both MCP clients.
 - [x] Compare 1,024 force-loaded eight-offer shops with two MCP players nearby and 400 blocks away. See [12D measurements](NEOFORGE-READINESS.md#12d-unattended-shops).
 - [x] [Profile departures and returns](NEOFORGE-READINESS.md#12d-transition-profile) with two MCP clients, cold terrain, loaded endpoints and an idle hopper removal and restoration control.
-- [ ] If dense automation remains costly, compare entity searches with and without signs at fixed hopper count before changing display mechanics. High fan-out from a single chunk or shared vault can still exceed the soft collection budget.
+- [ ] A single chunk or shared vault can still exceed the soft collection budget. Profile high fan-out separately if it causes stalls.
+
+### 12E and 12F - Display and registry profiling
+
+- [x] [Compare signs and previews independently](NEOFORGE-READINESS.md#12e-display-and-hopper-costs) with 1,024 hoppers, two clients, synchronized inserts and server network counters. Keep native tracking for now.
+- [x] Skip empty display cycles when both features are off. Compare item components directly across both Elements source sets.
+- [x] [Measure 10,000 physical shops](NEOFORGE-READINESS.md#12f-registry-at-10000-shops), compare active offers and stock across builds, exercise both clients' finder results and profile directory SQL.
+- [x] Combine the Elements visibility and hologram updates. Verify mixed flag values and neighboring offers against MariaDB.
+- [ ] Distinguish pending listing publications from stock updates in delivery diagnostics. Zero pending stock updates can coexist with a backlog of new listings.
+- [ ] Evaluate packet-only displays only with coverage for chunk tracking, visibility settings, entity IDs, reconnects and mod compatibility. The measured bottleneck is entity searches by hoppers.
 
 ## Monitoring and compatibility
 

@@ -200,6 +200,87 @@ A follow-up can hold hopper count fixed and vary sign visibility to isolate
 the cost of display entities in the hopper search. Avoid changing hopper
 behavior or forcing additional chunks in production based on this profile.
 
+## 12E display and hopper costs
+
+Two Fabric MCP clients stayed 123 blocks below the market, inside tracking
+range. The same four force-loaded chunks held 1,024 eight-offer barrels and
+1,024 idle downward hoppers. The probe switched the two global display flags
+in memory, verified entity counts, then inserted 12 diamonds per hopper in
+each phase. Each build moved 61,440 diamonds. The flat world, Java 21,
+NeoForge 21.1.268 and distance settings matched the transition profile.
+
+| Mode | Idle before ms | Idle after ms | Inserts after ms | Both clients KiB idle after | Hopper search samples after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Neither | 0.95 | 0.97 | 1.89 | 0.25 | 0 |
+| Signs | 7.16 | 7.01 | 2.91 | 47.03 | 100 |
+| Both | 15.29 | 16.41 | 6.17 | 165.06 | 261 |
+| Items | 7.75 | 9.26 | 4.32 | 101.14 | 121 |
+| Neither again | 0.90 | 0.99 | 1.54 | 0.23 | 2 |
+
+Mean server event times cover 100 ticks after 40 transition ticks and
+100 ticks after injection. The first setup tick of each insert was excluded.
+Successful transfers put hoppers on cooldown, reducing searches. Outgoing
+bytes include unrelated packets on both connections. The first 40 ticks
+adding signs sent 664 KiB, adding previews sent 347 KiB and removing signs
+sent 47 KiB. Flight Recorder counts are approximate three-second samples
+from inside each idle window with both HopperBlockEntity and getEntities
+on the server stack. They are not counts of calls.
+
+The new comparison avoids serializing and hashing an unchanged rendered
+item. There was no consistent speedup across these single runs. Hopper
+searches dominated the both-on sample (261 of 311 execution samples).
+Packet-only displays could eliminate those entities but would require us
+to own per-player spawning, movement, metadata, removal and tracking across
+chunk changes and reconnects. Keep the native path and existing defaults.
+For a crowded market, test signs alone first.
+
+## 12F registry at 10000 shops
+
+The probe added 8,976 single-offer barrels in 36 additional loaded chunks
+with displays off. Each database ended with 10,000 shops, 17,168 active
+offers and 17,168 distinct stock tokens. Comparing by location and item key
+found no differences in visibility, hologram flags, stock or capacity.
+The added shops produced 17,952 single-table UPDATE statements before and
+8,976 after on the isolated MariaDB server. The two independent public API
+setters remain available. This reduction applies only to flag publication.
+
+During the second bulk load, 15,169 offers had reached SQL while delivery
+status reported zero pending stock updates. Initial listing writes use a
+different queue. All offers eventually published. The probe created 12
+shops per tick, including block placement and registration. First-time
+fixture construction exceeded 300 ms in both runs. These setup spikes are
+excluded from idle figures. REST tests ran concurrently with part of the
+second load, so elapsed publication times are not compared.
+
+Both players submitted searches together. From clicking Search to observing
+the results menu took 292 ms for diamond and 203 ms for emerald, including
+40 ms polling and client/network latency. MariaDB 11.4.5 ANALYZE FORMAT=JSON
+medians on the second database (five runs after one warmup) were as follows.
+
+| Query | Median ms | Plan |
+| --- | ---: | --- |
+| Finder, 10,000 diamond offers | 15.54 | Scan and sort |
+| Finder, 1,024 emerald offers | 2.34 | idx_shop_item and sort |
+| Explorer REST directory, 50 rows | 8.77 | Scan and sort |
+| Directory at offset 17,000 | 28.33 | Scan and sort |
+| Emerald directory | 1.59 | idx_shop_item and sort |
+| Directory count | 7.06 | Scan |
+
+These are SQL timings for the mapper projections and filters, excluding
+HTTP and browser rendering. One owner, skewed items and a warm database
+limit generalization. The stock-dependent ordering uses computed values.
+An extra simple item index would duplicate existing selective access.
+Keep the current indexes and full finder results. Profile deep paging on
+representative data before changing pagination or adding write overhead.
+
+With 40 chunks loaded, both display switches off and the default 300-second
+recovery cadence, a 600-tick sample during recovery averaged 0.82 ms with
+a 1.11 ms p95 and a 1.81 ms maximum. The post-tick portion averaged 0.05 ms.
+Samples included StockSchedule count and capacity work. The MariaDB
+multi-table UPDATE counter stayed at 824 throughout the sample. This covers
+30 seconds of steady recovery, not a full timed pass. No polling or worker
+settings changed.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale

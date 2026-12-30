@@ -386,8 +386,7 @@ public final class ElementsShopSync {
             marketMapper.upsertShop(parameters);
             rows.put(offer.key(), new StockWrite(token, stock, capacity));
         }
-        market.setShopVisibility(world, x, y, z, shop.visible());
-        market.setShopHologram(world, x, y, z, shop.hologram());
+        marketMapper.setElementsShopFlags(world, x, y, z, shop.visible(), shop.hologram());
         if (shop.complete()) {
             for (String key : previous.keySet()) market.deactivateShopOffer(world, x, y, z, key);
         }
