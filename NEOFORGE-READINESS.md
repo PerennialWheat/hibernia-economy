@@ -318,6 +318,60 @@ multi-table UPDATE counter stayed at 824 throughout the sample. This covers
 30 seconds of steady recovery, not a full timed pass. No polling or worker
 settings changed.
 
+## 12G modded displays and stability
+
+Tested economy `cf4cc68a` and Elements Economy `a255a60` on NeoForge
+21.1.268 with two MCP clients, a flat world, view and simulation distances
+of four, no spawn chunks and a disposable MariaDB instance. Both clients
+had matching item mods. This focused test covers neither arbitrary custom
+renderers nor clients missing the mod that registers an item.
+
+Seven previews covered Create 6.0.10 (cogwheel, mechanical press, renamed
+enchanted wrench and blaze burner), AE2 19.2.20 (Fluix Crystal and 64k
+item cell) and Sophisticated Storage 1.6.33.2306 (diamond chest). The
+registry retained the wrench name and Unbreaking II. Held-item `/find`
+returned the correct coordinates for the wrench and crystal. The crystal
+menu title exposed a namespaced key with a hash suffix.
+
+The other 1,024 shops each started with one cogwheel or crystal in a
+barrel. Move both players 400 blocks away and back every 200 ticks for
+20 cycles. Insert four matching items per hopper 45 ticks after each
+return. Then stay in range for 1,800 ticks, inserting four items every
+100 ticks. All 58 inventory checkpoints matched the expected loaded
+count and total. At steady state each connection tracked 1,031 items
+and 1,031 signs. No duplicate live display IDs were observed.
+
+| Server tick event interval | Ticks | Mean ms | p95 ms | p99 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unload and return | 4,000 | 2.09 | 8.85 | 16.43 | 46.28 |
+| In range with database interruption | 1,800 | 1.28 | 1.94 | 3.90 | 56.72 |
+
+These are Pre to Post event timings including the probe, excluding work
+outside that interval. The single interval over 50 ms occurred at step
+410, before the database stop at step 1,144. During about 25 seconds
+offline, the sampled retry backlog stayed at 1,024 stock updates despite
+repeated inserts. Within 15 seconds of restart the backlog cleared.
+Both materials had 512 active rows each, with minimum and maximum stock
+153 (156,672 total). This tests stock publication only. Realty also
+logged stale connection errors and its recovery was not exercised here.
+
+Live heap after collection at cycles 0, 10 and 20 measured 585.6, 581.8
+and 582.0 MiB near the shops and 584.0, 573.0 and 572.8 MiB away. Every
+away snapshot had zero display fronts, audiences, hoppers and barrels.
+Three disconnects with two intervening reconnects left zero audiences,
+one server player and one network listener each time. Shop keys reached
+2,062 while shop and registry row counts held at 1,031. Ownership of the
+retained references remains unverified. The preview cache also stores
+UUIDs until the preference store resets. This short run cannot exclude
+growth with unique players or longer uptime.
+
+Across the recording, 42 collections excluding forced heap inspections
+accounted for 154 ms of pauses, with a maximum of 38.1 ms. Grouping JFR
+server-thread allocation samples by the first matching stack frame put
+`ShopDisplays.setSign` first among shop methods (about 1,215 MiB weighted
+allocation, including codec work). This measures temporary allocation
+volume across the recording, not retained memory.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale

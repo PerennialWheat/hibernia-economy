@@ -173,6 +173,13 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 - [x] [Packet-only displays](NEOFORGE-READINESS.md#packet-only-shop-displays) on 1.21.1. Verify per-client visibility, tracking, unload, reconnect, respawn, dimension changes, removal and cold-start preference loading. Add headless spawn and world-entity checks.
 - [ ] Watch transition traffic in crowded markets. Check compatibility if a server mod depends on native display entities or rewrites entity packets.
 
+### 12G - Modded displays and stability
+
+- [x] [Verify modded previews and held-item search](NEOFORGE-READINESS.md#12g-modded-displays-and-stability) with two NeoForge clients. Check unloads, reconnects, heap counts and stock recovery during a MariaDB interruption.
+- [ ] Profile sign serialization before changing display metadata. Preserve text components, reset packets and per-viewer behavior.
+- [ ] Trace the single remaining player and listener after logout in a longer run with distinct users. Check preview preference cache growth and late asynchronous loads. Repeated logins by two users cannot establish a bound.
+- [ ] Investigate the internal item key in the held Fluix Crystal search title. Preserve exact component matching.
+
 ## Monitoring and compatibility
 
 - [x] Compare Explorer Knip findings by file, category and symbol with the merged main revision in CI. At 5b07b8f6 all 141 findings matched 776febfb. Review new entries in the job summary. Analysis failures still fail the step.
