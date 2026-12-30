@@ -157,6 +157,49 @@ the rotating item.
 
 The fixture used vanilla barrels. Large modded slot limits need separate checks.
 
+## 12D transition profile
+
+On NeoForge 21.1.268 with Java 21, two Fabric MCP clients travelled together
+between X 0 and 400 at Y -60 in a disposable flat world. Each stage ran four
+round trips with 100 ticks between moves. View and simulation distance were
+four. A temporary probe timed ServerTickEvent.Pre through Post, including
+both teleport calls. Java Flight Recorder sampled the server thread at a
+requested 2 ms interval. These windows exclude work between ticks and are
+not directly interchangeable with the earlier server tick ring measurements.
+
+| Stage | Departure peak ms | Return peak ms | Ticks over 50 ms / 800 |
+| --- | ---: | ---: | ---: |
+| Empty route, first visit included | 60.01 | 54.42 | 8 |
+| 1,024 shops with hoppers, four market chunks pinned | 20.22 | 30.84 | 0 |
+| Both endpoints pinned, hoppers present | 11.46 | 14.83 | 0 |
+| Both pinned, hoppers removed | 5.19 | 8.24 | 0 |
+| Both pinned, hoppers restored | 9.98 | 10.49 | 0 |
+
+Both players teleported in the same tick. On the first departure the two
+teleport calls took 54.33 ms combined. Allocation samples showed chunk
+creation via ServerChunkCache.getChunk. Subsequent slow ticks included
+ChunkMap.processUnloads and the first return included ChunkSerializer.write
+under ChunkMap.save. All eight overruns occurred on that first round trip.
+The empty route's other three round trips peaked at 24.13, 20.98 and
+22.67 ms. The earlier 67 ms tick had no trace, so its exact cause remains
+unknown. These runs used a fixed order and warmed terrain before adding
+shops. They cannot rule out an additional cost on a cold market.
+
+The market used eight offers per barrel and text signs with item previews
+off. For the last three stages, both endpoints had an 11 by 11 square of
+chunks forced loaded (242 total) to reduce chunk churn. This was a test
+control only. During the first of those stages, 794 of 811 sampled return
+stacks containing HopperBlockEntity also contained getEntities. These
+samples describe call paths, not exclusive CPU time.
+
+Over the last 60 ticks of each return window, mean tick time was 8.35 ms
+with idle hoppers, 1.49 ms after removing them and 7.25 ms after restoring
+them. All 1,024 signs returned. The flat world used default layers after
+the server logged a missing layers setting. No items moved in this test.
+A follow-up can hold hopper count fixed and vary sign visibility to isolate
+the cost of display entities in the hopper search. Avoid changing hopper
+behavior or forcing additional chunks in production based on this profile.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale
