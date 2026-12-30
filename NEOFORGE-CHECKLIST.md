@@ -176,9 +176,9 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 ### 12G - Modded displays and stability
 
 - [x] [Verify modded previews and held-item search](NEOFORGE-READINESS.md#12g-modded-displays-and-stability) with two NeoForge clients. Check unloads, reconnects, heap counts and stock recovery during a MariaDB interruption.
-- [ ] Profile sign serialization before changing display metadata. Preserve text components, reset packets and per-viewer behavior.
-- [ ] Trace the single remaining player and listener after logout in a longer run with distinct users. Check preview preference cache growth and late asynchronous loads. Repeated logins by two users cannot establish a bound.
-- [ ] Investigate the internal item key in the held Fluix Crystal search title. Preserve exact component matching.
+- [x] [Recheck the 12G findings](NEOFORGE-READINESS.md#12g-follow-up). Use synced sign fields, keep hashes out of modded held-item titles and evict preview preferences at logout. Verify a hidden viewer can reconnect without a preview flash.
+- [x] Trace the remaining player to LuckPerms' expiring context cache. No independent strong path appeared in the captured heap.
+- [ ] Recheck display invoker targets on Minecraft upgrades. Investigate first-cycle stalls if they recur on a warmed server.
 
 ## Monitoring and compatibility
 

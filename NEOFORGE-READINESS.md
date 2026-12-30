@@ -372,6 +372,38 @@ server-thread allocation samples by the first matching stack frame put
 allocation, including codec work). This measures temporary allocation
 volume across the recording, not retained memory.
 
+### 12G follow-up
+
+With Elements Economy `089f544`, both clients saw the formatted signs
+and modded previews. Held-item searches showed Guild Wrench and Fluix
+Crystal and returned their original shop locations. Query keys stayed
+unchanged. Reconnecting with previews disabled produced 1,031 signs and
+zero item spawns while the other client kept all 2,062 displays.
+Re-enabling restored all items. Logout evicts the viewer's preview
+preference and late reads skip offline players.
+
+In a live heap dump after both disconnects, the remaining player was a
+key in LuckPerms NeoForge 5.4.150's Caffeine contextsCache. Its compiled
+InlineContextManager specifies 50 ms expiry after write. Expiry does not
+guarantee immediate physical eviction. Excluding that cache edge from
+the offline graph left no strong path from the scanned roots. This is
+a single snapshot, not a long-duration leak test.
+
+Repeated the 4,000-tick transition phase in the saved world, starting at
+153 items per barrel. All 40 inventory checkpoints matched. All 1,024
+registry rows ended at 233 each, with no duplicate live display IDs.
+JFR allocation samples filtered to the two transition windows attributed
+945 vs 29 MiB to setSign and 1,913 vs 759 MiB to ShopDisplays methods
+combined. These are weighted estimates. Total sampled server-thread
+allocation rose from 9,980 to 12,471 MiB across these runs. The world
+state and warmup differed, so a whole-server speedup is unproven.
+
+The repeat averaged 2.67 ms per Pre to Post interval (p95 8.19 ms,
+maximum 116.39 ms). All 13 intervals over 50 ms occurred during the
+first 200 ticks. The remaining 3,800 averaged 2.00 ms (maximum 32.31 ms).
+On game upgrades verify the Display and TextDisplay invokers against
+the mapped setters and repeat the two-viewer sign check.
+
 ## Decisions before deployment
 
 1. Check an isolated copy of the actual target backup for ledger discrepancies, missing sale

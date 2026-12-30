@@ -90,6 +90,9 @@ public final class ShopToggleService {
             if (loading.add(player)) {
                 bridge.registryWriter().submit(() -> shopQuery.previewPreference(player), (value, failure) -> {
                     if (!loading.remove(player) || failure != null || value == null) return;
+                    // Elements evicts this preference on logout. Don't repopulate it for an offline viewer.
+                    var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+                    if (server == null || server.getPlayerList().getPlayer(player) == null) return;
                     applying = player;
                     try {
                         settings.setPreviewEnabled(player, value);

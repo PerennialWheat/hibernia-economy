@@ -224,6 +224,12 @@ public final class FindCommand implements CommandHandler {
         }
         String shorthand = shorthands.encode(item);
         if (shorthand != null && !shorthand.isBlank()) return shorthand;
+        return heldLabel(id);
+    }
+
+    static String heldLabel(ElementsItemMapper.Identity id) {
+        // Keep the serialized component hash in the search key, never in a modded item's title.
+        if (id.material().contains(":")) return id.itemName().isBlank() ? id.material() : id.itemName();
         return id.itemKey();
     }
 
