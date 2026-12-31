@@ -13,6 +13,27 @@ EXTENDED = runpy.run_path(str(Path(__file__).with_name("extended.py")))
 
 
 class ServerSmokeTest(unittest.TestCase):
+    def test_create_probe_uses_patched_then_mapped_classes_in_any_directory_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            libraries = work / "libraries"
+            server = libraries / "net/minecraft/server/1.21.1-build"
+            patched = libraries / "net/neoforged/neoforge/21.1.268/neoforge-21.1.268-server.jar"
+            mapped = server / "server-1.21.1-build-srg.jar"
+            library = libraries / "other/lib.jar"
+            elements = work / "mods/elements_economy.jar"
+            jars = [server / "server-slim.jar", server / "server-unpacked.jar",
+                    server / "server.jar", mapped, library, patched]
+            for path in [*jars, elements, work / "mods/create.jar"]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            for order in (jars, jars[::-1]):
+                with patch.object(Path, "rglob", return_value=iter(order)):
+                    self.assertEqual(EXTENDED["fixture_classpath"](work), [patched, mapped, library, elements])
+            mapped.unlink()
+            with self.assertRaisesRegex(ValueError, "mapped server jar"):
+                EXTENDED["fixture_classpath"](work)
+
     def test_grant_delivery_rejects_bad_proof_and_repeated_or_premature_retries(self):
         def receipt(event, customer, state, at, valid=True):
             body = json.dumps({"type": event, "grant": {"customerRef": customer, "status": state}})

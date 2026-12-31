@@ -38,6 +38,24 @@ def snapshot(root):
         yield work
 
 
+def fixture_classpath(work):
+    # NeoForge patches only some classes. Use the mapped server for the rest.
+    # The installer also leaves slim and unpacked jars with obfuscated methods.
+    libraries = work / "libraries"
+    patched, mapped, dependencies = [], [], []
+    for jar in sorted(libraries.rglob("*.jar")):
+        if jar.is_relative_to(libraries / "net/minecraft/server"):
+            if jar.name.endswith("-srg.jar"):
+                mapped.append(jar)
+        elif jar.is_relative_to(libraries / "net/neoforged/neoforge") and jar.name.endswith("-server.jar"):
+            patched.append(jar)
+        else:
+            dependencies.append(jar)
+    if len(patched) != 1 or len(mapped) != 1:
+        raise ValueError(f"Expected one patched and one mapped server jar, found {patched} and {mapped}")
+    return patched + mapped + dependencies + sorted((work / "mods").glob("elements_*.jar"))
+
+
 def create_fixture(work, env):
     # No players are needed in this copy. Create requires the full modded handshake.
     (work / "server.properties").write_text(
@@ -48,9 +66,7 @@ def create_fixture(work, env):
         raise ValueError("Unexpected Create 6.0.10 checksum")
     (work / "mods/create.jar").write_bytes(data)
     # Use installed server classes. Never add a test mod to a release or source installation.
-    cp = os.pathsep.join(p.as_posix() for p in [
-        *(work / "libraries").rglob("*.jar"), *(work / "mods").glob("elements_*.jar")
-    ])
+    cp = os.pathsep.join(p.as_posix() for p in fixture_classpath(work))
     args = work / "javac.args"
     args.write_text('-proc:none -classpath "' + cp + '"', encoding="utf8")
     sp.run(["javac", "@" + str(args), "-d", str(work), str(HERE / "fixtures/CreateStock.java")],
