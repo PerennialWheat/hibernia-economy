@@ -39,7 +39,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-cmd="MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb --protocol=tcp -h127.0.0.1 -uroot -e 'SHOW ENGINE INNODB STATUS' >/dev/null"
           --health-interval=5s
           --health-timeout=2s
           --health-retries=20

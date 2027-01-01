@@ -415,6 +415,27 @@ def verify_browser(root, env, running_server, rest_api, sql, player_port, db_por
             browser_suite(work, explorer, env, sql, secret, player_port, db_port, password, api, players)
 
 
+def browser_summary(output):
+    """Never copy arbitrary Playwright lines, page text or one-time credentials to CI."""
+    for line in output.decode("utf8", errors="replace").splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        count = re.match(r"^(\d+ (?:passed|failed|did not run|skipped))\b", line)
+        frame = re.search(r"\b(developer-apps\.spec|support)\.ts:(\d+):(\d+)\b", line)
+        if count:
+            yield count[1]
+        elif frame and line.startswith("at "):
+            yield "  at " + frame[0]
+        elif frame and "[chromium]" in line:
+            yield "Chromium test " + frame[0]
+        elif line.startswith(("Error:", "TimeoutError:", "Test timeout")):
+            for marker, category in (("axe on ", "accessibility"), ("sideways scroll on ", "mobile overflow"),
+                                     ("timeout", "timeout"), ("strict mode violation", "ambiguous locator"),
+                                     ("expect(", "assertion")):
+                if marker in line.lower():
+                    yield "  Browser check: " + category
+                    break
+
+
 def browser_suite(work, explorer, env, sql, secret, player_port, db_port, password, api, players):
     # Match explorer.sh. Keep the service credential in the Next process only.
     def mint(*args):
@@ -454,16 +475,15 @@ def browser_suite(work, explorer, env, sql, secret, player_port, db_port, passwo
             else:
                 raise TimeoutError("Explorer startup")
             # A failed assertion can include one-time credentials or an entire page.
-            # Report test locations only on CI. Full output remains local to the operator.
+            # Full output remains local to the operator.
             ci = os.getenv("GITHUB_ACTIONS") == "true"
             result = sp.run(["node", "node_modules/@playwright/test/cli.js", "test", "--config",
                     "playwright.live-server.config.ts", "developer-apps.spec.ts", "--trace=off",
                     "--reporter=list", "--output", str(work / "results")],
                    cwd=explorer, env=browser, timeout=600, capture_output=ci)
             if ci:
-                for line in result.stdout.decode("utf8", errors="replace").splitlines():
-                    if re.search(r"^\s*(?:\S+\s+\d+\s+\[chromium\]|\d+ (?:passed|failed))", line):
-                        print(line)
+                for line in browser_summary(result.stdout + b"\n" + result.stderr):
+                    print(line, flush=True)
             result.check_returncode()
         finally:
             if process.poll() is None:

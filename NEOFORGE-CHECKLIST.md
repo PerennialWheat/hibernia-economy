@@ -187,6 +187,7 @@ It is also available with `git show 5e1c3142:NEOFORGE-CHECKLIST.md`.
 
 ## Monitoring and compatibility
 
+- [ ] Recheck the [scheduled run failures](https://github.com/PerennialWheat/hibernia-economy/actions/runs/53169058486) on full CI. MariaDB readiness now uses the configured login over TCP. The developer-app journey failed before approval without an assertion location. Capture filtered stack locations on recurrence without logging page contents or credentials.
 - [x] Compare Explorer Knip findings by file, category and symbol with the merged main revision in CI. At 5b07b8f6 all 141 findings matched 776febfb. Review new entries in the job summary. Analysis failures still fail the step.
 - [x] Retain upstream Gradle wrappers. Both Elements builds fail configuration on 9.9.4 at `Problems.forNamespace`. Realty's 9.9.4 dry run configured successfully. Keep 8.10 and 9.4.0 respectively until upstream updates the build tooling.
 

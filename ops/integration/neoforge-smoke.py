@@ -75,7 +75,10 @@ def scratch_db():
         if not match:
             raise RuntimeError("Expected one loopback database port")
         for _ in range(60):
-            if sp.run(["docker", "exec", name, "healthcheck.sh", "--connect", "--innodb_initialized"],
+            # The temporary initialization server only accepts socket connections.
+            if sp.run(["docker", "exec", name, "sh", "-c",
+                       'MYSQL_PWD="$MARIADB_PASSWORD" mariadb --protocol=tcp -h127.0.0.1 '
+                       '-usmoke "$MARIADB_DATABASE" -e "SELECT 1"'],
                       stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=10).returncode == 0:
                 break
             time.sleep(1)

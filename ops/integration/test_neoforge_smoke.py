@@ -13,6 +13,19 @@ EXTENDED = runpy.run_path(str(Path(__file__).with_name("extended.py")))
 
 
 class ServerSmokeTest(unittest.TestCase):
+    def test_browser_summary_excludes_page_content_and_credentials(self):
+        output = b"""x 1 [chromium] > test/live-server/developer-apps.spec.ts:200:1 > secret
+        Error: axe on /private/secret
+        Received: secret
+            at accessible (/home/runner/test/live-server/developer-apps.spec.ts:111:9)
+            at /home/runner/test/live-server/developer-apps.spec.ts:217:3
+        1 failed secret
+        """
+        self.assertEqual(list(EXTENDED["browser_summary"](output)), [
+            "Chromium test developer-apps.spec.ts:200:1", "  Browser check: accessibility",
+            "  at developer-apps.spec.ts:111:9", "  at developer-apps.spec.ts:217:3", "1 failed",
+        ])
+
     def test_create_probe_uses_patched_then_mapped_classes_in_any_directory_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
